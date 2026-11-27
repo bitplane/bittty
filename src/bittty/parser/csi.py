@@ -23,7 +23,6 @@ from ..style import parse_sgr_with_reset
 _CONTROL_SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)([<=>?]*)(.*?)([ -/]*)(.)", re.DOTALL)
 
 
-@lru_cache(maxsize=1000)
 def parse_csi_params(data: str) -> tuple[list[int | None], str, str]:
     """Split a control sequence like ``\\x1b[?25h`` into (params, prefix, final).
 
