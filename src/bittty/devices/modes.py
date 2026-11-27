@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from ..caps import MODE_STATES
 from ..keyboard.styles import KeyboardStyle
 from ..operations import Operation
 from ..present import (
@@ -901,13 +902,7 @@ class ModeDevice(Device):
         if mode is None:
             return
 
-        status = {
-            "unsupported": 0,
-            "reset": 2,
-            "set": 1,
-            "permanently-reset": 4,
-            "permanently-set": 3,
-        }[capability]
+        status = MODE_STATES.index(capability)
         if status in (0, 3, 4):
             self._runtime_mode_status[key] = status
         else:
