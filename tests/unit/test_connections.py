@@ -17,7 +17,8 @@ def test_host_port_ignores_writes_until_connection_is_attached():
 
 def test_host_port_writes_and_flushes_attached_connection():
     connection = MemoryConnection()
-    port = HostPort(connection)
+    port = HostPort()
+    port.attach(connection)
 
     result = port.write("abc", flush=True)
 
@@ -27,11 +28,12 @@ def test_host_port_writes_and_flushes_attached_connection():
     assert connection.flush_count == 1
 
 
-def test_host_port_can_detach_connection():
+def test_host_port_can_unplug_connection():
     connection = MemoryConnection()
-    port = HostPort(connection)
+    port = HostPort()
+    port.attach(connection)
 
-    port.detach()
+    port.disconnect()
     port.write("abc", flush=True)
 
     assert port.connected is False

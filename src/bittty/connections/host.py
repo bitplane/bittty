@@ -66,28 +66,27 @@ class HostPort:
     """The board's jack toward the child program; a Connection (PTY, pipe) plugs in.
 
     Full duplex: write() is the transmit pin (replies and encoded input toward
-    the child); connect() starts the receive pump, feeding the child's output
-    into a sink — the board wires it to its parser. A LineTap clipped onto
-    the port (`tap`) sees everything that crosses it, whatever the cable.
+    the child); connect() plugs a cable in and starts the receive pump, feeding
+    the child's output into a sink — the board wires it to its parser — and
+    establishes the line (on_connected: the board's answerback). attach() plugs
+    one in to transmit only, for a driver that feeds the board itself and has no
+    event loop to pump with: a test, or an embedder with its own read loop.
+    A LineTap clipped onto the port (`tap`) sees everything that crosses it.
     """
 
-    def __init__(
-        self,
-        connection: Connection | None = None,
-        on_connected: Callable[[], None] | None = None,
-    ) -> None:
-        self.connection = connection
+    def __init__(self, on_connected: Callable[[], None] | None = None) -> None:
+        self.connection: Connection | None = None
         self.on_connected = on_connected
         self.on_data: Callable[[bytes], None] | None = None
         self.on_idle: Callable[[], bool] | None = None
         self.on_closed: Callable[[], None] | None = None
-        self._reader_task: asyncio.Task | None = None
-        self._reader_connection: Connection | None = None
+        self._reader_task: asyncio.Task | None = None  # pumping self.connection, when there is one
         self.line: SerialLine | None = None  # the host line's settings, on a terminal that has them
         self.tap: LineTap = _NoTap()
 
     def attach(self, connection: Connection) -> None:
-        """Attach a connection to this host port (transmit side only)."""
+        """Plug a cable in to transmit on, retiring the last one, and offer it the line's settings."""
+        self.disconnect()
         self.connection = connection
         self._offer_line()
 
@@ -99,10 +98,6 @@ class HostPort:
     def _offer_line(self) -> None:
         if self.line is not None and self.connection is not None:
             self.connection.configure_line(self.line)
-
-    def detach(self) -> None:
-        """Detach the current connection."""
-        self.connection = None
 
     def connect(
         self,
@@ -116,28 +111,24 @@ class HostPort:
         on_data receives each chunk of bytes. on_idle fires when a read returns
         nothing — return True to stop the pump (the board reaps its dead child
         there). on_closed fires when the connection closes or errors out.
+        Connecting the cable already plugged in keeps its pump, and the read it
+        has pending, and only rebinds the callbacks.
         """
-        reuse_reader = (
-            self._reader_connection is connection and self._reader_task is not None and not self._reader_task.done()
-        )
-        if not reuse_reader:
-            self.disconnect()
-        self.connection = connection
+        if connection is not self.connection:
+            self.attach(connection)
         self.on_data = on_data
         self.on_idle = on_idle
         self.on_closed = on_closed
         if self.on_connected is not None:
             self.on_connected()
-        if not reuse_reader:
-            self._reader_connection = connection
+        if self._reader_task is None or self._reader_task.done():
             self._reader_task = asyncio.create_task(self._pump(connection))
 
     def disconnect(self) -> None:
         """Stop the receive pump and unplug the connection."""
-        if self._reader_task and not self._reader_task.done():
+        if self._reader_task is not None:
             self._reader_task.cancel()
         self._reader_task = None
-        self._reader_connection = None
         self.connection = None
 
     async def _pump(self, connection: Connection) -> None:

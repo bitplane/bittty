@@ -96,6 +96,15 @@ def test_the_connection_is_offered_the_line_and_each_change():
     assert wire.lines == [SerialLine(), faster, replace(faster, half_duplex=True)]  # the whole line on attach
 
 
+@pytest.mark.asyncio
+async def test_a_cable_plugged_into_a_running_board_is_offered_the_line():
+    board = Board(width=40, height=4, model=VT510)
+    wire = MemoryConnection()
+    board.connect(wire)
+    board.stop_process()
+    assert wire.lines == [SerialLine()]
+
+
 def test_ris_keeps_the_set_up():
     board, _ = _run("\x1b[1;8*r\x1b[?103h\x1bc")
     assert board.comm.line == replace(SerialLine(), transmit_baud=38400, half_duplex=True)
