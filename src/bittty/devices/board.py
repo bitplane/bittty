@@ -15,13 +15,13 @@ from threading import RLock
 from .. import constants
 from ..caps import TerminalCaps
 from ..connections import Connection, DisplayPort, HostPort, StreamConnection
-from ..keyboard.keys import KeyEvent
 from ..model import DEFAULT, Model
 from ..operations import Operation
 from ..parser import Parser
 from ..present import ChildExited, PresentEvent, ScreenChanged
 from ..pty import UnixPTY, WindowsPTY
 from ..width import WidthPolicy
+from .base import Device
 from .blitter import Blitter
 from .charset import CharsetDevice
 from .comm import CommDevice
@@ -80,7 +80,6 @@ class Board:
         self.palette_overrides = palette_overrides or {}
         self.conformance_level: int = 62  # DECSCL
         self.c1_eightbit: bool = False  # S7C1T/S8C1T: transmit C1 controls as 8-bit
-        self.ansi_conformance_level: int = 1  # ESC SP L/M/N
         # Physical facts about the box the terminal lives in; a terminal (chrome) reports these.
         self.focused: bool = True
         self.host = HostPort(on_connected=self._host_connected)  # duplex jack toward the child
@@ -104,23 +103,8 @@ class Board:
         self.query = QueryDevice(self)
         self.macros = MacroDevice(self)
 
-        self.devices = {
-            "charset": self.charset,
-            "control": self.control,
-            "cursor": self.cursor,
-            "keyboard": self.keyboard,
-            "modes": self.modes,
-            "mouse": self.mouse,
-            "palette": self.palette,
-            "printer": self.printer,
-            "comm": self.comm,
-            "console": self.console,
-            "query": self.query,
-            "macros": self.macros,
-            "blitter": self.blitter,
-            "style": self.style,
-            "title": self.title,
-        }
+        # Every Device attribute above is a card in its slot; the registry is built from them.
+        self.devices = {name: card for name, card in vars(self).items() if isinstance(card, Device)}
 
         self.registry = self._build_registry()
         self.parser = Parser(self, feed_lock=self._output_lock)
@@ -265,10 +249,6 @@ class Board:
             charsets, self.modes.auto_wrap = self._ansi_state
             self.charset.restore(charsets)
 
-    def get_device(self, name: str):
-        """Return a plugged-in device by slot name."""
-        return self.devices[name]
-
     def handle_operation(self, operation: Operation) -> None:
         handler = self.registry.get(operation.name)
         if handler is not None:
@@ -320,83 +300,6 @@ class Board:
         if style.hyperlink is None:
             return None
         return (style.hyperlink, style.hyperlink_id)
-
-    # --- terminal wiring --- #
-
-    def attach_display(self, display) -> None:
-        """Attach a terminal (chrome) to receive present events (mirrors the host/PTY cable)."""
-        self.display.attach(display)
-
-    def detach_display(self) -> None:
-        """Detach the current terminal."""
-        self.display.detach()
-
-    # --- input: thin pass-through to the input devices --- #
-
-    def input_key_event(self, event: KeyEvent) -> None:
-        """A key event with explicit identity, text and event type."""
-        self.keyboard.input_key_event(event)
-
-    def input_text(self, text: str) -> None:
-        """Committed text with no physical key identity."""
-        self.keyboard.input_text(text)
-
-    def input_key(self, char: str, modifier: int = constants.KEY_MOD_NONE) -> None:
-        """Convert key + modifier to standard control codes, then send to the host."""
-        self.keyboard.input_key(char, modifier)
-
-    def input_fkey(self, num: int, modifier: int = constants.KEY_MOD_NONE) -> None:
-        """Convert function key + modifier to standard control codes, then send to the host."""
-        self.keyboard.input_fkey(num, modifier)
-
-    def input_numpad_key(self, key: str) -> None:
-        """Convert numpad key to appropriate sequence based on DECNKM mode."""
-        self.keyboard.input_numpad_key(key)
-
-    def input(self, data: str) -> None:
-        """Translate control codes based on terminal modes and send to the host."""
-        # Raw input is safely echoable only when it is plain text/C0 data, not
-        # an encoded key sequence. Typed entry points provide richer metadata.
-        local_text = None if constants.ESC in data or any(0x80 <= ord(c) <= 0x9F for c in data) else data
-        margin_key = bool(data) and data.isprintable()
-        self.keyboard.input(data, local_text=local_text, margin_key=margin_key)
-
-    def input_paste(self, text: str, *, phase: str = "complete") -> None:
-        """Pasted text from the terminal: bracketed when mode 2004 is on, else raw.
-
-        Bypasses keyboard translation — a paste is data, not keystrokes.
-        """
-        self.keyboard.input_paste(text, phase)
-
-    def input_mouse(
-        self,
-        x: int,
-        y: int,
-        button: int,
-        event_type: str,
-        modifiers: set[str],
-        pixel: tuple[int, int] | None = None,
-    ) -> None:
-        """
-        Handle mouse input, cache position, and send appropriate sequence to the host.
-
-        Args:
-            x: 1-based mouse column.
-            y: 1-based mouse row.
-            button: The button that was pressed/released.
-            event_type: "press", "release", or "move".
-            modifiers: A set of active modifiers ("shift", "meta", "ctrl").
-            pixel: the pointer's 0-based pixel position in the text area, if the chrome knows it.
-        """
-        self.mouse.input_mouse(x, y, button, event_type, modifiers, pixel)
-
-    def focus_in(self) -> None:
-        """The box gained focus: record it and report to the child if DECSET 1004 is on."""
-        self.set_focus(True)
-
-    def focus_out(self) -> None:
-        """The box lost focus: record it and report to the child if DECSET 1004 is on."""
-        self.set_focus(False)
 
     # --- process / PTY lifecycle --- #
 

@@ -61,17 +61,17 @@ def test_a_terminal_without_the_report_does_not_answer():
 )
 def test_national_mode_sends_the_keyboard_languages_set(language, typed, sent):
     board, wire = _run(f"\x1b[;{language} }}\x1b[?42h")
-    board.input_text(typed)
+    board.display.input_text(typed)
     assert wire.text == sent
 
 
 def test_multinational_mode_sends_characters_as_they_are():
     board, wire = _run("\x1b[;7 }")
-    board.input_text("ä")
+    board.display.input_text("ä")
     assert wire.text == "ä"
 
 
 def test_typed_keys_are_translated_too():
     board, wire = _run("\x1b[;7 }\x1b[?42h")
-    board.input_key_event(KeyEvent("a", text="ä"))
+    board.display.input_key(KeyEvent("a", text="ä"))
     assert wire.text == "{"

@@ -143,11 +143,11 @@ class Terminal:
 
     def attach(self) -> None:
         """Plug this terminal into its board's display port."""
-        self.board.attach_display(self)
+        self.board.display.attach(self)
 
     def detach(self) -> None:
         """Unplug from the board's display port."""
-        self.board.detach_display()
+        self.board.display.detach()
 
     def set_caps(self, caps: TerminalCaps) -> None:
         """Push the real terminal's capabilities down to the board."""

@@ -3,7 +3,8 @@
 import pytest
 
 from bittty import Board, TerminalCaps
-from bittty.connections import DisplayPort, HostPort, MemoryConnection
+from bittty.connections import HostPort, MemoryConnection
+from bittty.mouse import MouseButton, MouseEvent
 from bittty.present import (
     Bell,
     GraphemeClusteringChanged,
@@ -49,7 +50,7 @@ def _term():
 
 
 def test_display_port_forwards_and_is_null_safe():
-    port = DisplayPort()
+    port = Board(width=20, height=3).display
     seen = []
     port.present(Bell())  # unattached -> no-op, no error
     assert seen == []
@@ -165,15 +166,15 @@ def test_display_port_receive_side_reaches_the_devices():
     board.host.attach(connection)
 
     board.parser.feed("\x1b[?1000h\x1b[?1006h")  # child asks for SGR mouse reports
-    board.display.input_mouse(3, 4, 0, "press", set())
+    board.display.input_mouse(MouseEvent(3, 4, "press", MouseButton.LEFT))
     assert connection.data[-1] == "\x1b[<0;3;4M"
 
     board.display.input("x")
     assert connection.data[-1] == "x"
 
-    board.display.focus_out()
+    board.display.set_focus(False)
     assert board.focused is False
-    board.display.focus_in()
+    board.display.set_focus(True)
     assert board.focused is True
 
 
@@ -184,5 +185,5 @@ def test_display_port_carries_the_pointer_pixel_to_sgr_pixel_reports():
     board.host.attach(connection)
 
     board.parser.feed("\x1b[?1000h\x1b[?1016h")  # SGR-Pixels mouse reports
-    board.display.input_mouse(3, 2, 0, "press", set(), pixel=(37, 21))
+    board.display.input_mouse(MouseEvent(3, 2, "press", MouseButton.LEFT, pixel=(37, 21)))
     assert connection.data[-1] == "\x1b[<0;38;22M"

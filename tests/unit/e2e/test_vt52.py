@@ -121,7 +121,7 @@ def test_keypad_mode_controls(setup, keypad):
 )
 def test_vt52_keys(setup, event, sent):
     board, wire = _run(VT52 + setup)
-    board.input_key_event(event)
+    board.display.input_key(event)
     assert wire.text == sent
 
 

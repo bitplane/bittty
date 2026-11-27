@@ -4,8 +4,8 @@ import io
 import pytest
 
 from bittty import Board, Connection, HostPort, MemoryConnection, MemoryPrinter, PrinterConnection, StreamPrinter
-from bittty.peripherals.printer import VirtualPrinter
 from bittty.connections import StreamConnection
+from bittty.peripherals.printer import VirtualPrinter
 
 
 def test_host_port_ignores_writes_until_connection_is_attached():

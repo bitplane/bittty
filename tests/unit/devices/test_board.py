@@ -12,8 +12,9 @@ def test_board_exposes_device_slots():
     assert board.devices["blitter"] is board.blitter
     assert board.devices["style"] is board.style
     assert board.devices["title"] is board.title
-    assert board.get_device("keyboard") is board.keyboard
-    assert board.get_device("mouse") is board.mouse
+    assert board.devices["keyboard"] is board.keyboard
+    assert board.devices["mouse"] is board.mouse
+    assert len(board.devices) == 15
 
 
 def test_parser_attaches_to_a_board():

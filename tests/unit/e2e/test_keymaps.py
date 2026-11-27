@@ -48,38 +48,41 @@ def driver(model=XTERM, setup=""):
 )
 def test_xterm_default_keyboard(setup, event, expected):
     board, wire = driver(setup=setup)
-    board.input_key_event(event)
+    board.display.input_key(event)
     assert wire.text == expected
 
 
 @pytest.mark.parametrize(
-    "key,modifier,expected",
-    [("pf1", 1, "\x1bOP"), ("pf4", 1, "\x1bOS"), ("pf1", 2, "\x1bO2P"), ("pf2", 5, "\x1bO5Q")],
+    "key,modifiers,expected",
+    [("pf1", M.NONE, "\x1bOP"), ("pf4", M.NONE, "\x1bOS"), ("pf1", M.SHIFT, "\x1bO2P"), ("pf2", M.CTRL, "\x1bO5Q")],
 )
-def test_xterm_pf_keys_keep_modifiers_inside_ss3(key, modifier, expected):
+def test_xterm_pf_keys_keep_modifiers_inside_ss3(key, modifiers, expected):
     board, wire = driver()
-    board.input_key(key, modifier)
+    board.display.input_key(KeyEvent(key, modifiers))
     assert wire.text == expected
 
 
-@pytest.mark.parametrize("key,expected", [("Tab", "\t"), ("Space", " "), ("Enter", "\r"), ("=", "="), (",", ",")])
+@pytest.mark.parametrize(
+    "key,expected",
+    [("kp_tab", "\t"), ("kp_space", " "), ("kp_enter", "\r"), ("kp_equal", "="), ("kp_separator", ",")],
+)
 def test_numeric_keypad_sends_its_text(key, expected):
     board, wire = driver()
-    board.input_numpad_key(key)
+    board.display.input_key(KeyEvent(key))
     assert wire.text == expected
 
 
 @pytest.mark.parametrize("model", [VT100, VT220, LINUX, SCREEN])
-@pytest.mark.parametrize("key,expected", [(",", "\x1bOl"), ("=", "\x1bOX"), ("Tab", "\x1bOI")])
+@pytest.mark.parametrize("key,expected", [("kp_separator", "\x1bOl"), ("kp_equal", "\x1bOX"), ("kp_tab", "\x1bOI")])
 def test_application_keypad_is_shared(model, key, expected):
     board, wire = driver(model, "\x1b=")
-    board.input_numpad_key(key)
+    board.display.input_key(KeyEvent(key))
     assert wire.text == expected
 
 
 def test_numlock_does_not_override_deckpam_without_mode_1035():
     board, wire = driver(LINUX, "\x1b=")
-    board.input_key_event(KeyEvent("kp_1", M.NUM_LOCK, text="1"))
+    board.display.input_key(KeyEvent("kp_1", M.NUM_LOCK, text="1"))
     assert wire.text == "\x1bOq"
 
 
@@ -87,7 +90,7 @@ def test_numlock_does_not_override_deckpam_without_mode_1035():
 @pytest.mark.parametrize("key,expected", [("pf1", "\x1bOP"), ("pf2", "\x1bOQ"), ("pf3", "\x1bOR"), ("pf4", "\x1bOS")])
 def test_dec_pf_keys(model, key, expected):
     board, wire = driver(model)
-    board.input_key(key)
+    board.display.input_key(KeyEvent(key))
     assert wire.text == expected
 
 
@@ -96,7 +99,7 @@ def test_dec_pf_keys(model, key, expected):
 )
 def test_vt220_editing_and_help_do_keys(key, expected):
     board, wire = driver(VT220)
-    board.input_key_event(KeyEvent(key))
+    board.display.input_key(KeyEvent(key))
     assert wire.text == expected
 
 
@@ -106,49 +109,40 @@ def test_vt220_editing_and_help_do_keys(key, expected):
 )
 def test_tmux_application_keypad_carries_no_modifiers(event, expected):
     board, wire = driver(SCREEN, "\x1b=")
-    board.input_key_event(event)
+    board.display.input_key(event)
     assert wire.text == expected
-
-
-@pytest.mark.parametrize("modifier", [0, 17, -1])
-def test_legacy_modifier_outside_one_plus_mask_is_rejected(modifier):
-    board, _ = driver()
-    with pytest.raises(ValueError):
-        board.input_key("up", modifier)
-    with pytest.raises(ValueError):
-        board.input_fkey(1, modifier)
 
 
 @pytest.mark.parametrize("setup", ["\x1b[?1037h", "\x1b[?1060h"])
 def test_delete_as_del_is_the_editing_keypad_delete_only(setup):
     """xterm 407: 1037 (and the legacy keyboard) make Delete DEL; KP_Delete stays CSI 3~."""
     board, wire = driver(setup=setup)
-    board.input_key_event(KeyEvent("delete"))
+    board.display.input_key(KeyEvent("delete"))
     assert wire.text == "\x7f"
     wire.data.clear()
-    board.input_key_event(KeyEvent("kp_delete"))
+    board.display.input_key(KeyEvent("kp_delete"))
     assert wire.text == "\x1b[3~"
 
 
 def test_sun_delete_ignores_modifiers_but_keypad_delete_does_not():
     """xterm 407, Sun function keys: Ctrl-Delete is CSI 3z, Ctrl-KP_Delete is CSI 3;5z."""
     board, wire = driver(setup="\x1b[?1051h\x1b[?1037h")
-    board.input_key_event(KeyEvent("delete", M.CTRL))
+    board.display.input_key(KeyEvent("delete", M.CTRL))
     assert wire.text == "\x1b[3z"
     wire.data.clear()
-    board.input_key_event(KeyEvent("kp_delete", M.CTRL))
+    board.display.input_key(KeyEvent("kp_delete", M.CTRL))
     assert wire.text == "\x1b[3;5z"
 
 
 def test_modified_delete_is_not_del_under_modify_other_keys():
     """xterm 407 with 1037: Delete and Ctrl-Delete are DEL, until modifyOtherKeys makes Ctrl-Delete CSI 3;5~."""
     board, wire = driver(setup="\x1b[?1037h")
-    board.input_key_event(KeyEvent("delete", M.CTRL))
+    board.display.input_key(KeyEvent("delete", M.CTRL))
     assert wire.text == "\x7f"
     wire.data.clear()
     board.feed_host_data(b"\x1b[>4;1m")
-    board.input_key_event(KeyEvent("delete", M.CTRL))
-    board.input_key_event(KeyEvent("delete"))
+    board.display.input_key(KeyEvent("delete", M.CTRL))
+    board.display.input_key(KeyEvent("delete"))
     assert wire.text == "\x1b[3;5~\x7f"
 
 
@@ -157,13 +151,13 @@ def test_modified_delete_is_not_del_under_modify_other_keys():
 def test_shift_tab_is_backtab(setup, mods):
     """xterm 407: Shift-Tab and Ctrl-Shift-Tab send CSI Z in every keyboard (modifyOtherKeys 2: see its tests)."""
     board, wire = driver(setup=setup)
-    board.input_key_event(KeyEvent("tab", mods))
+    board.display.input_key(KeyEvent("tab", mods))
     assert wire.text == "\x1b[Z"
 
 
 def test_vt220_has_no_backtab():
     board, wire = driver(VT220)
-    board.input_key_event(KeyEvent("tab", M.SHIFT))
+    board.display.input_key(KeyEvent("tab", M.SHIFT))
     assert wire.text == "\t"
 
 
@@ -174,7 +168,7 @@ def test_vt220_has_no_backtab():
 def test_control_inverts_backarrow(setup, mods, expected):
     """xterm 407: Ctrl-Backspace sends whichever of BS/DEL Backspace does not."""
     board, wire = driver(setup=setup)
-    board.input_key_event(KeyEvent("backspace", mods))
+    board.display.input_key(KeyEvent("backspace", mods))
     assert wire.text == expected
 
 
@@ -185,14 +179,14 @@ def test_delete_mode_survives_ris_and_decstr():
     assert wire.text == "\x1b[?1037;1$y"
     board.feed_host_data(b"\x1b[?1037l\x1bc\x1b[!p")
     wire.data.clear()
-    board.input_key_event(KeyEvent("delete"))
+    board.display.input_key(KeyEvent("delete"))
     board.feed_host_data(b"\x1b[?1037$p")
     assert wire.text == "\x1b[3~\x1b[?1037;2$y"
 
 
 def test_sun_delete_takes_modifiers_under_modify_other_keys():
     board, wire = driver(setup="\x1b[?1051h\x1b[>4;1m")
-    board.input_key_event(KeyEvent("delete", M.SHIFT))
+    board.display.input_key(KeyEvent("delete", M.SHIFT))
     assert wire.text == "\x1b[3;2z"
 
 
@@ -220,7 +214,7 @@ def test_sun_delete_takes_modifiers_under_modify_other_keys():
 def test_tmux_keyboard(setup, event, expected):
     """tmux 3.6 via send-keys: xterm-style modified Home/End, Alt as an ESC prefix on text and keypad keys."""
     board, wire = driver(TMUX, setup)
-    board.input_key_event(event)
+    board.display.input_key(event)
     assert wire.text == expected
 
 
@@ -235,7 +229,7 @@ def test_tmux_keyboard(setup, event, expected):
 def test_escape_prefix_applies_to_backspace(setup, event, expected):
     """xterm input.c: after the backarrow toggle Backspace is an ordinary one-byte key, so Alt/Meta prefix it."""
     board, wire = driver(setup=setup)
-    board.input_key_event(event)
+    board.display.input_key(event)
     assert wire.text == expected
 
 
@@ -258,13 +252,13 @@ def test_xterm_alt_and_meta_on_text_keys(setup, mods, expected):
     """xterm 407 in a UTF-8 locale (altIsNotMeta for Alt): ESC prefix if its mode is set, else the eighth
     bit while 1034 is set (its default), sent as a character; with neither, the modifier is dropped."""
     board, wire = driver(setup=setup)
-    board.input_key_event(KeyEvent("a", mods, text="a"))
+    board.display.input_key(KeyEvent("a", mods, text="a"))
     assert wire.text == expected
 
 
 def test_xterm_eighth_bit_backspace():
     board, wire = driver()
-    board.input_key_event(KeyEvent("backspace", M.META))
+    board.display.input_key(KeyEvent("backspace", M.META))
     assert wire.text == "\xff"
 
 
@@ -276,9 +270,9 @@ def test_xterm_powers_on_with_eight_bit_input():
 @pytest.mark.parametrize("mods", [M.ALT, M.META])
 def test_bittty_alt_and_meta_send_escape(mods):
     board, wire = driver(BITTTY)
-    board.input_key_event(KeyEvent("a", mods, text="a"))
+    board.display.input_key(KeyEvent("a", mods, text="a"))
     board.feed_host_data(b"\x1bc")
-    board.input_key_event(KeyEvent("a", mods, text="a"))
+    board.display.input_key(KeyEvent("a", mods, text="a"))
     assert wire.text == "\x1ba\x1ba"
 
 
@@ -293,7 +287,7 @@ def test_alt_text_keys_send_escape_on_linux_and_kitty(model, mods, expected):
     with a private mode, and RIS keeps it."""
     board, wire = driver(model)
     text = "A" if mods & M.SHIFT else "a"
-    board.input_key_event(KeyEvent("a", mods, text=text, shifted_key="A"))
+    board.display.input_key(KeyEvent("a", mods, text=text, shifted_key="A"))
     board.feed_host_data(b"\x1bc\x1b[?1036l\x1b[?1039l")
-    board.input_key_event(KeyEvent("a", mods, text=text, shifted_key="A"))
+    board.display.input_key(KeyEvent("a", mods, text=text, shifted_key="A"))
     assert wire.text == expected * 2

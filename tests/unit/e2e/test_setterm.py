@@ -1,7 +1,9 @@
 """linux `setterm` CSI...] directives as board hardware registers, and ESC[8]."""
 
+import pytest
+
 from bittty import Board
-from bittty.present import ConsoleRequest
+from bittty.present import Bell, ConsoleRequest
 from bittty.style import Color
 from tests.unit.helpers import Recorder
 
@@ -11,17 +13,55 @@ def _term():
     return board, board.parser
 
 
-def test_setterm_updates_board_registers():
+def _bells(sequence):
     board, parser = _term()
-    parser.feed("\x1b[10;440]")  # bell frequency
-    parser.feed("\x1b[11;200]")  # bell duration
-    parser.feed("\x1b[9;5]")  # screen-blank timeout (minutes)
-    parser.feed("\x1b[14;30]")  # VESA powerdown
-    parser.feed("\x1b[16;250]")  # cursor blink interval
-    assert (board.console.bell_hz, board.console.bell_ms) == (440, 200)
-    assert board.console.blank_timeout == 5
-    assert board.console.vesa_powerdown == 30
-    assert board.console.cursor_blink_ms == 250
+    recorder = Recorder()
+    board.display.attach(recorder)
+    parser.feed(sequence + "\x07")
+    return recorder.of(Bell)
+
+
+@pytest.mark.parametrize(
+    ("sequence", "pitch", "duration"),
+    [
+        ("", 750, 125),  # the console's power-on tone
+        ("\x1b[10;440]\x1b[11;200]", 440, 200),
+        ("\x1b[10;440]\x1b[10]", 750, 125),  # without its value, a tone goes back to the default
+        ("\x1b[11;200]\x1b[11]", 750, 125),
+        ("\x1b[11;2000]", 750, 0),  # two seconds or more is silence
+    ],
+)
+def test_the_bell_rings_in_the_tone_setterm_sets(sequence, pitch, duration):
+    assert _bells(sequence) == [Bell(pitch, duration)]
+
+
+@pytest.mark.parametrize(
+    ("sequence", "blank", "powerdown"),
+    [("\x1b[9;5]\x1b[14;30]", 5, 30), ("\x1b[9;90]\x1b[14;61]", 60, 60), ("\x1b[9;5]\x1b[9]", 0, 0)],
+)
+def test_the_screen_saver_timeouts_are_on_the_port(sequence, blank, powerdown):
+    """The chrome reads them when it arms its idle timer; linux tops them out at an hour."""
+    board, parser = _term()
+    parser.feed(sequence)
+    assert (board.display.blank_timeout, board.display.powerdown_timeout) == (blank, powerdown)
+
+
+@pytest.mark.parametrize(
+    ("sequence", "ms"), [("", None), ("\x1b[16;250]", 250), ("\x1b[16;10]", 200), ("\x1b[16]", 200)]
+)
+def test_the_cursor_blink_rate_is_on_the_port(sequence, ms):
+    """None leaves the chrome its own rate; out of range is linux's default, 200 ms."""
+    board, parser = _term()
+    parser.feed(sequence)
+    assert board.display.cursor_blink_ms == ms
+
+
+def test_setterm_unblank_is_a_request():
+    board, parser = _term()
+    recorder = Recorder()
+    board.display.attach(recorder)
+    parser.feed("\x1b[13]")
+    assert recorder.of(ConsoleRequest) == [ConsoleRequest("unblank", 0)]
 
 
 def test_setterm_console_switch_is_a_signal():

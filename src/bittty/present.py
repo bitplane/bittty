@@ -19,7 +19,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Bell:
-    """The terminal bell rang (C0 BEL)."""
+    """The terminal bell rang (C0 BEL, or the margin bell).
+
+    The tone is the linux console's (setterm 10 and 11): pitch in Hz, duration in ms, and a
+    zero of either is silent. The volume is DECSWBV's, or DECSMBV's for the margin bell."""
+
+    pitch: int = 750
+    duration: int = 125
+    volume: str = "high"  # "off", "low" or "high"
 
 
 @dataclass(frozen=True)
@@ -109,9 +116,9 @@ class WindowStateChanged:
 
 @dataclass(frozen=True)
 class ConsoleRequest:
-    """A virtual-console switch was requested (linux setterm 12/15)."""
+    """A linux console request (setterm 12, 13, 15): switch to a console, or to the previous one, or unblank."""
 
-    kind: str  # "switch" / "previous"
+    kind: str  # "switch" / "previous" / "unblank"
     index: int
 
 

@@ -22,8 +22,9 @@ from collections.abc import Sequence
 
 from ..devices.board import Board
 from ..image import Band
-from ..keyboard.keys import KeyEvent
+from ..keyboard.keys import KeyEvent, KeyModifiers
 from ..keyboard.kitty import ALL_FLAGS, KittyFlags, decode_key
+from ..mouse import MouseButton, MouseEvent, button_from_xterm
 from ..video import Cell, render_cells
 from .base import Terminal
 from .colors import REDUCED, reduce_cells
@@ -57,8 +58,11 @@ _HOST_MOUSE_ENABLE = {
 }
 
 
-# SGR wheel buttons, and the rows a notch moves the view through history.
-_WHEEL = {64: -3, 65: 3}
+# The rows a wheel notch moves the view through history.
+_WHEEL = {MouseButton.WHEEL_UP: -3, MouseButton.WHEEL_DOWN: 3}
+
+# The modifier bits of an SGR report's button field; xterm's "meta" is X's Mod1, Alt.
+_SGR_MODIFIERS = ((4, KeyModifiers.SHIFT), (8, KeyModifiers.ALT), (16, KeyModifiers.CTRL))
 
 # Framing the outer terminal's input.
 MAX_SEQUENCE = 4096  # the longest sequence held while it arrives; longer ones are discarded
@@ -363,37 +367,26 @@ class StdioTerminal(Terminal):
         if not sequence.startswith("\033[<") or sequence[-1] not in "Mm":
             return False
         try:
-            button_s, x_s, y_s = sequence[3:-1].split(";")
-            button, x, y = int(button_s), int(x_s), int(y_s)
+            field, x_s, y_s = sequence[3:-1].split(";")
+            code, x, y = int(field), int(x_s), int(y_s)
+            button = button_from_xterm(code & ~(4 | 8 | 16 | 32))
         except ValueError:
             return False
 
-        modifiers = set()
-        if button & 4:
-            modifiers.add("shift")
-        if button & 8:
-            modifiers.add("meta")
-        if button & 16:
-            modifiers.add("ctrl")
+        modifiers = KeyModifiers(sum(mask for bit, mask in _SGR_MODIFIERS if code & bit))
+        event_type = "move" if code & 32 else "release" if sequence[-1] == "m" else "press"
+        if event_type == "move":
+            button = None  # the board remembers what is held
 
-        event_type = "release" if sequence[-1] == "m" else "press"
-        base_button = button & ~(4 | 8 | 16)
-        if base_button & 32:
-            event_type = "move"
-            base_button &= ~32
-
-        if self.wheel_scrolls_history and event_type == "press" and base_button in _WHEEL:
-            self.scroll_view(_WHEEL[base_button])
+        if self.wheel_scrolls_history and event_type == "press" and button in _WHEEL:
+            self.scroll_view(_WHEEL[button])
             self.dirty = True
-        self.port.input_mouse(x, y, base_button, event_type, modifiers)
+        self.port.input_mouse(MouseEvent(x, y, event_type, button, modifiers))
         return True
 
     def handle_focus(self, focused: bool) -> None:
         """A host focus event: the board owns the state; we just repaint."""
-        if focused:
-            self.port.focus_in()
-        else:
-            self.port.focus_out()
+        self.port.set_focus(focused)
         self.dirty = True
 
     def page_view(self, pages: int) -> None:
@@ -505,11 +498,11 @@ class StdioTerminal(Terminal):
     def _key(self, raw: str) -> None:
         port = self.port
         if raw == "\x1bO[":  # mintty's application Escape (mode 7727 on the outer terminal)
-            port.input_key_event(KeyEvent("escape"))
+            port.input_key(KeyEvent("escape"))
         elif self.host_keyboard_flags is not None or port.kitty_flags or port.keyboard_selected:
             event = decode_key(raw)
             if isinstance(event, KeyEvent):
-                port.input_key_event(event)
+                port.input_key(event)
             elif isinstance(event, str):
                 port.input_text(event)
             else:
@@ -546,7 +539,7 @@ class StdioTerminal(Terminal):
         ):
             self.input_pending = ""
             if pending == "\x1b" and self.port.escape_is_key:
-                self.port.input_key_event(KeyEvent("escape"))
+                self.port.input_key(KeyEvent("escape"))
             else:
                 self.port.input(pending)
 

@@ -13,11 +13,10 @@ from ..keyboard.keys import (
     LEGACY_MODIFIERS,
     KeyEvent,
     KeyModifiers,
-    legacy_modifiers,
     valid_text,
     xterm_modifier,
 )
-from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KEYPAD_NAMES, KittyFlags, KittyStack, encode_key
+from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KittyFlags, KittyStack, encode_key
 from ..keyboard.styles import STYLE_KEYMAPS, KeyboardStyle
 from ..keyboard.udk import UserKeys
 from ..keyboard.xterm import (
@@ -64,6 +63,9 @@ _X_CONTROL_ALIASES = {
     "/": "\x1f",
 }
 
+
+# The keypad keys the legacy encodings know, by the keymaps' names; X11's KP_Tab and KP_Space too.
+_KEYPAD_KEYS = KEYPAD_LEGACY | {"kp_tab": "Tab", "kp_space": "Space"}
 
 # xterm's disallowedPasteControls (BS, DEL, ENQ, EOT, ESC and NUL), which it pastes as spaces.
 _DISALLOWED_PASTE = str.maketrans(dict.fromkeys("\b\x7f\x05\x04\x1b\x00", " "))
@@ -233,28 +235,6 @@ class KeyboardDevice(Device):
         if modes.recognizes(True, 110) and not modes.led_host_indicator_mode:
             return (modes.num_lock_mode, modes.caps_lock_mode, False)
         return (self.led_num, self.led_caps, self.led_scroll)
-
-    @staticmethod
-    def _kitty_code(char: str) -> int:
-        """The unshifted codepoint: ctrl+shift+a is CSI 97, never 65.
-
-        Non-letter shifted chars ('!') would need layout knowledge to unshift —
-        flag-4 territory — so they encode as given. lower() can expand to two
-        codepoints ('İ'), in which case the char also encodes as given.
-        """
-        lowered = char.lower()
-        return ord(lowered) if len(lowered) == 1 else ord(char)
-
-    @staticmethod
-    def _kitty_sequence(code: int, modifier: int, text: str | None) -> str:
-        """Build CSI code;modifiers;text u, omitting empty trailing fields."""
-        if text is not None:
-            codepoints = ":".join(str(ord(point)) for point in text)
-            mod_field = "" if modifier == constants.KEY_MOD_NONE else str(modifier)
-            return f"{constants.ESC}[{code};{mod_field};{codepoints}u"
-        if modifier != constants.KEY_MOD_NONE:
-            return f"{constants.ESC}[{code};{modifier}u"
-        return f"{constants.ESC}[{code}u"
 
     def _modify_other_keys(self, char: str, mods: KeyModifiers) -> str | None:
         """xterm modifyOtherKeys for a character key: CSI 27 ; mod ; code ~, else None.
@@ -450,15 +430,6 @@ class KeyboardDevice(Device):
         placement = 2 if name in EDITING_KEYPAD else level  # below 4, xterm leaves these alone
         self._send_key(sequence, mods, keypad=name in PF_KEYS, placement=placement)
 
-    def input_key(self, char: str, modifier: int = constants.KEY_MOD_NONE) -> None:
-        """Convert key + modifier to standard control codes, then send to input()."""
-        mods = legacy_modifiers(modifier)
-        if self.kitty_flags:
-            key = chr(self._kitty_code(char)) if len(char) == 1 and char not in ALIASES else char
-            self.input_key_event(KeyEvent(key, mods, text=char if len(char) == 1 and valid_text(char) else None))
-            return
-        self._legacy_key(char, mods)
-
     def _legacy_key(self, char: str, mods: KeyModifiers) -> None:
         if char == "escape":
             char = constants.ESC
@@ -474,7 +445,7 @@ class KeyboardDevice(Device):
 
         other_key = self._modify_other_keys(char, mods)
         if other_key is not None:
-            self.input(other_key, local_text=char, margin_key=char.isprintable())
+            self._input(other_key, local_text=char, margin_key=char.isprintable())
             return
 
         local_text = char
@@ -491,7 +462,7 @@ class KeyboardDevice(Device):
 
         if char == constants.ESC:
             if self.board.modes.application_escape:
-                self.input("\x1bO[")
+                self._input("\x1bO[")
                 return
             char = local_text = "\x1c" if self.board.modes.escape_sends_fs else constants.ESC
 
@@ -505,11 +476,7 @@ class KeyboardDevice(Device):
             char = constants.ESC + char
         elif mods & (M.ALT | M.META) and self.board.modes.eight_bit_input and ord(char) < 128:
             char = chr(ord(char) | 0x80)  # xterm in a UTF-8 locale sends the shifted code as a character
-        self.input(char, local_text=local_text, margin_key=local_text.isprintable())
-
-    def input_fkey(self, num: int, modifier: int = constants.KEY_MOD_NONE) -> None:
-        """Encode a function key using any user-defined string, else the keymap."""
-        self.input_key_event(KeyEvent(f"f{num}", legacy_modifiers(modifier)))
+        self._input(char, local_text=local_text, margin_key=local_text.isprintable())
 
     def _legacy_fkey(self, num: int, mods: KeyModifiers) -> None:
         keymap = self.keymap
@@ -520,14 +487,6 @@ class KeyboardDevice(Device):
             self.transmit(self.user_keys.keys[num])
             return
         self._named_key(f"f{num}", mods)
-
-    def input_numpad_key(self, key: str) -> None:
-        """Convert numpad key to the sequence for the current keypad mode."""
-        if self.kitty_flags and key in KEYPAD_NAMES:
-            text = key if self.board.modes.numeric_keypad and len(key) == 1 else None
-            self.input_key_event(KeyEvent(KEYPAD_NAMES[key], text=text))
-            return
-        self._legacy_numpad(key, M.NONE)
 
     def _legacy_numpad(self, key: str, mods: KeyModifiers, *, numeric: bool = False) -> None:
         """Encode a keypad key: text in numeric mode (or when forced), else its DECKPAM sequence."""
@@ -547,8 +506,8 @@ class KeyboardDevice(Device):
         if sequence is not None:
             self._send_key(sequence, mods, keypad=True)
 
-    def input_key_event(self, event: KeyEvent) -> None:
-        """Encode supplied key facts using the child's active keyboard policy."""
+    def input_key(self, event: KeyEvent) -> None:
+        """Encode a key the chrome saw, by the child's active keyboard policy."""
         if event.event_type == "repeat" and not self.board.modes.auto_repeat:
             return
         flags = self.kitty_flags
@@ -573,7 +532,7 @@ class KeyboardDevice(Device):
         mods = bits & LEGACY_MODIFIERS
         if key.startswith("f") and key[1:].isdigit():
             self._legacy_fkey(int(key[1:]), mods)
-        elif key in KEYPAD_LEGACY:
+        elif key in _KEYPAD_KEYS:
             # xterm numLock (mode 1035, known and set): with NumLock on, the keypad
             # sends its text even under DECKPAM. Other terminals keep DECKPAM.
             numeric = bool(
@@ -583,7 +542,7 @@ class KeyboardDevice(Device):
                 and event.text
                 and len(event.text) == 1
             )
-            self._legacy_numpad(KEYPAD_LEGACY[key], mods, numeric=numeric)
+            self._legacy_numpad(_KEYPAD_KEYS[key], mods, numeric=numeric)
         elif key.startswith("kp_"):
             modes = self.board.modes
             position = KEYPAD_POSITIONS.get(key[3:])
@@ -615,9 +574,10 @@ class KeyboardDevice(Device):
             return
         if self.kitty_flags & KittyFlags.REPORT_ALL_KEYS:
             if self.kitty_flags & KittyFlags.REPORT_TEXT:
-                for offset in range(0, len(text), 128):
+                for offset in range(0, len(text), 128):  # key code 0: text with no key
                     chunk = text[offset : offset + 128]
-                    self.transmit(self._kitty_sequence(0, 1, chunk), local_text=chunk)
+                    codepoints = ":".join(str(ord(point)) for point in chunk)
+                    self.transmit(f"{constants.ESC}[0;;{codepoints}u", local_text=chunk)
             return
         self.transmit(self._national(text), local_text=text)
 
@@ -649,7 +609,16 @@ class KeyboardDevice(Device):
         quoted = b"".join(b"\x16" + bytes([byte]) for byte in pasted.encode())
         self.transmit(prefix.encode() + quoted + suffix.encode(), local_text=text)
 
-    def input(self, data: str, *, local_text: str | None = None, margin_key: bool = False) -> None:
+    def input(self, data: str) -> None:
+        """Raw keystrokes from the chrome's venue, already encoded: translated per DECCKM and sent.
+
+        Only plain text and C0 controls are echoed locally (SRM); an encoded key sequence
+        is not. Typed entry points (input_key, input_text) carry richer facts.
+        """
+        local_text = None if constants.ESC in data or any(0x80 <= ord(c) <= 0x9F for c in data) else data
+        self._input(data, local_text=local_text, margin_key=bool(data) and data.isprintable())
+
+    def _input(self, data: str, *, local_text: str | None = None, margin_key: bool = False) -> None:
         """Translate control codes based on terminal modes and send to the host."""
         # DECCKM's SS3 forms are legacy encodings; Kitty ignores the mode.
         if self.board.modes.cursor_application_mode and not self.kitty_flags and f"{constants.ESC}[" in data:

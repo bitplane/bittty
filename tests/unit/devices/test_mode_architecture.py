@@ -11,7 +11,9 @@ from bittty.devices.modes import (
     MouseProtocol,
     resolve_mode_specs,
 )
+from bittty.keyboard import KeyModifiers
 from bittty.model import BITTTY, GNOME, KITTY, LINUX, SCREEN, TMUX, URXVT, VT100, VT220, VT510, XTERM, Model
+from bittty.mouse import MouseButton, MouseEvent
 from bittty.options import DEC_PRINTER_PORT
 from bittty.present import MouseCaptureChanged
 from tests.unit.helpers import Recorder
@@ -202,9 +204,9 @@ def test_x10_reports_presses_only_and_ignores_modifiers():
     board, parser, transport = _board()
     parser.feed("\x1b[?9h")
 
-    board.input_mouse(10, 5, 0, "press", {"shift", "ctrl"})
-    board.input_mouse(10, 5, 0, "release", {"shift", "ctrl"})
-    board.input_mouse(11, 5, 0, "move", {"shift", "ctrl"})
+    board.display.input_mouse(MouseEvent(10, 5, "press", MouseButton.LEFT, KeyModifiers.SHIFT | KeyModifiers.CTRL))
+    board.display.input_mouse(MouseEvent(10, 5, "release", MouseButton.LEFT, KeyModifiers.SHIFT | KeyModifiers.CTRL))
+    board.display.input_mouse(MouseEvent(11, 5, "move", modifiers=KeyModifiers.SHIFT | KeyModifiers.CTRL))
 
     # X10 reports are bytes: a real connection takes them through write_bytes.
     assert transport.data == [b"\x1b[M" + bytes((32, 42, 37))]

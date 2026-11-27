@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .. import constants
+from ..keyboard.keys import KeyEvent, KeyModifiers
+from ..mouse import MouseButton, MouseEvent, xterm_button
 from ..options import DEC_LOCATOR, XTERM_EXTRAS
 from ..present import PointerModeChanged
 from .modes import ModeEffect, MouseEncoding, MouseProtocol
@@ -14,8 +16,14 @@ if TYPE_CHECKING:
     from .board import Board
 from .base import Device
 
-# DEC locator button bits for the Pb field (VT330/VT340).
-_LOCATOR_BUTTON_BIT = {0: 4, 1: 2, 2: 1}
+# DEC locator buttons (VT330/VT340): the Pb bit each sets while held, and its down event (up is one more).
+_LOCATOR_BUTTONS = {MouseButton.LEFT: (4, 2), MouseButton.MIDDLE: (2, 4), MouseButton.RIGHT: (1, 6)}
+
+# xterm's Cb modifier bits. Its "meta" is X's Mod1, which is where Alt lives.
+_MODIFIER_BITS = ((KeyModifiers.SHIFT, 4), (KeyModifiers.ALT | KeyModifiers.META, 8), (KeyModifiers.CTRL, 16))
+
+# With no protocol tracking the mouse, alternate-scroll mode makes the wheel the cursor keys.
+_WHEEL_KEYS = {MouseButton.WHEEL_UP: KeyEvent("up"), MouseButton.WHEEL_DOWN: KeyEvent("down")}
 
 
 class MouseDevice(Device):
@@ -166,69 +174,50 @@ class MouseDevice(Device):
         if self.locator_enabled == 2:
             self._disable_locator()
 
-    def _report_locator_event(self, button: int, event_type: str) -> None:
-        if event_type == "press":
-            self._button_mask |= _LOCATOR_BUTTON_BIT.get(button, 0)
-            if self.locator_report_down:
-                self._emit_locator(2 + button * 2)  # 2/4/6 = left/middle/right down
+    def _report_locator_event(self, event: MouseEvent) -> None:
+        if event.event_type == "move":
+            if self.locator_filter is not None:
+                self._check_filter()
+        elif event.button in _LOCATOR_BUTTONS:
+            bit, down = _LOCATOR_BUTTONS[event.button]
+            press = event.event_type == "press"
+            self._button_mask = self._button_mask | bit if press else self._button_mask & ~bit
+            if self.locator_report_down if press else self.locator_report_up:
+                self._emit_locator(down if press else down + 1)
                 self._maybe_one_shot()
-        elif event_type == "release":
-            self._button_mask &= ~_LOCATOR_BUTTON_BIT.get(button, 0)
-            if self.locator_report_up:
-                self._emit_locator(3 + button * 2)  # 3/5/7 = left/middle/right up
-                self._maybe_one_shot()
-        elif event_type == "move" and self.locator_filter is not None:
-            self._check_filter()
 
     # --- input --- #
 
-    def input_mouse(
-        self,
-        x: int,
-        y: int,
-        button: int,
-        event_type: str,
-        modifiers: set[str],
-        pixel: tuple[int, int] | None = None,
-    ) -> None:
-        """
-        Handle mouse input, cache position, and send appropriate sequence to the host.
+    def input_mouse(self, event: MouseEvent) -> None:
+        """Record where the pointer is, and report what it did to the child as its protocol asks.
 
-        Args:
-            x: 1-based mouse column.
-            y: 1-based mouse row.
-            button: The button that was pressed/released.
-            event_type: "press", "release", or "move".
-            modifiers: A set of active modifiers ("shift", "meta", "ctrl").
-            pixel: the pointer's 0-based pixel position in the text area, if the chrome knows it
-                (SGR-Pixels mode reports it; without it, the cell's top-left pixel is reported).
+        SGR-Pixels reports the event's pixel position; without one, the cell's top-left pixel.
         """
-        self.x = x
-        self.y = y
-        self.pixel = pixel
+        x, y, event_type = event.x, event.y, event.event_type
+        self.x, self.y, self.pixel = x, y, event.pixel
 
         if self.locator_enabled:
-            self._report_locator_event(button, event_type)
+            self._report_locator_event(event)
 
         protocol = self.protocol
         is_move = event_type == "move"
-        if event_type == "press":
-            if button < 3:  # wheel "presses" (64/65) have no release and are not drags
-                self._pressed.add(button)
-        elif event_type == "release":
-            self._pressed.discard(button)
+        code = 3 if is_move else xterm_button(event.button)
+        if code < 3:  # only the three buttons are held and dragged; a wheel notch is a press alone
+            if event_type == "press":
+                self._pressed.add(code)
+            else:
+                self._pressed.discard(code)
 
-        # With no application mouse protocol active, xterm's alternate-scroll
-        # mode turns wheel presses into cursor keys while the alternate screen
-        # is displayed. Application mouse tracking always takes precedence.
+        # Application mouse tracking takes precedence over alternate scroll, which works
+        # only while the alternate screen is displayed.
         if (
             protocol is MouseProtocol.OFF
             and self.board.modes.alternate_scroll_mode
             and self.board.blitter.in_alt_screen
             and event_type == "press"
-            and button in (constants.MOUSE_BUTTON_WHEEL_UP, constants.MOUSE_BUTTON_WHEEL_DOWN)
+            and event.button in _WHEEL_KEYS
         ):
-            self.board.keyboard.input_key("up" if button == constants.MOUSE_BUTTON_WHEEL_UP else "down")
+            self.board.keyboard.input_key(_WHEEL_KEYS[event.button])
             return
 
         if protocol is MouseProtocol.LOCATOR:
@@ -240,25 +229,21 @@ class MouseDevice(Device):
         if is_move and not (protocol is MouseProtocol.ANY or (protocol is MouseProtocol.BUTTON and self._pressed)):
             return
 
-        mods = 0
-        if protocol is not MouseProtocol.X10:
-            if "shift" in modifiers:
-                mods |= constants.MOUSE_MOD_SHIFT
-            if "meta" in modifiers:
-                mods |= constants.MOUSE_MOD_META
-            if "ctrl" in modifiers:
-                mods |= constants.MOUSE_MOD_CTRL
+        # X10 reports no modifiers.
+        mods = (
+            0 if protocol is MouseProtocol.X10 else sum(bit for mask, bit in _MODIFIER_BITS if event.modifiers & mask)
+        )
 
         if is_move:  # motion flag + the dragged button (3 = none)
             bits = 32 | (min(self._pressed) if self._pressed else 3) | mods
         else:
-            bits = button | mods
+            bits = code | mods
 
         if self.encoding in (MouseEncoding.SGR, MouseEncoding.SGR_PIXELS):
             final_char = "m" if event_type == "release" else "M"
             if self.encoding is MouseEncoding.SGR_PIXELS:
                 cell_width, cell_height = self.board.caps.cell_px or (1, 1)
-                px, py = pixel or ((x - 1) * cell_width, (y - 1) * cell_height)
+                px, py = event.pixel or ((x - 1) * cell_width, (y - 1) * cell_height)
                 x, y = px + 1, py + 1
             self.board.host.write(f"{constants.ESC}[<{bits};{x};{y}{final_char}")
             return

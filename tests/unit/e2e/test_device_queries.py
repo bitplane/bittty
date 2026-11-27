@@ -235,7 +235,7 @@ def test_terminal_respond_vs_send():
     assert transport.flush_count == 1
 
     # Send regular character (this goes through input processing)
-    board.input("A")
+    board.display.input("A")
 
     assert transport.data == ["\033[1;1R", "A"]
     assert transport.flush_count == 1

@@ -3,6 +3,8 @@
 import pytest
 
 from bittty import BITTTY, VT100, VT220, VT510, XTERM, Board, MemoryConnection, TerminalCaps
+from bittty.keyboard import KeyEvent
+from bittty.mouse import MouseButton, MouseEvent
 from bittty.present import Bell, KeyboardLockChanged, WindowRequest
 from tests.unit.helpers import Recorder
 
@@ -20,20 +22,20 @@ def test_kam_blocks_keyboard_origins_but_not_focus_or_mouse_reports():
     board, parser, transport, recorder = _term()
     parser.feed("\x1b[?1000h\x1b[?1006h\x1b[?1004h\x1b[2h")
 
-    board.input("x")
-    board.input_key("y")
-    board.input_fkey(1)
-    board.input_numpad_key("1")
-    board.input_paste("paste")
+    board.display.input("x")
+    board.display.input_key(KeyEvent("y"))
+    board.display.input_key(KeyEvent("f1"))
+    board.display.input_key(KeyEvent("kp_1"))
+    board.display.input_paste("paste")
     assert transport.data == []
 
-    board.focus_out()
-    board.input_mouse(2, 2, 0, "press", set())
+    board.display.set_focus(False)
+    board.display.input_mouse(MouseEvent(2, 2, "press", MouseButton.LEFT))
     assert transport.data == ["\x1b[O", "\x1b[<0;2;2M"]
     assert KeyboardLockChanged(True) in recorder.events
 
     parser.feed("\x1b[2l")
-    board.input("z")
+    board.display.input("z")
     assert transport.data[-1] == "z"
     assert KeyboardLockChanged(False) in recorder.events
 
@@ -44,14 +46,14 @@ def test_srm_local_echo_is_direct_and_does_not_render_key_sequences():
     assert board.modes.mode_status(False, 12) == 1
 
     parser.feed("\x1b[12l")
-    board.input("ab")
-    board.input_key("up")
+    board.display.input("ab")
+    board.display.input_key(KeyEvent("up"))
     assert board.capture_text() == "ab"
     assert transport.data[0] == "ab"
     assert transport.data[1].startswith("\x1b[")
 
-    board.input("\b")
-    board.input("Z")
+    board.display.input("\b")
+    board.display.input("Z")
     assert board.capture_text() == "aZ"
     assert board.modes.mode_status(False, 12) == 2
 
@@ -122,18 +124,18 @@ def test_margin_bell_rings_once_per_zone_and_rearms_on_a_new_row():
     board, parser, _, recorder = _term(width=20)
     parser.feed("\x1b[?44h")
     board.cursor.set_position(10, 0)
-    board.input_key("a")
-    board.input_key("b")
+    board.display.input_key(KeyEvent("a"))
+    board.display.input_key(KeyEvent("b"))
     assert recorder.events.count(Bell()) == 1
 
     board.cursor.set_position(10, 1)
-    board.input_key("c")
+    board.display.input_key(KeyEvent("c"))
     assert recorder.events.count(Bell()) == 2
 
     board.cursor.set_position(0, 1)
-    board.input_key("d")
+    board.display.input_key(KeyEvent("d"))
     board.cursor.set_position(10, 1)
-    board.input_key("e")
+    board.display.input_key(KeyEvent("e"))
     assert recorder.events.count(Bell()) == 3
 
 

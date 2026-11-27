@@ -10,12 +10,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from .. import constants
-
 if TYPE_CHECKING:
     from ..caps import TerminalCaps
     from ..devices.board import Board
     from ..keyboard.keys import KeyEvent
+    from ..mouse import MouseEvent
     from ..present import PresentEvent
     from ..video import Video
 
@@ -67,7 +66,7 @@ class DisplayPort:
     present() is a no-op, so the board runs headless exactly as before.
     """
 
-    def __init__(self, board: Board | None = None, terminal: Presentable | None = None) -> None:
+    def __init__(self, board: Board, terminal: Presentable | None = None) -> None:
         self.board = board
         self.terminal = terminal
 
@@ -115,6 +114,23 @@ class DisplayPort:
             return None
         return board.cursor.display_x, board.cursor.y
 
+    # --- the console's timings, read by the terminal (chrome) when it arms its timers --- #
+
+    @property
+    def blank_timeout(self) -> int:
+        """Minutes without a key before the screen blanks (linux setterm 9, DECCRTSM); 0 never."""
+        return self.board.console.blank_timeout
+
+    @property
+    def powerdown_timeout(self) -> int:
+        """Minutes more, once blanked, before the monitor powers down (linux setterm 14); 0 never."""
+        return self.board.console.vesa_powerdown
+
+    @property
+    def cursor_blink_ms(self) -> int | None:
+        """How long each phase of the cursor's blink lasts (linux setterm 16), or None for the chrome's own."""
+        return self.board.console.cursor_blink_ms
+
     # --- what the terminal needs to decode its venue's input --- #
 
     @property
@@ -133,55 +149,31 @@ class DisplayPort:
         modes = self.board.modes
         return modes.application_escape or modes.escape_sends_fs
 
-    # --- receive side: events from the terminal (chrome) --- #
+    # --- receive side: events from the terminal (chrome), straight to the devices --- #
 
-    def input_key_event(self, event: KeyEvent) -> None:
-        """A key event supplied by the chrome."""
-        self.board.input_key_event(event)
+    def input_key(self, event: KeyEvent) -> None:
+        """A key the chrome saw pressed, repeated or released."""
+        self.board.keyboard.input_key(event)
 
     def input_text(self, text: str) -> None:
         """Committed text supplied by the chrome."""
-        self.board.input_text(text)
+        self.board.keyboard.input_text(text)
 
     def input(self, data: str) -> None:
         """Keystrokes from the terminal, translated per keyboard modes."""
-        self.board.input(data)
-
-    def input_key(self, char: str, modifier: int = constants.KEY_MOD_NONE) -> None:
-        """A key + modifier from the terminal."""
-        self.board.input_key(char, modifier)
-
-    def input_fkey(self, num: int, modifier: int = constants.KEY_MOD_NONE) -> None:
-        """A function key + modifier from the terminal."""
-        self.board.input_fkey(num, modifier)
-
-    def input_numpad_key(self, key: str) -> None:
-        """A numpad key from the terminal."""
-        self.board.input_numpad_key(key)
+        self.board.keyboard.input(data)
 
     def input_paste(self, text: str, *, phase: str = "complete") -> None:
         """Pasted text from the terminal, bracketed per mode 2004."""
-        self.board.input_paste(text, phase=phase)
+        self.board.keyboard.input_paste(text, phase)
 
-    def input_mouse(
-        self,
-        x: int,
-        y: int,
-        button: int,
-        event_type: str,
-        modifiers: set[str],
-        pixel: tuple[int, int] | None = None,
-    ) -> None:
-        """A mouse event from the terminal, with the pointer's pixel position if the chrome knows it."""
-        self.board.input_mouse(x, y, button, event_type, modifiers, pixel)
+    def input_mouse(self, event: MouseEvent) -> None:
+        """What the pointer did: pressed, released or moved, where, with which modifiers held."""
+        self.board.mouse.input_mouse(event)
 
-    def focus_in(self) -> None:
-        """The box gained focus."""
-        self.board.focus_in()
-
-    def focus_out(self) -> None:
-        """The box lost focus."""
-        self.board.focus_out()
+    def set_focus(self, focused: bool) -> None:
+        """The box gained or lost focus."""
+        self.board.set_focus(focused)
 
     def set_caps(self, caps: TerminalCaps) -> None:
         """The terminal reports what its venue can do."""

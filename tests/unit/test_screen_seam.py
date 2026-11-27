@@ -123,7 +123,7 @@ def test_local_echo_says_the_screen_changed():
     board, recorder = _board()
     board.feed_host_data(b"\x1b[12l")  # SRM reset: local echo on
     recorder.events.clear()
-    board.input_text("hi")
+    board.display.input_text("hi")
     assert board.capture_text() == "hi"
     assert recorder.of(ScreenChanged)
 
