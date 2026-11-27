@@ -7,12 +7,12 @@ def test_charset_device_translates_active_and_single_shift_charsets():
     board = Board(width=10, height=3)
     charset = board.charset
 
-    charset.set_g0_charset("0")
+    charset.g_sets[0] = "0"
     assert charset.translate("q") == "─"
 
-    charset.set_g2_charset("0")
-    charset.set_g0_charset("B")
-    charset.single_shift_2()
+    charset.g_sets[2] = "0"
+    charset.g_sets[0] = "B"
+    charset.shift_once(2)
     assert charset.translate("qz") == "─z"
     assert charset.single_shift is None
 
@@ -24,12 +24,12 @@ def test_charset_device_handles_operations_and_reset():
     charset.handle_operation(Operation("SCS_G1", ("0",), "\x1b)0"))
     charset.handle_operation(Operation("SS3", raw="\x1bO"))
 
-    assert charset.g1_charset == "0"
+    assert charset.g_sets[1] == "0"
     assert charset.single_shift == 3
 
     charset.reset()
-    assert [charset.g0_charset, charset.g1_charset, charset.g2_charset, charset.g3_charset] == ["B", "B", "B", "B"]
-    assert charset.current_charset == 0
+    assert charset.g_sets == ["B", "B", "B", "B"]
+    assert charset.gl == 0
     assert charset.single_shift is None
 
 
@@ -138,10 +138,10 @@ def test_multiple_charset_sets():
     parser.feed("\x1b+0")  # G3 = DEC Special
 
     # Verify they're set correctly
-    assert board.charset.g0_charset == "A"
-    assert board.charset.g1_charset == "0"
-    assert board.charset.g2_charset == "B"
-    assert board.charset.g3_charset == "0"
+    assert board.charset.g_sets[0] == "A"
+    assert board.charset.g_sets[1] == "0"
+    assert board.charset.g_sets[2] == "B"
+    assert board.charset.g_sets[3] == "0"
 
 
 def test_single_shift_reset():

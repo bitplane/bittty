@@ -73,7 +73,7 @@ def test_charset_designation_split_across_chunks():
     board.parser.feed("\x1b(")
     board.parser.feed("0")
     board.parser.feed("q")  # DEC special graphics: q is '─'
-    assert board.charset.g0_charset == "0"
+    assert board.charset.g_sets[0] == "0"
     assert board.blitter.current_page.get_line_text(0)[0] == "─"
 
 

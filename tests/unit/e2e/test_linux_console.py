@@ -46,4 +46,4 @@ def test_decid_answers_like_primary_da():
 def test_linux_recognises_the_ibm_pc_charset_designator():
     board, parser = _term(model=LINUX)
     parser.feed("\x1b(U")  # designate G0 -> IBM PC ROM
-    assert board.charset.g0_charset == "U"
+    assert board.charset.g_sets[0] == "U"

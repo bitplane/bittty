@@ -38,8 +38,8 @@ def test_g2_g3_designation():
     parser.feed("\x1b+A")  # ESC + A
 
     # Verify the character sets were set
-    assert board.charset.g2_charset == "0"
-    assert board.charset.g3_charset == "A"
+    assert board.charset.g_sets[2] == "0"
+    assert board.charset.g_sets[3] == "A"
 
 
 def test_single_shift_2():
@@ -187,11 +187,11 @@ def test_reset_clears_locking_shifts():
 
     parser.feed("\x1b*0\x1bn")  # G2 = graphics, LS2 -> GL = G2
     parser.feed("\x1b)0\x1b~")  # G1 = graphics, LS1R -> GR = G1
-    assert board.charset.current_charset == 2
+    assert board.charset.gl == 2
     assert board.charset.gr == 1
 
     parser.feed("\x1bc")  # RIS
-    assert board.charset.current_charset == 0
+    assert board.charset.gl == 0
     assert board.charset.gr == 2
     parser.feed("\xec")  # GR now ASCII -> passthrough, no translation
     assert board.blitter.current_page.get_line_text(0).rstrip() == "\xec"
@@ -336,11 +336,11 @@ def test_charset_reset_on_esc_c():
     parser.feed("\x1bc")  # ESC c (RIS - Reset)
 
     # Character sets should be reset to defaults
-    assert board.charset.g0_charset == "B"
-    assert board.charset.g1_charset == "B"
-    assert board.charset.g2_charset == "B"
-    assert board.charset.g3_charset == "B"
-    assert board.charset.current_charset == 0
+    assert board.charset.g_sets[0] == "B"
+    assert board.charset.g_sets[1] == "B"
+    assert board.charset.g_sets[2] == "B"
+    assert board.charset.g_sets[3] == "B"
+    assert board.charset.gl == 0
 
 
 def test_all_dec_special_graphics_characters():
@@ -388,7 +388,7 @@ def test_dec_technical_charset_designation():
     parser.feed("\x1b)>")  # ESC ) >
 
     # Verify charset was set
-    assert board.charset.g1_charset == ">"
+    assert board.charset.g_sets[1] == ">"
 
     # Normal ASCII text
     parser.feed("Math: ")

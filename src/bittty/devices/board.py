@@ -23,7 +23,7 @@ from ..present import ChildExited, PresentEvent, ScreenChanged
 from ..pty import StdioPTY, UnixPTY, WindowsPTY
 from ..width import WidthPolicy
 from .blitter import Blitter
-from .charset import CharsetDevice
+from .charset import POWER_ON_CHARSETS, CharsetDevice
 from .comm import CommDevice
 from .console import ConsoleDevice
 from .control import ControlDevice
@@ -259,7 +259,7 @@ class Board:
         self.modes.ansi_mode = not on
         if on:
             self._ansi_state = self.charset.save(), self.modes.auto_wrap
-            self.charset.restore((0, 2, ("B", "B", "B", "B")))
+            self.charset.restore(POWER_ON_CHARSETS)
             self.modes.auto_wrap = False
         else:
             charsets, self.modes.auto_wrap = self._ansi_state

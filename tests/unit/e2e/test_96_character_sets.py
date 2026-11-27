@@ -74,12 +74,12 @@ def test_deccir_reports_96_character_sets(sequence, tail):
 def test_xterm_knows_latin_1_alone_of_the_iso_sets():
     """xterm 407 at its VT4xx level ignores the VT5xx sets (charproc.c scs_table)."""
     board, _ = _run("\x1b-B\x1b.F\x1b/L\x1b)H\x1b)M", XTERM)
-    assert board.charset.charset_array == ["B", "B", "B", "B"]
+    assert board.charset.g_sets == ["B", "B", "B", "B"]
 
 
 def test_decrsps_restores_96_character_sets():
     board, _ = _run("\x1bP1$t1;1;1;@;@;@;0;2;D;BBAB\x1b\\")
-    assert board.charset.charset_array == ["B", "B", "96A", "B"]
+    assert board.charset.g_sets == ["B", "B", "96A", "B"]
 
 
 def test_decsc_saves_96_character_sets():
