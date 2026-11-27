@@ -1,8 +1,10 @@
 """Video page behaviour: cells, wide glyphs, scrolling, resize."""
 
 from bittty import constants
-from bittty.style import Style
+from bittty.style import Style, parse_sgr_sequence
 from bittty.video import Video
+
+_RED = parse_sgr_sequence("\x1b[41m")
 
 
 def test_get_cell_out_of_bounds():
@@ -166,7 +168,7 @@ def test_scroll_up_basic():
     page.set(0, 1, "Line2")
     page.set(0, 2, "Line3")
 
-    page.scroll_up(1)
+    page.scroll(0, page.height - 1, 1)
 
     assert page.get_line_text(0) == "Line2"
     assert page.get_line_text(1) == "Line3"
@@ -180,7 +182,7 @@ def test_scroll_down_basic():
     page.set(0, 1, "Line2")
     page.set(0, 2, "Line3")
 
-    page.scroll_down(1)
+    page.scroll(0, page.height - 1, -1)
 
     assert page.get_line_text(0) == "     "  # New blank line
     assert page.get_line_text(1) == "Line1"
@@ -381,7 +383,7 @@ def test_write_stamps_only_its_row():
 def test_full_height_scroll_dirties_the_page():
     page = Video(width=10, height=3)
     seen = page.observe()
-    page.scroll_region_up(0, 2, 1)
+    page.scroll(0, 2, 1)
     assert page.dirty_rows(seen) == [0, 1, 2]
 
 
@@ -390,7 +392,7 @@ def test_full_height_scroll_moves_the_stamps_with_the_rows():
     page = Video(width=10, height=4)
     seen = page.observe()
     page.set(0, 2, "hi")
-    page.scroll_region_up(0, 3, 1)
+    page.scroll(0, 3, 1)
     assert page.scrolled == 1
     assert page.changed_rows(seen) == [1, 3]
 
@@ -399,7 +401,7 @@ def test_full_height_scroll_down_counts_negative():
     page = Video(width=10, height=4)
     seen = page.observe()
     page.set(0, 0, "hi")
-    page.scroll_region_down(0, 3, 2)
+    page.scroll(0, 3, -2)
     assert page.scrolled == -2
     assert page.changed_rows(seen) == [0, 1, 2]
 
@@ -407,7 +409,7 @@ def test_full_height_scroll_down_counts_negative():
 def test_a_full_width_rectangle_scroll_with_a_background_is_a_full_height_scroll():
     page = Video(width=10, height=3)
     seen = page.observe()
-    page.scroll_rectangle_up(0, 2, 1, style_or_ansi="\x1b[41m")
+    page.scroll(0, 2, 1, style=_RED)
     assert page.scrolled == 1
     assert page.changed_rows(seen) == [2]
 
@@ -416,8 +418,8 @@ def test_partial_scrolls_move_nothing_whole():
     """A region short of the page, or a rectangle short of its width, is stamped, not counted."""
     page = Video(width=10, height=4)
     seen = page.observe()
-    page.scroll_region_up(1, 3, 1)
-    page.scroll_rectangle_up(0, 3, 1, left=2, right=5)
+    page.scroll(1, 3, 1)
+    page.scroll(0, 3, 1, left=2, right=5)
     assert page.scrolled == 0
     assert page.changed_rows(seen) == [0, 1, 2, 3]
 
@@ -425,7 +427,7 @@ def test_partial_scrolls_move_nothing_whole():
 def test_region_scroll_dirties_only_the_region():
     page = Video(width=10, height=4)
     seen = page.observe()
-    page.scroll_region_up(1, 2, 1)
+    page.scroll(1, 2, 1)
     assert page.dirty_rows(seen) == [1, 2]
 
 

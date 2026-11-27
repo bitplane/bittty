@@ -525,69 +525,7 @@ class Video:
                 self.grid[y] = [(style, " ") for _ in range(self.width)]
             self.wrapped_lines[y] = False
 
-    def scroll_up(self, count: int) -> None:
-        """Scroll content up, removing top lines and adding blank lines at bottom."""
-        count = min(count, len(self.grid))  # Clamp to available rows
-        if count <= 0:
-            return
-
-        # Bulk remove from top and bulk add to bottom
-        del self.grid[:count]
-        # Pre-create empty rows in bulk
-        empty_rows = [self._create_empty_row() for _ in range(count)]
-        self.grid.extend(empty_rows)
-
-        del self.line_attributes[:count]
-        self.line_attributes.extend([constants.LINE_SINGLE] * count)
-        del self.wrapped_lines[:count]
-        self.wrapped_lines.extend([False] * count)
-        del self.bands[:count]
-        self.bands.extend([()] * count)
-        self._touch_page()
-
-    def scroll_down(self, count: int) -> None:
-        """Scroll content down, removing bottom lines and adding blank lines at top."""
-        count = min(count, len(self.grid))  # Clamp to available rows
-        if count <= 0:
-            return
-
-        # Bulk remove from bottom and bulk add to top
-        del self.grid[-count:]
-        # Pre-create empty rows in bulk and insert at top
-        empty_rows = [self._create_empty_row() for _ in range(count)]
-        self.grid[:0] = empty_rows
-
-        del self.line_attributes[-count:]
-        self.line_attributes[:0] = [constants.LINE_SINGLE] * count
-        del self.wrapped_lines[-count:]
-        self.wrapped_lines[:0] = [False] * count
-        del self.bands[-count:]
-        self.bands[:0] = [()] * count
-        self._touch_page()
-
-    def scroll_region_up(
-        self,
-        top: int,
-        bottom: int,
-        count: int,
-    ) -> None:
-        """Scroll complete rows within a vertical region using bulk slices."""
-        if count <= 0 or top > bottom or bottom >= self.height:
-            return
-
-        count = min(count, bottom - top + 1)
-        self.grid[top : bottom + 1 - count] = self.grid[top + count : bottom + 1]
-        self.line_attributes[top : bottom + 1 - count] = self.line_attributes[top + count : bottom + 1]
-        self.wrapped_lines[top : bottom + 1 - count] = self.wrapped_lines[top + count : bottom + 1]
-        self.bands[top : bottom + 1 - count] = self.bands[top + count : bottom + 1]
-        for y in range(bottom + 1 - count, bottom + 1):
-            self.grid[y] = self._create_empty_row()
-            self.line_attributes[y] = constants.LINE_SINGLE
-            self.wrapped_lines[y] = False
-            self.bands[y] = ()
-        self._touch_scrolled(top, bottom, count)
-
-    def scroll_rectangle_up(
+    def scroll(
         self,
         top: int,
         bottom: int,
@@ -595,157 +533,44 @@ class Video:
         *,
         left: int = 0,
         right: int | None = None,
-        style_or_ansi=None,
+        style: Style = _DEFAULT_STYLE,
     ) -> None:
-        """Scroll an inclusive rectangular region up by ``count`` rows.
+        """Scroll the rectangle of rows top..bottom, columns left..right, by `count` rows.
 
-        Full-width regions retain the bulk row-slice path used by ordinary
-        terminal scrolling. Partial-width regions copy only their cell slices,
-        leaving neighbouring panes untouched.
+        Up when `count` is positive, down when negative; the rows brought in are blank in
+        `style`. Across the page's full width whole rows move, taking their line attribute,
+        wrap flag and images with them. A narrower rectangle moves only its cells: a
+        row-wide DECDWL/DECDHL attribute or image band cannot move without the cells beside
+        it, and a wide glyph cut by its edge leaves a blank rather than half of itself.
         """
-        if left == 0 and right is None and style_or_ansi is None:
-            self.scroll_region_up(top, bottom, count)
-            return
-
         right = self.width - 1 if right is None else right
-        if (
-            count <= 0
-            or top < 0
-            or top > bottom
-            or bottom >= self.height
-            or left < 0
-            or left > right
-            or right >= self.width
-        ):
-            return
-
-        region_height = bottom - top + 1
-        count = min(count, region_height)
-        style = self._empty_style if style_or_ansi is None or style_or_ansi == "" else _coerce_style(style_or_ansi)
+        n = min(abs(count), bottom - top + 1)
+        shift = n if count > 0 else -n
         blank = self._empty_cell if style == self._empty_style else (style, " ")
-
         if left == 0 and right == self.width - 1:
-            # The common path: move complete row objects and their attributes.
-            self.grid[top : bottom + 1 - count] = self.grid[top + count : bottom + 1]
-            self.line_attributes[top : bottom + 1 - count] = self.line_attributes[top + count : bottom + 1]
-            self.wrapped_lines[top : bottom + 1 - count] = self.wrapped_lines[top + count : bottom + 1]
-            self.bands[top : bottom + 1 - count] = self.bands[top + count : bottom + 1]
-
-            for y in range(bottom + 1 - count, bottom + 1):
-                self.grid[y] = [blank] * self.width
-                self.line_attributes[y] = constants.LINE_SINGLE
-                self.wrapped_lines[y] = False
-                self.bands[y] = ()
-            self._touch_scrolled(top, bottom, count)
-        else:
-            end = right + 1
-            for y in range(top, bottom + 1 - count):
-                cells = self.grid[y + count][left:end]
-                # Never move only half of a wide glyph across a rectangle edge.
-                if cells[0][1] == CONTINUATION:
-                    cells[0] = blank
-                if isinstance(cells[-1][1], WideHead):
-                    cells[-1] = blank
-                row = self.grid[y]
-                self._prepare_overwrite(row, left, end, style)
-                row[left:end] = cells
-
-            for y in range(bottom + 1 - count, bottom + 1):
-                self._erase_range(self.grid[y], left, end, style)
-
-            self.wrapped_lines[top : bottom + 1 - count] = self.wrapped_lines[top + count : bottom + 1]
-            for y in range(bottom + 1 - count, bottom + 1):
-                self.wrapped_lines[y] = False
-
-            # A partial-row operation cannot move a row-wide DECDWL/DECDHL
-            # attribute or image band without also changing cells outside the rectangle.
-            self._touch_rows(top, bottom)
-
-    def scroll_region_down(
-        self,
-        top: int,
-        bottom: int,
-        count: int,
-    ) -> None:
-        """Scroll complete rows within a vertical region using bulk slices."""
-        if count <= 0 or top > bottom or bottom >= self.height:
+            _scroll_lines(self.grid, top, bottom, shift, [[blank] * self.width for _ in range(n)])
+            _scroll_lines(self.line_attributes, top, bottom, shift, [constants.LINE_SINGLE] * n)
+            _scroll_lines(self.wrapped_lines, top, bottom, shift, [False] * n)
+            _scroll_lines(self.bands, top, bottom, shift, [()] * n)
+            self._touch_scrolled(top, bottom, shift)
             return
 
-        count = min(count, bottom - top + 1)
-        self.grid[top + count : bottom + 1] = self.grid[top : bottom + 1 - count]
-        self.line_attributes[top + count : bottom + 1] = self.line_attributes[top : bottom + 1 - count]
-        self.wrapped_lines[top + count : bottom + 1] = self.wrapped_lines[top : bottom + 1 - count]
-        self.bands[top + count : bottom + 1] = self.bands[top : bottom + 1 - count]
-        for y in range(top, top + count):
-            self.grid[y] = self._create_empty_row()
-            self.line_attributes[y] = constants.LINE_SINGLE
-            self.wrapped_lines[y] = False
-            self.bands[y] = ()
-        self._touch_scrolled(top, bottom, -count)
-
-    def scroll_rectangle_down(
-        self,
-        top: int,
-        bottom: int,
-        count: int,
-        *,
-        left: int = 0,
-        right: int | None = None,
-        style_or_ansi=None,
-    ) -> None:
-        """Scroll an inclusive rectangular region down by ``count`` rows."""
-        if left == 0 and right is None and style_or_ansi is None:
-            self.scroll_region_down(top, bottom, count)
-            return
-
-        right = self.width - 1 if right is None else right
-        if (
-            count <= 0
-            or top < 0
-            or top > bottom
-            or bottom >= self.height
-            or left < 0
-            or left > right
-            or right >= self.width
-        ):
-            return
-
-        region_height = bottom - top + 1
-        count = min(count, region_height)
-        style = self._empty_style if style_or_ansi is None or style_or_ansi == "" else _coerce_style(style_or_ansi)
-        blank = self._empty_cell if style == self._empty_style else (style, " ")
-
-        if left == 0 and right == self.width - 1:
-            self.grid[top + count : bottom + 1] = self.grid[top : bottom + 1 - count]
-            self.line_attributes[top + count : bottom + 1] = self.line_attributes[top : bottom + 1 - count]
-            self.wrapped_lines[top + count : bottom + 1] = self.wrapped_lines[top : bottom + 1 - count]
-            self.bands[top + count : bottom + 1] = self.bands[top : bottom + 1 - count]
-
-            for y in range(top, top + count):
-                self.grid[y] = [blank] * self.width
-                self.line_attributes[y] = constants.LINE_SINGLE
-                self.wrapped_lines[y] = False
-                self.bands[y] = ()
-            self._touch_scrolled(top, bottom, -count)
-        else:
-            end = right + 1
-            for y in range(bottom, top + count - 1, -1):
-                cells = self.grid[y - count][left:end]
-                if cells[0][1] == CONTINUATION:
-                    cells[0] = blank
-                if isinstance(cells[-1][1], WideHead):
-                    cells[-1] = blank
-                row = self.grid[y]
-                self._prepare_overwrite(row, left, end, style)
-                row[left:end] = cells
-
-            for y in range(top, top + count):
-                self._erase_range(self.grid[y], left, end, style)
-
-            self.wrapped_lines[top + count : bottom + 1] = self.wrapped_lines[top : bottom + 1 - count]
-            for y in range(top, top + count):
-                self.wrapped_lines[y] = False
-            self._touch_rows(top, bottom)
+        end = right + 1
+        # Copy towards the moving edge first, so each source row is read before it is overwritten.
+        targets = range(top, bottom + 1 - n) if shift > 0 else range(bottom, top + n - 1, -1)
+        for y in targets:
+            cells = self.grid[y + shift][left:end]
+            if cells[0][1] == CONTINUATION:
+                cells[0] = blank
+            if isinstance(cells[-1][1], WideHead):
+                cells[-1] = blank
+            row = self.grid[y]
+            self._prepare_overwrite(row, left, end, style)
+            row[left:end] = cells
+        for y in range(bottom + 1 - n, bottom + 1) if shift > 0 else range(top, top + n):
+            self._erase_range(self.grid[y], left, end, style)
+        _scroll_lines(self.wrapped_lines, top, bottom, shift, [False] * n)
+        self._touch_rows(top, bottom)
 
     def resize(self, width: int, height: int) -> None:
         """Resize the page to new dimensions."""
@@ -913,6 +738,14 @@ class Video:
         if not (0 <= y < self.height):
             return ""
         return render_cells(self.grid[y], self.width if width is None else width)
+
+
+def _scroll_lines(lines: list, top: int, bottom: int, count: int, fresh: list) -> None:
+    """Move lines[top..bottom] by `count` (up when positive), the vacated end taking `fresh`."""
+    if count > 0:
+        lines[top : bottom + 1] = lines[top + count : bottom + 1] + fresh
+    else:
+        lines[top : bottom + 1] = fresh + lines[top : bottom + 1 + count]
 
 
 def render_cells(row: Sequence[Cell], width: int) -> str:

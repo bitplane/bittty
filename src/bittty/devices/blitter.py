@@ -18,6 +18,7 @@ from .modes import ModeEffect
 
 _REVERSE_ATTRS = {1: "bold", 4: "underline", 5: "blink", 7: "reverse"}
 _STATUS_LINE_KINDS = ("none", "indicator", "host-writable")  # DECSSDT 0-2
+_PLAIN = Style()
 
 if TYPE_CHECKING:
     from .board import Board
@@ -361,7 +362,7 @@ class Blitter(Device):
             left = self.left_margin if cursor.x >= self.left_margin else 0
             x = max(cursor.x - width + 1, left)
             if board.modes.insert_mode:
-                self._shift_line_segment(cursor.y, left, cursor.x, width)
+                self._shift_line_segment(cursor.y, left, cursor.x, width, _PLAIN)
             self.current_page.set(x, cursor.y, char, style)
             if x == left:
                 cursor.x = left
@@ -711,69 +712,33 @@ class Blitter(Device):
         self.set_scroll_region(top, bottom)
         self.board.cursor.move_to(0, 0)
 
-    def insert_lines(self, count: int) -> None:
-        """Insert blank lines at the cursor's row, then return to the left margin (as xterm does)."""
+    def _cursor_in_margins(self) -> bool:
+        """Cancel a pending wrap; whether the cursor is inside the scroll region and the left/right margins."""
         cursor = self.board.cursor
         cursor.cancel_pending_wrap()
-        if count <= 0 or not (
-            self.scroll_top <= cursor.y <= self.scroll_bottom and self.left_margin <= cursor.x <= self.right_margin
-        ):
-            return
-        cursor.x = self.left_margin
+        return self.scroll_top <= cursor.y <= self.scroll_bottom and self.left_margin <= cursor.x <= self.right_margin
 
-        if self.left_margin == 0 and self.right_margin == self.width - 1 and self.board.style.current.bg is None:
-            self.current_page.scroll_region_down(cursor.y, self.scroll_bottom, count)
-        else:
-            self.current_page.scroll_rectangle_down(
-                cursor.y,
-                self.scroll_bottom,
-                count,
-                left=self.left_margin,
-                right=self.right_margin,
-                style_or_ansi=self.board.style.background(),
-            )
+    def insert_lines(self, count: int) -> None:
+        """IL — insert blank lines at the cursor's row, then return to the left margin (as xterm does)."""
+        if self._cursor_in_margins():
+            self.board.cursor.x = self.left_margin
+            self._scroll_rows(self.board.cursor.y, -count)
 
     def delete_lines(self, count: int) -> None:
-        """Delete lines at the cursor's row, then return to the left margin (as xterm does)."""
-        cursor = self.board.cursor
-        cursor.cancel_pending_wrap()
-        if count <= 0 or not (
-            self.scroll_top <= cursor.y <= self.scroll_bottom and self.left_margin <= cursor.x <= self.right_margin
-        ):
-            return
-        cursor.x = self.left_margin
+        """DL — delete lines at the cursor's row, then return to the left margin (as xterm does)."""
+        if self._cursor_in_margins():
+            self.board.cursor.x = self.left_margin
+            self._scroll_rows(self.board.cursor.y, count)
 
-        if self.left_margin == 0 and self.right_margin == self.width - 1 and self.board.style.current.bg is None:
-            self.current_page.scroll_region_up(cursor.y, self.scroll_bottom, count)
-        else:
-            self.current_page.scroll_rectangle_up(
-                cursor.y,
-                self.scroll_bottom,
-                count,
-                left=self.left_margin,
-                right=self.right_margin,
-                style_or_ansi=self.board.style.background(),
-            )
-
-    def insert_characters(self, count: int, ansi_code: str = "") -> None:
-        """Insert blank characters at cursor position."""
-        cursor = self.board.cursor
-        cursor.cancel_pending_wrap()
-        if count <= 0 or not (
-            self.scroll_top <= cursor.y <= self.scroll_bottom and self.left_margin <= cursor.x <= self.right_margin
-        ):
-            return
-        self._shift_line_segment(cursor.y, cursor.x, self.right_margin, -count, ansi_code)
+    def insert_characters(self, count: int, style: Style = _PLAIN) -> None:
+        """ICH — insert blank characters at the cursor, pushing the rest of the line right."""
+        if self._cursor_in_margins():
+            self._shift_line_segment(self.board.cursor.y, self.board.cursor.x, self.right_margin, -count, style)
 
     def delete_characters(self, count: int) -> None:
-        """Delete characters at cursor position."""
-        cursor = self.board.cursor
-        cursor.cancel_pending_wrap()
-        if count <= 0 or not (
-            self.scroll_top <= cursor.y <= self.scroll_bottom and self.left_margin <= cursor.x <= self.right_margin
-        ):
-            return
-        self._shift_line_segment(cursor.y, cursor.x, self.right_margin, count)
+        """DCH — delete characters at the cursor, pulling the rest of the line left."""
+        if self._cursor_in_margins():
+            self._shift_line_segment(self.board.cursor.y, self.board.cursor.x, self.right_margin, count, _PLAIN)
 
     def _scrolls_into_history(self) -> bool:
         """Whether rows scrolled off the top are kept: a full-width region at the top of the
@@ -795,99 +760,59 @@ class Blitter(Device):
 
     def scroll(self, lines: int) -> None:
         """Scroll content within the active scroll region; the status line never scrolls."""
-        if lines == 0 or self.scroll_top > self.scroll_bottom or self.status_active:
+        if lines == 0 or self.status_active:
             return
         if lines > 0 and self._scrolls_into_history():
             count = min(lines, self.scroll_bottom + 1)
             self._to_history([self.current_page.line(y) for y in range(count)])
+        self._scroll_rows(self.scroll_top, lines)
 
-        abs_lines = abs(lines)
-        if self.left_margin == 0 and self.right_margin == self.width - 1 and self.board.style.current.bg is None:
-            if lines > 0:
-                self.current_page.scroll_region_up(self.scroll_top, self.scroll_bottom, abs_lines)
-            else:
-                self.current_page.scroll_region_down(self.scroll_top, self.scroll_bottom, abs_lines)
-        else:
-            background = self.board.style.background()
-            if lines > 0:
-                self.current_page.scroll_rectangle_up(
-                    self.scroll_top,
-                    self.scroll_bottom,
-                    abs_lines,
-                    left=self.left_margin,
-                    right=self.right_margin,
-                    style_or_ansi=background,
-                )
-            else:
-                self.current_page.scroll_rectangle_down(
-                    self.scroll_top,
-                    self.scroll_bottom,
-                    abs_lines,
-                    left=self.left_margin,
-                    right=self.right_margin,
-                    style_or_ansi=background,
-                )
+    def _scroll_rows(self, top: int, lines: int) -> None:
+        """Scroll the margins' rows from `top` to the bottom of the region up `lines` (down if negative)."""
+        self.current_page.scroll(
+            top,
+            self.scroll_bottom,
+            lines,
+            left=self.left_margin,
+            right=self.right_margin,
+            style=self.board.style.background(),
+        )
 
-    def _shift_line_segment(self, y: int, x0: int, right: int, columns: int, style_or_ansi=None) -> None:
-        """Shift one inclusive row segment; positive is left, negative is right."""
+    def _shift_line_segment(self, y: int, x0: int, right: int, columns: int, style: Style) -> None:
+        """Shift the cells x0..right of row y `columns` places, left when positive; blanks in `style` fill in."""
         span = right - x0 + 1
-        if columns == 0 or span <= 0:
-            return
         n = min(abs(columns), span)
-        style = parse_sgr_sequence(style_or_ansi) if isinstance(style_or_ansi, str) else style_or_ansi
-        style = Style() if style is None else style
         blank = (style, " ")
-        seg = [self.current_page.get_cell(x, y) for x in range(x0, right + 1)]
-        cells = seg[n:] + [blank] * n if columns > 0 else [blank] * n + seg[: span - n]
+        segment = self.current_page.grid[y][x0 : right + 1]
+        cells = segment[n:] + [blank] * n if columns > 0 else [blank] * n + segment[: span - n]
         self.current_page.replace_cells(x0, y, cells, style)
 
-    def _shift_row_segment(
-        self,
-        x0: int,
-        columns: int,
-        *,
-        top: int | None = None,
-        bottom: int | None = None,
-        style_or_ansi=None,
-    ) -> None:
-        """Shift the [x0, right_margin] cells of every scroll-region row by columns.
-
-        columns > 0 pushes content left (blanks appear on the right of the segment);
-        columns < 0 pushes it right. Vacated cells take the current background.
-        """
-        if columns == 0 or self.scroll_top > self.scroll_bottom:
-            return
-        right = self.right_margin
-        if style_or_ansi is None:
-            style_or_ansi = self.board.style.background()
-        first = self.scroll_top if top is None else top
-        last = self.scroll_bottom if bottom is None else bottom
-        for y in range(first, last + 1):
-            self._shift_line_segment(y, x0, right, columns, style_or_ansi)
+    def _shift_rows(self, x0: int, columns: int, top: int, bottom: int, style: Style) -> None:
+        """Shift the cells from x0 to the right margin of rows top..bottom `columns` places, left when positive."""
+        for y in range(top, bottom + 1):
+            self._shift_line_segment(y, x0, self.right_margin, columns, style)
 
     def pan(self, columns: int, *, full_page: bool = False) -> None:
-        """SL/SR — pan the scroll-region rows horizontally within the left/right margins."""
+        """SL/SR — pan the scroll region's rows within the left/right margins, left when positive.
+
+        DECFI/DECBI pan every row of the page, and fill with the default style.
+        """
         if full_page:
-            self._shift_row_segment(
-                self.left_margin,
-                columns,
-                top=0,
-                bottom=self.rows - 1,
-                style_or_ansi=Style(),
-            )
+            self._shift_rows(self.left_margin, columns, 0, self.rows - 1, _PLAIN)
         else:
-            self._shift_row_segment(self.left_margin, columns)
+            self._shift_rows(
+                self.left_margin, columns, self.scroll_top, self.scroll_bottom, self.board.style.background()
+            )
 
     def shift_columns(self, count: int) -> None:
         """DECIC (count > 0) / DECDC (count < 0) — insert/delete columns at the cursor.
 
-        Confined to the left/right margin box; a cursor outside it is a no-op.
+        Confined to the left/right margin box; a cursor outside it is a no-op. DECIC pushes the
+        columns from the cursor right, DECDC pulls them left.
         """
         x0 = self.board.cursor.display_x  # a pending wrap stays pending, as in xterm
-        if not (self.left_margin <= x0 <= self.right_margin):
-            return
-        # DECIC inserts blanks at x0 (content pushed right = negative shift); DECDC deletes (left).
-        self._shift_row_segment(x0, -count)
+        if self.left_margin <= x0 <= self.right_margin:
+            self._shift_rows(x0, -count, self.scroll_top, self.scroll_bottom, self.board.style.background())
 
     def set_left_right_margins(self, left: int | None, right: int | None) -> None:
         """DECSLRM — set the left/right margins (1-based; None/0 = extremes) and home the cursor."""
@@ -917,14 +842,6 @@ class Blitter(Device):
         left = params[0] if params and params[0] is not None else None
         right = params[1] if len(params) > 1 and params[1] is not None else None
         self.set_left_right_margins(left, right)
-
-    def scroll_up(self, count: int) -> None:
-        """Scroll content up within scroll region."""
-        self.scroll(count)
-
-    def scroll_down(self, count: int) -> None:
-        """Scroll content down within scroll region."""
-        self.scroll(-count)
 
     def reset(self, hard: bool = True) -> None:
         """Restore the full scroll region; a hard reset also clears both pages to primary."""

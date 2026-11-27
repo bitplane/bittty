@@ -11,7 +11,7 @@ def test_scroll_up():
     board.blitter.set_scroll_region(0, board.height - 1)
 
     # Scroll up by 1
-    board.blitter.scroll_up(1)
+    board.blitter.scroll(1)
     expected_lines = [
         "Line 1    ",
         "Line 2    ",
@@ -26,7 +26,7 @@ def test_scroll_up():
     for i in range(board.height):
         board.blitter.current_page.set(0, i, f"Line {i}")
     board.blitter.set_scroll_region(0, board.height - 1)
-    board.blitter.scroll_up(2)
+    board.blitter.scroll(2)
     expected_lines = [
         "Line 2    ",
         "Line 3    ",
@@ -47,7 +47,7 @@ def test_scroll_down():
     board.blitter.set_scroll_region(0, board.height - 1)
 
     # Scroll down by 1
-    board.blitter.scroll_down(1)
+    board.blitter.scroll(-1)
     expected_lines = [
         "          ",
         "Line 0    ",
@@ -62,7 +62,7 @@ def test_scroll_down():
     for i in range(board.height):
         board.blitter.current_page.set(0, i, f"Line {i}")
     board.blitter.set_scroll_region(0, board.height - 1)
-    board.blitter.scroll_down(2)
+    board.blitter.scroll(-2)
     expected_lines = [
         "          ",
         "          ",
