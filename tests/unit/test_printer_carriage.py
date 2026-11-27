@@ -803,3 +803,27 @@ def test_ibm_can_cancels_the_line_before_it_strokes():
     printer.write_bytes(b"A\x18\nB\n")
 
     assert _strokes(printer) == [(LEFT_TO_RIGHT, 3600)]
+
+
+@pytest.mark.parametrize(
+    "device_type, proportional",
+    ((PrinterType.DEC_ANSI, b"\x1b[?27h"), (PrinterType.PROPRINTER, b"\x1bP\x01")),
+)
+def test_proportional_spacing_sets_each_letter_in_its_own_width(device_type, proportional):
+    printer = VirtualPrinter(device_type)
+    printer.write_bytes(b"il" + proportional + b"il mm")
+
+    fixed, proportional_run = printer.current_page.items
+    assert fixed.advance == 2 * 2160
+    assert proportional_run.data == b"il mm"
+    assert proportional_run.bounds.left == fixed.bounds.right
+    assert proportional_run.advance == 3 * 1080 + 2 * 2160
+
+
+def test_proportional_spacing_fits_more_thin_letters_before_the_margin():
+    printer = VirtualPrinter(page_geometry=_cell_geometry(3, 2))
+    printer.write_bytes(b"\x1b[?27hiiiiiiW")
+
+    thin, wrapped = printer.current_page.items
+    assert (thin.data, thin.advance) == (b"iiiiii", 3 * 2160)
+    assert (wrapped.data, wrapped.bounds.left, wrapped.bounds.top) == (b"W", 0, 3600)

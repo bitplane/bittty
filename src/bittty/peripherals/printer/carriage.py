@@ -70,6 +70,11 @@ _VERTICAL_PITCHES = {
     33: round(_CENTIMETRE),
 }
 
+# A proportional face sets each letter in its own width. No DEC or IBM width table was to hand
+# (see docs/peripherals.md, Unverified), so this models the shape of one: the thin letters and
+# the space take half a cell, everything else a whole one.
+_THIN = frozenset(b" !'(),.:;I[]`fijlrt|")
+
 
 class PrinterMechanicalAction(Enum):
     """Observable physical actions produced by the virtual mechanism."""
@@ -213,8 +218,13 @@ class Carriage:
             if not self._prepare_to_image(state):
                 return
             cell = self._layout.horizontal_advance
-            end = min(size, offset + (self._layout.right_margin - self._x) // cell)
-            self._set_text(data[offset:end], (end - offset) * cell, state, ascii_run=ascii_run)
+            room = self._layout.right_margin - self._x
+            if state.settings.proportional_spacing:
+                end, width = _fit_proportionally(data, offset, room, cell)
+            else:
+                end = min(size, offset + room // cell)
+                width = (end - offset) * cell
+            self._set_text(data[offset:end], width, state, ascii_run=ascii_run)
             self._line_marked = self._line_marked or data.count(blank, offset, end) != end - offset
             offset = end
 
@@ -761,6 +771,17 @@ class Carriage:
         if layout.bottom_margin - layout.top_margin < layout.vertical_advance:
             return layout.top_margin
         return layout.bottom_margin - layout.vertical_advance
+
+
+def _fit_proportionally(data: bytes, start: int, room: int, cell: int) -> tuple[int, int]:
+    """Where the letters from start that fit in room end, and how wide they are, each in its own width."""
+    width = 0
+    for end in range(start, len(data)):
+        letter = cell // 2 if data[end] in _THIN else cell
+        if width + letter > room:
+            return end, width
+        width += letter
+    return len(data), width
 
 
 def _grid_ceiling(value: int, origin: int, increment: int) -> int:
