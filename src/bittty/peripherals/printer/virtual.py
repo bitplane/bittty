@@ -394,8 +394,7 @@ class VirtualPrinter:
         if self._layout.no_forms:
             self._advance_line(home=False)
             return
-        completed = self._page_store.complete(force=True)
-        assert completed is not None
+        completed = self._page_store.complete()
         self._actuate(PrinterMechanicalAction.PAGE_EJECT, completed.number)
         self._active_y = self._layout.top_margin
         self._line_checkpoint = self._page_store.checkpoint()
@@ -502,7 +501,7 @@ class VirtualPrinter:
             C.IBM_CANCEL_LINE: lambda p, ps: self._page_store.truncate(self._line_checkpoint),
             C.IBM_SET_TOP_OF_FORM: lambda p, ps: self._set_ibm_top_of_form(),
             C.IBM_PERFORATION_SKIP: lambda p, ps: self._set_ibm_perforation_skip(p),
-            C.IBM_BELL: lambda p, ps: self._actuate(PrinterMechanicalAction.BELL, self._page_store.current_page.number),
+            C.IBM_BELL: lambda p, ps: self._actuate(PrinterMechanicalAction.BELL, self._page_store.number),
         }
 
     def _record_layout(self, command: _PrinterLayoutCommand, parameters: tuple[int, ...]) -> None:
@@ -551,8 +550,7 @@ class VirtualPrinter:
                 pins,
                 adjacent_dots,
                 self.state,
-            ),
-            marks=any(image_data),
+            )
         )
         self._active_x += width
         self._right_margin_flag = self._active_x >= self._layout.right_margin
@@ -1024,7 +1022,7 @@ class VirtualPrinter:
             advance,
             state,
         )
-        self._page_store.append(run, marks=marks)
+        self._page_store.append(run)
 
     def write_bytes(self, data: bytes) -> int:
         if self.closed:

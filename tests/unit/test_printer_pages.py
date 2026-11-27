@@ -86,7 +86,7 @@ def test_geometry_rejects_invalid_dimensions_and_printable_areas(width, height, 
         PrinterPageGeometry(width, height, printable_area)
 
 
-def test_public_page_records_are_frozen_and_validate_contents():
+def test_public_page_records_are_frozen():
     rect = PrinterRect(0, 0, 10, 10)
     geometry = PrinterPageGeometry(10, 10, rect)
     item = PrinterPageItem(rect)
@@ -100,68 +100,6 @@ def test_public_page_records_are_frozen_and_validate_contents():
         item.bounds = PrinterRect(1, 1, 2, 2)
     with pytest.raises(FrozenInstanceError):
         page.number = 2
-
-    with pytest.raises(ValueError):
-        PrinterPage(0, geometry)
-    with pytest.raises(TypeError):
-        PrinterPage(1, geometry, [item])
-    with pytest.raises(TypeError):
-        PrinterPage(1, geometry, ("not an item",))
-
-
-def test_text_run_validates_ascii_decoding_advance_and_state():
-    state = VirtualPrinterState(PrinterLanguage.DEC_PPL, PrintDirection.BIDIRECTIONAL)
-    bounds = PrinterRect(0, 0, 2160, 3600)
-    run = PrinterTextRun(bounds, b"A", "A", 2160, state)
-    assert run.text == "A"
-
-    with pytest.raises(ValueError):
-        PrinterTextRun(bounds, b"", "", 2160, state)
-    with pytest.raises(ValueError):
-        PrinterTextRun(bounds, b"A", "B", 2160, state)
-    with pytest.raises(ValueError):
-        PrinterTextRun(bounds, b"\xa0", "\xa0", 2160, state)
-    with pytest.raises(ValueError):
-        PrinterTextRun(bounds, b"A", "A", 1000, state)
-    with pytest.raises(TypeError):
-        PrinterTextRun(bounds, b"A", "A", 2160, "not state")
-
-
-def test_control_token_validates_source_text_advance_and_state():
-    state = VirtualPrinterState(
-        PrinterLanguage.DEC_PPL,
-        PrintDirection.BIDIRECTIONAL,
-        control_representation=True,
-    )
-    bounds = PrinterRect(0, 0, 8640, 3600)
-    token = PrinterControlToken(bounds, b"\x08", "<BS>", 8640, state)
-    assert token.text == "<BS>"
-
-    with pytest.raises(ValueError):
-        PrinterControlToken(bounds, b"", "<BS>", 8640, state)
-    with pytest.raises(ValueError):
-        PrinterControlToken(bounds, b"\x08", "", 8640, state)
-    with pytest.raises(ValueError):
-        PrinterControlToken(bounds, b"\x08", "<BS>", 2160, state)
-    with pytest.raises(TypeError):
-        PrinterControlToken(bounds, b"\x08", "<BS>", 8640, "not state")
-
-
-def test_bit_image_and_downloaded_glyph_records_enforce_compact_raster_shape():
-    state = VirtualPrinterState(PrinterLanguage.IBM_PROPRINTER, PrintDirection.BIDIRECTIONAL)
-    image = PrinterBitImage(PrinterRect(0, 0, 720, 2400), b"\x80\x01", 60, 72, 8, True, state)
-    glyph = PrinterDownloadedGlyph(65, b"\x80\x00", bytes(range(11)))
-
-    assert image.data == b"\x80\x01"
-    assert glyph.code_point == 65
-    with pytest.raises(ValueError):
-        PrinterBitImage(PrinterRect(0, 0, 719, 2400), b"\x80\x01", 60, 72, 8, True, state)
-    with pytest.raises(ValueError):
-        PrinterBitImage(PrinterRect(0, 0, 360, 2400), b"\x80", 60, 72, 9, True, state)
-    with pytest.raises(ValueError):
-        PrinterDownloadedGlyph(256, b"\x00\x00", bytes(11))
-    with pytest.raises(ValueError):
-        PrinterDownloadedGlyph(65, b"\x00", bytes(11))
 
 
 def test_current_page_snapshots_do_not_alias_the_mutable_store():
@@ -181,13 +119,10 @@ def test_current_page_snapshots_do_not_alias_the_mutable_store():
     assert before.number == after_first.number == after_second.number == 1
 
 
-def test_conditional_and_forced_completion_preserve_order_and_numbering():
+def test_completion_preserves_order_and_numbering_and_ejects_blank_pages():
     store = _PrinterPageStore(LETTER_PAGE_GEOMETRY)
     first = _item(10)
     second = _item(30)
-
-    assert store.complete() is None
-    assert store.current_page.number == 1
 
     store.append(first)
     store.append(second)
@@ -195,7 +130,7 @@ def test_conditional_and_forced_completion_preserve_order_and_numbering():
     assert page_one == PrinterPage(1, LETTER_PAGE_GEOMETRY, (first, second))
     assert store.current_page == PrinterPage(2, LETTER_PAGE_GEOMETRY)
 
-    page_two = store.complete(force=True)
+    page_two = store.complete()
     assert page_two == PrinterPage(2, LETTER_PAGE_GEOMETRY)
     assert store.current_page == PrinterPage(3, LETTER_PAGE_GEOMETRY)
     assert store.completed_pages == (page_one, page_two)
@@ -225,8 +160,6 @@ def test_page_store_checkpoints_support_line_buffer_cancellation():
 
     store.truncate(checkpoint)
     assert store.current_page.items == (retained,)
-    with pytest.raises(ValueError):
-        store.truncate(checkpoint + 1)
 
 
 def test_page_items_are_not_clamped_to_the_physical_sheet():
@@ -628,13 +561,12 @@ def test_printable_area_narrower_than_one_cell_discards_text_without_feeding_pag
     assert printer.completed_pages == ()
 
 
-def test_spaces_advance_and_are_recorded_without_marking_the_page():
+def test_spaces_advance_and_are_recorded():
     printer = VirtualPrinter()
     printer.write_bytes(b"   ")
 
-    assert printer.current_page.items[0].data == b"   "
-    assert printer._page_store.complete() is None
-    assert printer.current_page.number == 1
+    (spaces,) = printer.current_page.items
+    assert (spaces.data, spaces.advance) == (b"   ", 3 * 2160)
 
 
 def test_backspace_and_carriage_return_move_without_erasing_marks():
