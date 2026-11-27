@@ -827,3 +827,12 @@ def test_proportional_spacing_fits_more_thin_letters_before_the_margin():
     thin, wrapped = printer.current_page.items
     assert (thin.data, thin.advance) == (b"iiiiii", 3 * 2160)
     assert (wrapped.data, wrapped.bounds.left, wrapped.bounds.top) == (b"W", 0, 3600)
+
+
+def test_in_pitch_select_mode_the_font_decides_the_pitch_and_decshorp_is_refused():
+    printer = VirtualPrinter()
+    printer.write_bytes(b"\x1b[?29h\x1b[2wA\x1b[?29l\x1b[2wB")
+
+    font_pitch, chosen_pitch = printer.current_page.items
+    assert font_pitch.advance == 2160
+    assert chosen_pitch.advance == 1800

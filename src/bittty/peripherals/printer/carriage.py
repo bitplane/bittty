@@ -477,10 +477,14 @@ class Carriage:
     # --- DEC PPL layout ---------------------------------------------------- #
 
     def set_horizontal_pitch(self, parameter: int) -> None:
-        """DECSHORP: select a pitch from DEC's table; the horizontal margins return to the printable area."""
+        """DECSHORP: select a pitch from DEC's table; the horizontal margins return to the printable area.
+
+        Under pitch select mode (DECPSM) the font decides the pitch, so DECSHORP's pitch is
+        refused; the one face modelled is 10 pitch.
+        """
         layout = self._layout
         old_advance = layout.horizontal_advance
-        new_advance = _HORIZONTAL_PITCHES.get(parameter)
+        new_advance = None if self._state().settings.pitch_from_font else _HORIZONTAL_PITCHES.get(parameter)
         layout.left_margin = self._area.left
         layout.right_margin = self._area.right
         self._right_margin_flag = False
