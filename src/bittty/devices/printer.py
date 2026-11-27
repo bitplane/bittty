@@ -15,7 +15,7 @@ from ..connections.printer_config import (
     ProPrinterCodePage,
 )
 from ..connections.serial_line import FlowControl
-from ..operations import Operation
+from ..operations import Operation, param, param_count
 from .base import Device
 
 if TYPE_CHECKING:
@@ -155,11 +155,6 @@ class PrinterDevice(Device):
             return
         self.board.host.write(f"\x1b[?{int(self.status)}n", flush=True)
 
-    @staticmethod
-    def _at(params: tuple[int | None, ...], index: int, default: int) -> int:
-        value = params[index] if len(params) > index else None
-        return default if value is None else value
-
     def configure(self, **changes) -> None:
         if not self.capabilities.configuration:
             return
@@ -178,7 +173,7 @@ class PrinterDevice(Device):
 
     def set_printer_type(self, operation: Operation) -> None:
         params = operation.args[0]
-        selector = self._at(params, 0, 0) or 1
+        selector = param_count(params)
         try:
             value = PrinterType(selector)
         except ValueError:
@@ -187,7 +182,7 @@ class PrinterDevice(Device):
 
     def set_printed_data_type(self, operation: Operation) -> None:
         params = operation.args[0]
-        selector = self._at(params, 0, 0) or 1
+        selector = param_count(params)
         try:
             value = PrintedDataType(selector)
         except ValueError:
@@ -197,7 +192,7 @@ class PrinterDevice(Device):
     def set_code_page(self, operation: Operation) -> None:
         params = operation.args[0]
         try:
-            value = ProPrinterCodePage(self._at(params, 0, 437))
+            value = ProPrinterCodePage(param(params, 0, 437))
         except ValueError:
             return
         self.configure(code_page=value)

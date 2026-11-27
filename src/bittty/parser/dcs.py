@@ -12,10 +12,8 @@ _DECDMAC = re.compile(r"([0-9]*)(?:;([0-9]*))?(?:;([0-9]*))?!z(.*)", re.DOTALL)
 _DECCIR = re.compile(r"([0-9]+);([0-9]+);([0-9]+);([@-O]);([@-O]);([@-O]);([0-3]);([0-3]);([@-O]);((?:[ -/]*[0-~])*)")
 
 
-def parse_dcs_operation(string_buffer: str, raw: str = "") -> Operation:
-    """Return an operation for a DCS sequence."""
-    if not string_buffer:
-        return Operation("DCS_EMPTY", raw=raw)
+def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
+    """The operation a DCS's content (between introducer and terminator) names."""
     if string_buffer.startswith("$q"):  # DECRQSS - Request Selection or Setting
         return Operation("DECRQSS", (string_buffer[2:],), raw)
     if string_buffer.startswith("+q"):  # XTGETTCAP - Request termcap/terminfo strings
@@ -44,10 +42,7 @@ def parse_dcs_operation(string_buffer: str, raw: str = "") -> Operation:
     match = re.fullmatch(r"([0-9]*)(?:;([0-9]*))?\|(.*)", string_buffer, re.DOTALL)
     if match is not None:
         clear, lock, body = match.groups()
-        try:
-            clear, lock = int(clear or 0), int(lock or 0)
-        except ValueError:
-            return Operation("DCS_UNHANDLED", (string_buffer,), raw)
+        clear, lock = int(clear or 0), int(lock or 0)
         if clear in (0, 1) and lock in (0, 1):
             return Operation("DECUDK", (clear, lock, _parse_decudk(body)), raw)
     return Operation("DCS_UNHANDLED", (string_buffer,), raw)
@@ -58,10 +53,6 @@ def _parse_decudk(body: str) -> tuple[tuple[int, bytes], ...]:
     result = []
     for pair in body.split(";"):
         key, sep, hexstr = pair.partition("/")
-        if not sep or not key.isascii() or not key.isdecimal() or not re.fullmatch(r"(?:[0-9a-fA-F]{2})*", hexstr):
-            continue
-        try:
+        if sep and re.fullmatch(r"[0-9]+", key) and re.fullmatch(r"(?:[0-9a-fA-F]{2})*", hexstr):
             result.append((int(key), bytes.fromhex(hexstr)))
-        except ValueError:
-            continue
     return tuple(result)

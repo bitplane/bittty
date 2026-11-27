@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -17,11 +18,27 @@ class Operation:
     raw: str = ""
 
 
+def param(params, index=0, default=None):
+    """The index-th CSI parameter, or default when it is missing or empty."""
+    return params[index] if len(params) > index and params[index] is not None else default
+
+
+def param_count(params, index=0):
+    """A count or selector parameter: missing, empty or zero means one (xterm)."""
+    return param(params, index) or 1
+
+
 class OperationSink(Protocol):
-    """Receives operations emitted by the parser."""
+    """What the parser drives: the board, or anything with the same four parts."""
+
+    registry: dict[str, Callable[[Operation], None]]  # operation name -> handler, called directly
+    blitter: Any  # its last_printed_char, REP's memory, is cleared by every token but text
+
+    def print_text(self, text: str) -> None:
+        """Take a run of printable text."""
 
     def handle_operation(self, operation: Operation) -> None:
-        """Handle one parsed operation."""
+        """Take an operation no registry handler claims."""
 
 
 CONTROL_NAMES = {

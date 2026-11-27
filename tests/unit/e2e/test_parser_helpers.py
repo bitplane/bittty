@@ -1,4 +1,3 @@
-from bittty.parser import parse_string_sequence
 from bittty.parser.csi import parse_csi_params as parse_csi_sequence
 
 
@@ -7,7 +6,7 @@ def test_parse_csi_basic_sequences():
     # Simple cursor position
     params, intermediates, final = parse_csi_sequence("\x1b[10;20H")
     assert params == [10, 20]
-    assert intermediates == []
+    assert intermediates == ""
     assert final == "H"
 
 
@@ -16,7 +15,7 @@ def test_parse_csi_private_sequences():
     # Private mode setting
     params, intermediates, final = parse_csi_sequence("\x1b[?25h")
     assert params == [25]
-    assert intermediates == ["?"]
+    assert intermediates == "?"
     assert final == "h"
 
 
@@ -25,7 +24,7 @@ def test_parse_csi_with_intermediates():
     # Device attributes with > intermediate
     params, intermediates, final = parse_csi_sequence("\x1b[>0c")
     assert params == [0]
-    assert intermediates == [">"]
+    assert intermediates == ">"
     assert final == "c"
 
 
@@ -33,25 +32,8 @@ def test_parse_csi_empty_params():
     """Test parsing of CSI sequences with empty parameters."""
     params, intermediates, final = parse_csi_sequence("\x1b[;H")
     assert params == [None, None]
-    assert intermediates == []
+    assert intermediates == ""
     assert final == "H"
-
-
-def test_parse_osc_sequences():
-    """Test parsing of OSC (Operating System Command) sequences."""
-    # Window title
-    content = parse_string_sequence("\x1b]2;My Title\x07", "osc")
-    assert content == "2;My Title"
-
-    # With ST terminator
-    content = parse_string_sequence("\x1b]0;Title\x1b\\", "osc")
-    assert content == "0;Title"
-
-
-def test_parse_dcs_sequences():
-    """Test parsing of DCS (Device Control String) sequences."""
-    content = parse_string_sequence("\x1bPHello World\x1b\\", "dcs")
-    assert content == "Hello World"
 
 
 def test_mixed_escape_and_text_parsing(board):

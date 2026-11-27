@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import deque
 from typing import TYPE_CHECKING
 
 from ..options import XTERM_EXTRAS
@@ -13,7 +14,6 @@ if TYPE_CHECKING:
     from .board import Board
 
 _HEX_LABEL = re.compile(r"(?:[0-9A-Fa-f]{2})*")
-_TITLE_STACK_MAX = 10  # xterm's depth: XTWINOPS 22/23 address stack slots 1-10
 
 
 class TitleDevice(Device):
@@ -23,7 +23,7 @@ class TitleDevice(Device):
         self.board = board
         self.title = "Terminal"
         self.icon_title = "Terminal"
-        self._stack: list[tuple[str, str]] = []
+        self._stack: deque[tuple[str, str]] = deque(maxlen=10)  # xterm's depth: XTWINOPS 22/23 slots 1-10
         self.handlers = {
             "SET_ICON_AND_WINDOW_TITLE": lambda op: self.set_both(op.args[0]),
             "SET_ICON_TITLE": lambda op: self.set_icon_title(op.args[0]),
@@ -85,9 +85,7 @@ class TitleDevice(Device):
         self._notify()
 
     def push(self) -> None:
-        """XTWINOPS 22 — save the current window and icon titles."""
-        if len(self._stack) >= _TITLE_STACK_MAX:
-            self._stack.pop(0)  # evict the oldest rather than grow forever
+        """XTWINOPS 22 — save the current window and icon titles; the oldest of ten goes."""
         self._stack.append((self.title, self.icon_title))
 
     def pop(self) -> None:

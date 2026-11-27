@@ -5,6 +5,8 @@ Reference: xterm 407, ctlseqs and input.c.
 
 from __future__ import annotations
 
+from ..operations import param
+
 # The resources at their initial values: modifyKeyboard, modifyCursorKeys, modifyFunctionKeys,
 # modifyKeypadKeys, modifyOtherKeys, (5, reserved), modifyModifierKeys and modifySpecialKeys.
 # modifyKeyboard (the legacy/VT220 keyboards) and resources 3, 6 and 7 are stored and
@@ -47,9 +49,9 @@ class KeyResources:
 
     def set(self, params: tuple[int | None, ...]) -> None:
         """CSI > Pp ; Pv m (or f): set a resource, or restore it without Pv. A bare CSI > m restores nothing."""
-        resource = params[0] if params else None
+        resource = param(params, 0)
         if resource in self.settable and resource != _RESERVED:
-            value = params[1] if len(params) > 1 else None
+            value = param(params, 1)
             self.values[resource] = self.initial[resource] if value is None else value
 
     def reset(self) -> None:

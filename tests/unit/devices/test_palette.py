@@ -1,7 +1,10 @@
 """Palette: seeding, OSC overrides/queries, resolution, and construction overrides."""
 
+import pytest
+
 from bittty import Board, MemoryConnection
 from bittty.palette import XTERM_16, format_rgb, parse_color_spec
+from bittty.parser.osc import DYNAMIC_COLORS
 from bittty.style import Color
 
 
@@ -78,3 +81,66 @@ def test_generation_is_stable_without_colour_operations():
     seen = board.palette.generation
     parser.feed("plain text\x1b[31mred\x1b[0m")  # SGR is not a palette op
     assert board.palette.generation == seen
+
+
+# --- the dynamic colours (OSC 10-19, reset by 110-119) --- #
+
+
+def _reply(parser, transport, control):
+    transport.data.clear()
+    parser.feed(control)
+    return "".join(transport.data)
+
+
+@pytest.mark.parametrize("number", sorted(DYNAMIC_COLORS))
+def test_dynamic_colour_sets_queries_and_resets(number):
+    _, parser, transport = _terminal()
+    query = f"\x1b]{number};?\x07"
+    power_on = _reply(parser, transport, query)
+
+    parser.feed(f"\x1b]{number};#123456\x07")
+    assert _reply(parser, transport, query) == f"\x1b]{number};{format_rgb((0x12, 0x34, 0x56))}\x07"
+
+    parser.feed(f"\x1b]{number + 100}\x07")
+    assert _reply(parser, transport, query) == power_on
+
+
+@pytest.mark.parametrize("number", [n for n, (_, unset) in DYNAMIC_COLORS.items() if unset])
+def test_unset_dynamic_colour_reports_the_colour_it_stands_for(number):
+    _, parser, transport = _terminal()
+    unset = DYNAMIC_COLORS[number][1]
+    stands_for = next(n for n, (slot, _) in DYNAMIC_COLORS.items() if slot == unset)
+    parser.feed(f"\x1b]{stands_for};#abcdef\x07")
+    assert _reply(parser, transport, f"\x1b]{number};?\x07") == f"\x1b]{number};{format_rgb((0xAB, 0xCD, 0xEF))}\x07"
+
+
+def test_each_further_spec_sets_the_next_dynamic_colour():
+    """xterm: OSC 10 ; fg ; bg sets the text foreground, then the background."""
+    board, parser, transport = _terminal()
+    parser.feed("\x1b]10;#010203;#040506\x07")
+    assert (board.palette.foreground, board.palette.background) == ((1, 2, 3), (4, 5, 6))
+    assert _reply(parser, transport, "\x1b]18;?;?;?\x07") == "".join(  # stops after OSC 19
+        f"\x1b]{n};{format_rgb(rgb)}\x07" for n, rgb in ((18, board.palette.cursor), (19, (4, 5, 6)))
+    )
+
+
+# --- palette and special colour resets (OSC 104, 105) --- #
+
+
+def test_osc104_resets_the_listed_palette_entries_or_all():
+    _, parser, transport = _terminal()
+    power_on = [_reply(parser, transport, f"\x1b]4;{n};?\x07") for n in (1, 2)]
+    parser.feed("\x1b]4;1;#111111;2;#222222\x07")
+    parser.feed("\x1b]104;1\x07")
+    assert _reply(parser, transport, "\x1b]4;1;?\x07") == power_on[0]
+    assert _reply(parser, transport, "\x1b]4;2;?\x07") == f"\x1b]4;2;{format_rgb((0x22, 0x22, 0x22))}\x07"
+    parser.feed("\x1b]104\x07")
+    assert _reply(parser, transport, "\x1b]4;2;?\x07") == power_on[1]
+
+
+def test_osc105_resets_the_special_colours():
+    _, parser, transport = _terminal()
+    parser.feed("\x1b]5;0;#102030\x07")  # the bold colour
+    assert _reply(parser, transport, "\x1b]5;0;?\x07") == f"\x1b]5;0;{format_rgb((0x10, 0x20, 0x30))}\x07"
+    parser.feed("\x1b]105\x07")
+    assert _reply(parser, transport, "\x1b]5;0;?\x07") == ""  # unset: nothing to report

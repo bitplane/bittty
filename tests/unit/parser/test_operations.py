@@ -1,18 +1,11 @@
 from bittty.operations import Operation
 from bittty.parser import Parser
 from bittty.style import parse_sgr_sequence
-
-
-class CollectingSink:
-    def __init__(self):
-        self.operations = []
-
-    def handle_operation(self, operation: Operation) -> None:
-        self.operations.append(operation)
+from tests.unit.helpers import OperationLog
 
 
 def test_parser_emits_batched_print_operation(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("hello")
@@ -22,7 +15,7 @@ def test_parser_emits_batched_print_operation(board):
 
 
 def test_parser_emits_control_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\r\n")
@@ -41,7 +34,7 @@ def test_parser_emits_control_operations(board):
 
 
 def test_parser_emits_escape_and_csi_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b7\x1b[2t")
@@ -53,7 +46,7 @@ def test_parser_emits_escape_and_csi_operations(board):
 
 
 def test_parser_emits_semantic_cursor_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[2;3H\x1b[4A\x1b[5B\x1b[6C\x1b[7D\x1b[8G\x1b[9d\x1b[10;11f")
@@ -71,7 +64,7 @@ def test_parser_emits_semantic_cursor_operations(board):
 
 
 def test_parser_emits_semantic_edit_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[2J\x1b[3K\x1b[4L\x1b[5M\x1b[6@\x1b[7P\x1b[8X\x1b[9S\x1b[10T")
@@ -90,7 +83,7 @@ def test_parser_emits_semantic_edit_operations(board):
 
 
 def test_parser_emits_semantic_cursor_state_and_screen_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[2;9r\x1b[r\x1b[s\x1b[u\x1b[3b")
@@ -98,14 +91,14 @@ def test_parser_emits_semantic_cursor_state_and_screen_operations(board):
     assert sink.operations == [
         Operation("DECSTBM", (1, 8), "\x1b[2;9r"),
         Operation("DECSTBM", (0, None), "\x1b[r"),
-        Operation("SAVE", raw="\x1b[s"),
+        Operation("DECSLRM", ((),), "\x1b[s"),  # SCOSC while margin mode is off
         Operation("RESTORE", raw="\x1b[u"),
         Operation("REP", (3,), "\x1b[3b"),
     ]
 
 
 def test_parser_emits_decscpp_with_default_and_explicit_widths(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[132$|\x1b[$|")
@@ -117,7 +110,7 @@ def test_parser_emits_decscpp_with_default_and_explicit_widths(board):
 
 
 def test_parser_emits_style_and_query_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[31m\x1b[6n\x1b[5n\x1b[c\x1b[>0c\x1b[?25$p\x1b[4$p")
@@ -134,7 +127,7 @@ def test_parser_emits_style_and_query_operations(board):
 
 
 def test_parser_emits_vt510_printer_configuration_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[2$s\x1b[3)p\x1b[850*p\x1b[2;1*u\x1b[3;6*r\x1b[2;3;4;1*s\x1b[2;2;3;2+w")
@@ -153,7 +146,7 @@ def test_parser_emits_vt510_printer_configuration_operations(board):
 
 
 def test_parser_emits_reset_sgr_operation(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[m\x1b[0m\x1b[00m")
@@ -167,7 +160,7 @@ def test_parser_emits_reset_sgr_operation(board):
 
 
 def test_parser_emits_mode_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[4h\x1b[4l\x1b[?25h\x1b[?25l\x1b[?1000;1006h")
@@ -182,7 +175,7 @@ def test_parser_emits_mode_operations(board):
 
 
 def test_parser_emits_private_mode_save_restore_operations(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b[?5;25s\x1b[?5;25r\x1b[?s\x1b[?r")
@@ -196,7 +189,7 @@ def test_parser_emits_private_mode_save_restore_operations(board):
 
 
 def test_parser_emits_string_sequence_content_and_raw_data(board):
-    sink = CollectingSink()
+    sink = OperationLog()
     parser = Parser(sink)
 
     parser.feed("\x1b]2;Title\x07\x1bPpayload\x1b\\")

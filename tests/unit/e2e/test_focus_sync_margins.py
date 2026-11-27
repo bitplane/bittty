@@ -71,6 +71,19 @@ def test_decslrm_sets_margins_when_mode_enabled():
     assert (board.blitter.left_margin, board.blitter.right_margin) == (2, 6)
 
 
+def test_bare_csi_s_resets_margins_when_mode_enabled():
+    """With DECLRMM on, CSI s is DECSLRM with default margins, not SCOSC (xterm ctlseqs)."""
+    board, parser, _ = _term()
+    parser.feed("\x1b[?69h\x1b[3;7s")
+    board.cursor.set_position(3, 2)
+    parser.feed("\x1b[s")  # full width again, cursor homed
+    assert (board.blitter.left_margin, board.blitter.right_margin) == (0, 9)
+    assert (board.cursor.x, board.cursor.y) == (0, 0)
+    board.cursor.set_position(5, 1)
+    parser.feed("\x1b[u")  # nothing was saved: restore goes to the power-on home
+    assert (board.cursor.x, board.cursor.y) == (0, 0)
+
+
 def test_disabling_declrmm_resets_margins():
     board, parser, _ = _term()
     parser.feed("\x1b[?69h\x1b[3;7s")

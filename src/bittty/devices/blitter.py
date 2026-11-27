@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from .. import constants
 from ..clusters import ClusterWriter
-from ..operations import Operation
+from ..operations import Operation, param
 from ..options import DEC_CHARACTER_EDITING, DEC_LINE_EDITING, DEC_STATUS_LINE
 from ..present import RowsScrolledOff, ScrollbackCleared, StatusLineChanged
 from ..style import Style, parse_sgr_sequence
@@ -829,8 +829,8 @@ class Blitter(Device):
             self.board.cursor.save()
             return
         params = operation.args[0]
-        left = params[0] if params and params[0] is not None else None
-        right = params[1] if len(params) > 1 and params[1] is not None else None
+        left = param(params, 0)
+        right = param(params, 1)
         self.set_left_right_margins(left, right)
 
     def reset(self, hard: bool = True) -> None:

@@ -2,22 +2,15 @@
 
 from __future__ import annotations
 
-import logging
 import re
-from functools import lru_cache
 from threading import RLock
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from ..operations import OperationSink
-
-from ..operations import Operation, control_name
+from ..operations import Operation, OperationSink, control_name
 from .csi import parse_csi_operation
 from .dcs import parse_dcs_operation
-from .escape import parse_charset_operation, parse_escape_operation, parse_hash_operation
+from .escape import ESCAPE_OPERATION_NAMES, parse_charset_operation, parse_escape_operation, parse_hash_operation
 from .osc import parse_osc_operation
 
-logger = logging.getLogger(__name__)
 
 # -------------------------
 # Unified 7-bit + 8-bit tokens (GROUND only)
@@ -26,9 +19,10 @@ logger = logging.getLogger(__name__)
 GROUND_PATTERNS = {
     # A run of printable text as one match. Without this the engine fails the
     # whole alternation at every printable position; with it, bulk text is one
-    # C-speed class scan per run. Excludes C0, DEL, and the C1 range (escape
-    # starters and controls); unmatched C1 strays still print via the gap flush.
-    "text": r"[^\x00-\x1F\x7F-\x9F]+",
+    # C-speed class scan per run. Excludes C0, DEL, and the C1 characters the
+    # patterns below claim; the other C1 characters print. Every character
+    # starts some match, so the matches tile the buffer.
+    "text": r"[^\x00-\x1F\x7F\x84\x85\x88\x8D-\x90\x96-\x98\x9B\x9D-\x9F]+",
     # A complete CSI in one match (params, intermediates, final — the ECMA-48 byte
     # ranges are regular). Matching whole sequences here keeps the scanner in a
     # single finditer pass; the old starter below is the fallback for incomplete
@@ -67,13 +61,12 @@ GROUND_PATTERNS = {
     "esc": r"\x1b[^][P_^XO\x1b]",  # a stray ESC \ (ST) is one of these: it does nothing
     # ESC ESC: the second ESC begins the sequence again, so the first is dropped.
     "esc_esc": r"\x1b(?=\x1b)",
-    # C0/C1 controls except BEL/CAN/SUB/ESC (ESC handled via others; ESC alone should hit 'trail')
-    "ctrl": r"[\x00-\x06\x08-\x17\x19\x1C-\x1F\x7F]",
+    # C0 controls and DEL, except BEL and ESC. CAN and SUB cancel a sequence, but here
+    # in ground there is none, so they are plain controls.
+    "ctrl": r"[\x00-\x06\x08-\x1A\x1C-\x1F\x7F]",
     # Raw 8-bit C1 format/area controls: IND NEL HTS RI SPA EPA.
     "c1_ctrl": r"[\x84\x85\x88\x8d\x96\x97]",
-    # Specials
     "bel": r"\x07",
-    "cancel": r"[\x18\x1A]",  # CAN / SUB (abort current sequence if in one)
 }
 
 
@@ -119,15 +112,19 @@ _VT52_OPS = {
 }
 
 PAIRED = {"osc", "dcs", "apc", "pm", "sos", "csi"}
-STANDALONES = {"ss2", "ss3", "esc", "esc_charset", "ctrl", "bel"}
-
-# Raw 8-bit C1 format/area controls -> their operation names (same as the 7-bit ESC forms).
-_C1_CTRL_NAMES = {"\x84": "IND", "\x85": "NEL", "\x88": "HTS", "\x8d": "RI", "\x96": "SPA", "\x97": "EPA"}
 
 # One shared frozen Operation per C0 control (a scroll flood is mostly CR/LF).
 _BEL_OP = Operation("C0_BEL", raw="\x07")
 _CRLF_OP = Operation("C0_CRLF", raw="\r\n")
 _CTRL_OPS: dict[str, Operation] = {}
+# Control strings: (content between introducer and terminator, raw text) -> operation.
+_STRING_OPERATIONS = {
+    "osc": parse_osc_operation,
+    "dcs": parse_dcs_operation,
+    "apc": lambda content, raw: Operation("APC", (content,), raw),
+    "pm": lambda content, raw: Operation("PM", (content,), raw),
+    "sos": lambda content, raw: Operation("SOS", (content,), raw),
+}
 # ESC SP F/G = 7/8-bit C1 transmission; ESC SP L/M/N = ANSI conformance level 1/2/3.
 _ESC_SPACE_OPS = {
     "F": ("S7C1T", ()),
@@ -138,40 +135,29 @@ _ESC_SPACE_OPS = {
 }
 
 
-@lru_cache(maxsize=300)
-def parse_string_sequence(data: str, sequence_type: str) -> str:
-    """Strip prefix and terminator for OSC/DCS/APC/PM/SOS."""
-    if not data:
-        return ""
-    # Remove prefix (support both 7-bit ESC-prefixed and 8-bit C1)
-    if sequence_type == "osc":
-        content = data[1:] if data[:1] == "\x9d" else (data[2:] if data.startswith("\x1b]") else "")
-    elif sequence_type == "dcs":
-        content = data[1:] if data[:1] == "\x90" else (data[2:] if data.startswith("\x1bP") else "")
-    elif sequence_type == "apc":
-        content = data[1:] if data[:1] == "\x9f" else (data[2:] if data.startswith("\x1b_") else "")
-    elif sequence_type == "pm":
-        content = data[1:] if data[:1] == "\x9e" else (data[2:] if data.startswith("\x1b^") else "")
-    elif sequence_type == "sos":
-        content = data[1:] if data[:1] == "\x98" else (data[2:] if data.startswith("\x1bX") else "")
-    else:
-        return ""
-    if not content:
-        return ""
-
-    # Strip terminator
-    if content.endswith("\x1b\\"):
-        return content[:-2]
-    last = content[-1]
-    if last == "\x9c" or last == "\x07":
-        return content[:-1]
-    return content
+def _control(data: str) -> Operation:
+    operation = _CTRL_OPS.get(data)
+    if operation is None:
+        operation = _CTRL_OPS[data] = Operation(control_name(data), raw=data)
+    return operation
 
 
-class _Unprinted:
-    """Stands in for the blitter's REP memory when the sink has none."""
-
-    last_printed_char = None
+# One-token controls and escape sequences: scanner kind -> the token's operation, or None.
+_TOKEN_OPERATIONS = {
+    "bel": lambda data: _BEL_OP,
+    "ctrl": _control,
+    # An 8-bit C1 control is ESC and the character 0x40 above it, and names the same operation.
+    "c1_ctrl": lambda data: Operation(ESCAPE_OPERATION_NAMES[chr(ord(data) - 0x40)], raw=data),
+    "ss2": lambda data: Operation("SS2", raw=data),
+    "ss3": lambda data: Operation("SS3", raw=data),
+    "esc": lambda data: parse_escape_operation(data) or Operation("ESC", raw=data),
+    "esc_charset": parse_charset_operation,
+    "esc_hash": lambda data: parse_hash_operation(data) or Operation("ESC_HASH", (data[2],), data),
+    "esc_space": lambda data: Operation(*_ESC_SPACE_OPS[data[2]], data),
+    # ESC % @ / ESC % G select the coding system; bittty is always Unicode, so it does nothing.
+    "esc_percent": lambda data: None,
+    "esc_esc": lambda data: None,  # the second ESC begins the sequence again
+}
 
 
 class Parser:
@@ -196,36 +182,28 @@ class Parser:
         self._seq_start = 0  # index where introducer starts
         self._scan_from = 0  # index just after introducer (for searching finals)
 
-        # Fast dispatch: when the sink is a device board it exposes its handler
-        # registry; hot tokens then skip the emit/handle_operation frames and a
-        # repeated CSI costs one memo hit and one call. Sinks without a registry
-        # (recording sinks in tests) take the plain handle_operation path.
+        # Fast dispatch: hot tokens call the sink's registry handlers directly, skipping
+        # the handle_operation frame, so a repeated CSI costs one memo hit and one call.
         self._handle = sink.handle_operation
-        registry = getattr(sink, "registry", None)
-        self._registry = registry
-        self._print_h = registry.get("PRINT") if registry is not None else None
-        self._crlf_h = registry.get("C0_CRLF") if registry is not None else None
-        # Board sinks take printable text directly — no Operation wrapper per run.
-        self._print_text = getattr(sink, "print_text", None) if registry is not None else None
+        self._registry = sink.registry
+        self._crlf_h = sink.registry.get("C0_CRLF", sink.handle_operation)
+        self._print_text = sink.print_text  # printable runs, with no Operation wrapper
         self._csi_memo: dict = {}
         # REP repeats only a graphic character printed immediately before it (xterm), so
         # every other token, even one that does nothing, makes the blitter forget it.
+        self._printed = sink.blitter
         self.vt52 = False  # DECANM reset: the VT52 grammar replaces the ANSI one
-        self._printed = getattr(sink, "blitter", None) if registry is not None else None
-        if self._printed is None:
-            self._printed = _Unprinted()
 
     # ---- internal helpers ----
     def _set_seq_bounds(self, start: int) -> None:
-        """Set seq_start and scan_from based on 7-bit/8-bit introducer length."""
+        """Begin a paired sequence at start; the scan for its end begins after the introducer."""
         self._seq_start = start
         self._discarding_string = False
-        b = self.buffer
-        # 8-bit forms are single-char; 7-bit are ESC + one char
-        if b[start] == "\x1b":
-            self._scan_from = start + 2
-        else:
-            self._scan_from = start + 1
+        self._scan_from = self._payload_start()
+
+    def _payload_start(self) -> int:
+        """Where the current sequence's payload begins: an 8-bit introducer is one character, ESC x two."""
+        return self._seq_start + (2 if self.buffer[self._seq_start] == "\x1b" else 1)
 
     # ---- main entry ----
     def feed(self, chunk: str) -> None:
@@ -237,7 +215,7 @@ class Parser:
         self.buffer += chunk
 
         handle = self._handle
-        print_h = self._print_h or handle
+        registry = self._registry
         print_text = self._print_text
         crlf_h = self._crlf_h
         csi_memo = self._csi_memo
@@ -250,32 +228,14 @@ class Parser:
                 continue
             if self.mode is None:
                 # ---- GROUND: scan for next token
-                trail_start: int | None = None
                 for m in GROUND_RE.finditer(self.buffer, self.pos):
                     kind = m.lastgroup
-                    start, end = m.span()
-
-                    if kind == "trail":
-                        trail_start = start
-                        break
-
-                    # flush preceding printables
-                    if start > self.pos:
-                        text = self.buffer[self.pos : start]
-                        if print_text is not None:
-                            print_text(text)
-                        else:
-                            print_h(Operation("PRINT", (text,), text))
-                        self.pos = start
+                    end = m.end()
 
                     # Hot one-shot tokens: dispatch inline and stay in this
                     # finditer pass (no mode transition, no scanner restart).
                     if kind == "text":
-                        if print_text is not None:
-                            print_text(m.group())
-                        else:
-                            text = m.group()
-                            print_h(Operation("PRINT", (text,), text))
+                        print_text(m.group())
                         self.pos = end
                         continue
                     if kind == "csi_seq":
@@ -283,8 +243,7 @@ class Parser:
                         entry = csi_memo.get(raw)
                         if entry is None:
                             op = parse_csi_operation(raw) or Operation("CSI", raw=raw)
-                            h = self._registry.get(op.name) if self._registry is not None else None
-                            entry = (h or handle, op)
+                            entry = (registry.get(op.name, handle), op)
                             if len(csi_memo) < 4096:  # bounded like the parse cache
                                 csi_memo[raw] = entry
                         entry[0](entry[1])
@@ -294,10 +253,7 @@ class Parser:
                             break
                         continue
                     if kind == "crlf":
-                        if crlf_h is not None:
-                            crlf_h(_CRLF_OP)
-                        else:
-                            handle(_CRLF_OP)
+                        crlf_h(_CRLF_OP)
                         printed.last_printed_char = None
                         self.pos = end
                         continue
@@ -305,33 +261,15 @@ class Parser:
                     if kind in PAIRED:
                         # enter a paired sequence; keep starter in buffer
                         self.mode = kind
-                        self._set_seq_bounds(start)
+                        self._set_seq_bounds(self.pos)
                         break
 
-                    if kind == "cancel":
-                        # CAN/SUB in ground: nothing to cancel. Emit as a plain
-                        # control op (no board handler claims it, so output
-                        # sinks still ignore it — but an input-direction sink
-                        # must see the byte: it's a Ctrl+X/Ctrl+Z keystroke).
-                        self.dispatch("ctrl", self.buffer[start:end])
-                        self.pos = end
-                        continue
+                    if kind == "trail":  # a sequence cut off at the end of the buffer waits for more
+                        break
 
                     # Standalone controls/minis
-                    self.dispatch(kind, self.buffer[start:end])
+                    self.dispatch(kind, m.group())
                     self.pos = end
-                else:
-                    # no more matches
-                    if self.pos < len(self.buffer):
-                        self.dispatch("print", self.buffer[self.pos :])
-                        self.pos = len(self.buffer)
-
-                # hit a trailing starter → leave it buffered for next chunk
-                if trail_start is not None:
-                    if self.pos < trail_start:
-                        self.dispatch("print", self.buffer[self.pos : trail_start])
-                        self.pos = trail_start
-                    break  # wait for more data
 
                 # if we entered a mode, handle it now
                 if self.mode is None:
@@ -359,7 +297,9 @@ class Parser:
                     self.mode = None
                     continue
                 # dispatch full sequence from introducer to final
-                self.dispatch("csi", self.buffer[self._seq_start : end])
+                raw = self.buffer[self._seq_start : end]
+                self.emit(parse_csi_operation(raw) or Operation("CSI", raw=raw))
+                printed.last_printed_char = None
                 self.pos = end
                 self.mode = None
                 continue
@@ -367,7 +307,7 @@ class Parser:
             # Linux console fixed-length palette forms hijack the OSC introducer but
             # carry no ST/BEL terminator: ESC ] P nrrggbb (10 chars) and ESC ] R.
             if self.mode == "osc" and not self._discarding_string:
-                payload_start = self._seq_start + (2 if self.buffer[self._seq_start] == "\x1b" else 1)
+                payload_start = self._payload_start()
                 head = self.buffer[payload_start] if payload_start < len(self.buffer) else ""
                 if head == "R":
                     end = payload_start + 1
@@ -404,9 +344,9 @@ class Parser:
                 continue
             # include from starter to ST/BEL
             if not self._discarding_string and end - self._seq_start <= self.max_string_size:
-                self.dispatch(self.mode, self.buffer[self._seq_start : end])
-            else:
-                printed.last_printed_char = None
+                content = self.buffer[self._payload_start() : m.start()]
+                self.emit(_STRING_OPERATIONS[self.mode](content, self.buffer[self._seq_start : end]))
+            printed.last_printed_char = None
             self.pos = end
             self.mode = None
             # loop to handle next token immediately
@@ -421,10 +361,7 @@ class Parser:
                 return True
             self.pos = m.end()
             if kind == "text":
-                if self._print_text is not None:
-                    self._print_text(data)
-                else:
-                    self.dispatch("print", data)
+                self._print_text(data)
                 continue
             if kind == "cup":
                 self.emit(Operation("VT52_CUP", (ord(data[2]) - 32, ord(data[3]) - 32), data))
@@ -453,94 +390,11 @@ class Parser:
 
     # ---- dispatchers ----
     def dispatch(self, kind: str, data: str) -> None:
-        if kind == "print":
-            self.emit(Operation("PRINT", (data,), data))
-            return
-        self._dispatch_control(kind, data)
+        """Emit a one-token control or escape sequence; like every token but text, it ends REP's memory."""
+        operation = _TOKEN_OPERATIONS[kind](data)
+        if operation is not None:
+            self.emit(operation)
         self._printed.last_printed_char = None
 
-    def _dispatch_control(self, kind: str, data: str) -> None:
-        if kind == "esc_esc":
-            return
-        # Standalones
-        if kind == "bel":
-            self.emit(_BEL_OP)
-            return
-        if kind == "ctrl":
-            op = _CTRL_OPS.get(data)
-            if op is None:
-                op = _CTRL_OPS[data] = Operation(control_name(data), raw=data)
-            self.emit(op)
-            return
-        if kind == "ss2":
-            self.emit(Operation("SS2", raw=data))
-            return
-        if kind == "ss3":
-            self.emit(Operation("SS3", raw=data))
-            return
-        if kind == "esc":
-            self.emit(parse_escape_operation(data) or Operation("ESC", raw=data))
-            return
-        if kind == "esc_charset":
-            self.emit(parse_charset_operation(data) or Operation("SCS", raw=data))
-            return
-        if kind == "esc_hash":
-            self.emit(parse_hash_operation(data) or Operation("ESC_HASH", (data[2],), data))
-            return
-        if kind == "esc_percent":
-            # ESC % @ / ESC % G select the coding system; bittty is always Unicode,
-            # so this is consumed and ignored (rather than leaking the final byte).
-            return
-        if kind == "c1_ctrl":
-            self.emit(Operation(_C1_CTRL_NAMES[data], raw=data))
-            return
-        if kind == "esc_space":
-            name, args = _ESC_SPACE_OPS[data[2]]
-            self.emit(Operation(name, args, data))
-            return
-
-        # Paired sequences
-        if kind == "csi":
-            self.emit(parse_csi_operation(data) or Operation("CSI", raw=data))
-            return
-        if kind == "osc":
-            self.emit(parse_osc_operation(parse_string_sequence(data, "osc"), data) or Operation("OSC", raw=data))
-            return
-        if kind == "dcs":
-            self.emit(parse_dcs_operation(parse_string_sequence(data, "dcs"), data))
-            return
-        if kind == "apc":
-            self.emit(Operation("APC", (parse_string_sequence(data, "apc"),), data))
-            return
-        if kind == "pm":
-            self.emit(Operation("PM", (parse_string_sequence(data, "pm"),), data))
-            return
-        if kind == "sos":
-            self.emit(Operation("SOS", (parse_string_sequence(data, "sos"),), data))
-            return
-
-        logger.debug("Unknown kind: %s", kind)
-
     def emit(self, operation: Operation) -> None:
-        self.sink.handle_operation(operation)
-
-    def flush_trailing(self) -> None:
-        """Emit any held incomplete sequence as plain text and reset to ground.
-
-        For an input-direction parser: a lone ESC (or a dangling introducer)
-        that never completed within the caller's patience was a keypress, not
-        a sequence prefix, and must reach the sink as-is. Never called on the
-        output direction, where waiting for the rest of the sequence is right.
-        """
-        data = self.buffer
-        self.reset()
-        if data:
-            self.emit(Operation("PRINT", (data,), data))
-
-    def reset(self) -> None:
-        self.buffer = ""
-        self.pos = 0
-        self.mode = None
-        self._seq_start = 0
-        self._scan_from = 0
-        self._discarding_string = False
+        self._registry.get(operation.name, self._handle)(operation)
