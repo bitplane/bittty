@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..mechanism import PrinterMechanism
 from ._bytes import (
     _C0_NAMES,
     _C1_CSI,
@@ -11,7 +12,6 @@ from ._bytes import (
     _LF,
 )
 from .control import LanguageControl
-from .mechanism import PrinterMechanism
 
 
 class CrmDecoder:
@@ -19,6 +19,7 @@ class CrmDecoder:
 
     def __init__(self, mechanism: PrinterMechanism, control: LanguageControl) -> None:
         self._mechanism = mechanism
+        self._carriage = mechanism.carriage
         self._control = control
         self._crm_pending = bytearray()
 
@@ -28,7 +29,7 @@ class CrmDecoder:
     def feed(self, data: bytes, offset: int) -> int:
         patterns = (b"\x1b[3l", b"\x9b3l")
         size = len(data)
-        while offset < size and self._mechanism.control_representation:
+        while offset < size and self._mechanism.settings.control_representation:
             if not self._crm_pending:
                 escape = data.find(b"\x1b", offset)
                 csi = data.find(b"\x9b", offset)
@@ -53,8 +54,8 @@ class CrmDecoder:
                 continue
             if pending in candidates:
                 self._crm_pending.clear()
-                self._mechanism.crm_token(pending, "<CSI>3l")
-                self._mechanism.control_representation = False
+                self._carriage.print_control_token(pending, "<CSI>3l")
+                self._mechanism.set(control_representation=False)
         return offset
 
     def _emit_crm_bytes(self, data: bytes) -> None:
@@ -63,9 +64,9 @@ class CrmDecoder:
             if 0x20 <= byte <= 0x7E or byte >= 0xA0:
                 continue
             self._mechanism.print(data[start:offset])
-            self._mechanism.crm_token(bytes((byte,)), self._crm_token(byte))
+            self._carriage.print_control_token(bytes((byte,)), self._crm_token(byte))
             if byte in (_LF, _FF):
-                self._mechanism.control(byte)
+                self._carriage.control(byte)
             start = offset + 1
         self._mechanism.print(data[start:])
 

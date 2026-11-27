@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
+from ..mechanism import PrinterMechanism
+from ..state import (
+    PrintDirection,
+    PrinterDensity,
+    PrinterLanguage,
+    PrinterScript,
+    PrinterUnderline,
+)
 from ._bytes import (
     _ESC,
     _IBM_BRACKET_LENGTH_COMMANDS,
     _IBM_SPECIAL_BYTES,
 )
 from .control import LanguageControl
-from .mechanism import PrinterMechanism
-from .state import (
-    PrintDirection,
-    PrinterDensity,
-    PrinterLanguage,
-    PrinterScript,
-    PrinterUnderline,
-    _PrinterLayoutCommand,
-)
 
 
 class PpdsParser:
@@ -26,93 +23,95 @@ class PpdsParser:
 
     def __init__(self, mechanism: PrinterMechanism, control: LanguageControl) -> None:
         self._mechanism = mechanism
+        self._carriage = mechanism.carriage
         self._control = control
-        self._ibm_pending = bytearray()
-        self._ibm_binary = bytearray()
-        self._ibm_code_page = 437
+        self._pending = bytearray()
+        self._binary = bytearray()
+        self._code_page = 437
         self.reset()
 
     def reset(self) -> None:
         """Return every ProPrinter mode to power-on; the code page persists."""
-        self._ibm_state = "ground"
-        self._ibm_command = 0
-        self._ibm_expected = 0
-        self._ibm_pending.clear()
-        self._ibm_binary.clear()
-        self._ibm_pending_line_spacing = 36
-        self._ibm_line_double_width = False
-        self._ibm_continuous_double_width = False
-        self._ibm_double_height = False
-        self._ibm_character_set = 1
-        self._ibm_selected = True
-        self._ibm_downloaded_font = False
+        self._state = "ground"
+        self._command = 0
+        self._payload = "discard"  # what the bytes after a length header are for
+        self._expected = 0
+        self._pending.clear()
+        self._binary.clear()
+        self._pending_line_spacing = 36
+        self._line_double_width = False
+        self._continuous_double_width = False
+        self._double_height = False
+        self._character_set = 1
+        self._selected = True
+        self._downloaded_font = False
 
     # --- state this language contributes to VirtualPrinterState ------------- #
 
     @property
     def code_page(self) -> int:
-        return self._ibm_code_page
+        return self._code_page
 
     @code_page.setter
     def code_page(self, value: int) -> None:
-        self._ibm_code_page = int(value)
+        self._code_page = int(value)
 
     @property
     def double_width(self) -> bool:
-        return self._ibm_line_double_width or self._ibm_continuous_double_width
+        return self._line_double_width or self._continuous_double_width
 
     @property
     def double_height(self) -> bool:
-        return self._ibm_double_height
+        return self._double_height
 
     @property
     def character_set(self) -> int:
-        return self._ibm_character_set
+        return self._character_set
 
     @property
     def selected(self) -> bool:
-        return self._ibm_selected
+        return self._selected
 
     @property
     def downloaded_font(self) -> bool:
-        return self._ibm_downloaded_font
+        return self._downloaded_font
 
     def feed(self, data: bytes, offset: int) -> int:
         size = len(data)
         while offset < size and self._control.language is PrinterLanguage.IBM_PROPRINTER:
-            if not self._ibm_selected:
+            if not self._selected:
                 selected = data.find(b"\x11", offset)
                 if selected == -1:
                     return size
                 offset = selected + 1
-                self._ibm_selected = True
+                self._selected = True
                 continue
 
-            if self._ibm_state == "ground":
+            if self._state == "ground":
                 byte = data[offset]
                 offset += 1
                 if byte == _ESC:
-                    self._ibm_state = "escape"
+                    self._state = "escape"
                 elif byte in (0x00, 0x13):
                     pass
                 elif byte == 0x07:
-                    self._mechanism.layout(_PrinterLayoutCommand.IBM_BELL)
+                    self._carriage.bell()
                 elif byte in (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D):
                     if byte in (0x0A, 0x0B, 0x0C, 0x0D):
-                        self._set_ibm_line_double_width(False)
-                    self._mechanism.control(byte)
+                        self._set_double_width(line=False)
+                    self._carriage.control(byte)
                 elif byte == 0x0E:
-                    self._set_ibm_line_double_width(True)
+                    self._set_double_width(line=True)
                 elif byte == 0x0F:
-                    self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 171)
+                    self._carriage.set_character_pitch(171)
                 elif byte == 0x11:
-                    self._ibm_selected = True
+                    self._selected = True
                 elif byte == 0x12:
-                    self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 100)
+                    self._carriage.set_character_pitch(100)
                 elif byte in (0x14, 0x18):
-                    self._set_ibm_line_double_width(False)
+                    self._set_double_width(line=False)
                     if byte == 0x18:
-                        self._mechanism.layout(_PrinterLayoutCommand.IBM_CANCEL_LINE)
+                        self._carriage.cancel_line()
                 else:
                     start = offset - 1
                     next_special = size
@@ -124,267 +123,257 @@ class PpdsParser:
                     offset = next_special
                 continue
 
-            if self._ibm_state == "verbatim":
-                take = min(self._ibm_expected, size - offset)
+            if self._state == "verbatim":
+                take = min(self._expected, size - offset)
                 self._mechanism.print_verbatim(data[offset : offset + take])
                 offset += take
-                self._ibm_expected -= take
-                if self._ibm_expected == 0:
-                    self._ibm_state = "ground"
+                self._expected -= take
+                if self._expected == 0:
+                    self._state = "ground"
                 continue
 
-            if self._ibm_state == "discard":
-                take = min(self._ibm_expected, size - offset)
+            if self._state == "discard":
+                take = min(self._expected, size - offset)
                 offset += take
-                self._ibm_expected -= take
-                if self._ibm_expected == 0:
-                    self._ibm_state = "ground"
+                self._expected -= take
+                if self._expected == 0:
+                    self._state = "ground"
                 continue
 
-            if self._ibm_state == "bracket-data":
-                take = min(self._ibm_expected, size - offset)
-                retained = min(take, max(0, 4 - len(self._ibm_pending)))
-                self._ibm_pending.extend(data[offset : offset + retained])
+            if self._state == "bracket-data":
+                take = min(self._expected, size - offset)
+                retained = min(take, max(0, 4 - len(self._pending)))
+                self._pending.extend(data[offset : offset + retained])
                 offset += take
-                self._ibm_expected -= take
-                if self._ibm_expected == 0:
-                    self._dispatch_ibm_highlight()
+                self._expected -= take
+                if self._expected == 0:
+                    self._dispatch_highlight()
                 continue
 
-            if self._ibm_state == "binary":
-                take = min(self._ibm_expected, size - offset)
-                self._ibm_binary.extend(data[offset : offset + take])
+            if self._state == "binary":
+                take = min(self._expected, size - offset)
+                self._binary.extend(data[offset : offset + take])
                 offset += take
-                self._ibm_expected -= take
-                if self._ibm_expected == 0:
-                    self._finish_ibm_binary()
+                self._expected -= take
+                if self._expected == 0:
+                    self._finish_binary()
                 continue
 
             byte = data[offset]
             offset += 1
-            if self._ibm_state == "escape":
-                self._begin_ibm_escape(byte)
-            elif self._ibm_state == "language-switch":
-                self._ibm_state = "ground"
+            if self._state == "escape":
+                self._begin_escape(byte)
+            elif self._state == "language-switch":
+                self._state = "ground"
                 if byte == ord("@") and self._control.supports_proprinter_switching:
                     self._control.leave_ibm()
                 elif byte == _ESC:
-                    self._ibm_state = "escape"
-            elif self._ibm_state == "bracket":
-                self._consume_ibm_bracket(byte)
-            elif self._ibm_state == "fixed":
-                self._ibm_pending.append(byte)
-                if len(self._ibm_pending) == self._ibm_expected:
-                    self._dispatch_ibm_fixed()
-            elif self._ibm_state == "form-length":
-                self._ibm_state = "ground"
-                self._mechanism.layout(_PrinterLayoutCommand.IBM_FORM_LENGTH_INCHES, byte)
-            elif self._ibm_state == "tab-list":
-                if byte == 0 or len(self._ibm_pending) >= self._ibm_expected:
-                    self._dispatch_ibm_tabs()
+                    self._state = "escape"
+            elif self._state == "bracket":
+                self._consume_bracket(byte)
+            elif self._state == "fixed":
+                self._pending.append(byte)
+                if len(self._pending) == self._expected:
+                    self._dispatch_fixed()
+            elif self._state == "form-length":
+                self._state = "ground"
+                self._carriage.set_form_length_inches(byte)
+            elif self._state == "tab-list":
+                if byte == 0 or len(self._pending) >= self._expected:
+                    self._dispatch_tabs()
                 else:
-                    self._ibm_pending.append(byte)
-            elif self._ibm_state == "length-header":
-                self._ibm_pending.append(byte)
-                if len(self._ibm_pending) == 2:
-                    count = self._ibm_pending[0] + self._ibm_pending[1] * 256
-                    self._ibm_pending.clear()
-                    self._ibm_expected = count
-                    if self._ibm_command == ord("\\"):
-                        self._ibm_state = "verbatim"
-                    elif self._ibm_command == ord("@"):
-                        self._ibm_state = "bracket-data"
-                    elif self._ibm_command in b"=KLYZg":
-                        self._ibm_binary.clear()
-                        self._ibm_state = "binary"
-                    else:
-                        self._ibm_state = "discard"
-                    if count == 0:
-                        self._ibm_state = "ground"
-                        if self._ibm_command == ord("="):
-                            self._mechanism.font_download(b"")
+                    self._pending.append(byte)
+            elif self._state == "length-header":
+                self._pending.append(byte)
+                if len(self._pending) == 2:
+                    count = self._pending[0] + self._pending[1] * 256
+                    self._pending.clear()
+                    self._binary.clear()
+                    self._expected = count
+                    self._state = self._payload if count else "ground"
+                    if not count and self._command == ord("="):
+                        self._mechanism.load_font(b"")
         return offset
 
-    def _begin_ibm_escape(self, command: int) -> None:
-        self._ibm_command = command
-        self._ibm_pending.clear()
+    def _begin_escape(self, command: int) -> None:
+        self._command = command
+        self._pending.clear()
         if command == ord("%"):
-            self._ibm_state = "language-switch"
+            self._state = "language-switch"
         elif command == ord("["):
-            self._ibm_state = "bracket"
+            self._state = "bracket"
         elif command in b"EFGHORT012467:":
-            self._ibm_state = "ground"
-            self._dispatch_ibm_no_parameter(command)
+            self._state = "ground"
+            self._dispatch_no_parameter(command)
         elif command == 0x0E:
-            self._ibm_state = "ground"
-            self._set_ibm_line_double_width(True)
+            self._state = "ground"
+            self._set_double_width(line=True)
         elif command == 0x0F:
-            self._ibm_state = "ground"
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 171)
+            self._state = "ground"
+            self._carriage.set_character_pitch(171)
         elif command == 0x07:
-            self._ibm_state = "ground"
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_BELL)
+            self._state = "ground"
+            self._carriage.bell()
         elif command in b"AIJNPQSUW35-_^" or command == ord("C"):
-            self._ibm_expected = 1
-            self._ibm_state = "fixed"
+            self._expected = 1
+            self._state = "fixed"
         elif command == ord("X"):
-            self._ibm_expected = 2
-            self._ibm_state = "fixed"
+            self._expected = 2
+            self._state = "fixed"
         elif command in b"BD":
-            self._ibm_expected = 64 if command == ord("B") else 28
-            self._ibm_state = "tab-list"
-        elif command in b"=KLYZ\\":
-            self._ibm_state = "length-header"
+            self._expected = 64 if command == ord("B") else 28
+            self._state = "tab-list"
+        elif command in b"=KLYZ":
+            self._payload = "binary"
+            self._state = "length-header"
+        elif command == ord("\\"):
+            self._payload = "verbatim"
+            self._state = "length-header"
         else:
-            self._ibm_state = "escape" if command == _ESC else "ground"
+            self._state = "escape" if command == _ESC else "ground"
 
-    def _dispatch_ibm_no_parameter(self, command: int) -> None:
+    def _dispatch_no_parameter(self, command: int) -> None:
         if command == ord("E"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, bold=True)
+            self._mechanism.set_rendition(bold=True)
         elif command == ord("F"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, bold=False)
+            self._mechanism.set_rendition(bold=False)
         elif command == ord("G"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, double_strike=True)
+            self._mechanism.set_rendition(double_strike=True)
         elif command == ord("H"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, double_strike=False)
+            self._mechanism.set_rendition(double_strike=False)
         elif command == ord("O"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_PERFORATION_SKIP, 0)
+            self._carriage.set_perforation_skip(0)
         elif command == ord("R"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_RESET_TABS)
+            self._carriage.reset_tabs()
         elif command == ord("T"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, script=PrinterScript.NORMAL)
+            self._mechanism.set_rendition(script=PrinterScript.NORMAL)
         elif command == ord("0"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, 27)
+            self._carriage.set_line_spacing(27)
         elif command == ord("1"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, 21)
+            self._carriage.set_line_spacing(21)
         elif command == ord("2"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, self._ibm_pending_line_spacing)
+            self._carriage.set_line_spacing(self._pending_line_spacing)
         elif command == ord("4"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_SET_TOP_OF_FORM)
+            self._carriage.set_top_of_form()
         elif command == ord("6"):
-            self._ibm_character_set = 2
+            self._character_set = 2
         elif command == ord("7"):
-            self._ibm_character_set = 1
+            self._character_set = 1
         elif command == ord(":"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 120)
+            self._carriage.set_character_pitch(120)
 
-    def _dispatch_ibm_fixed(self) -> None:
-        command = self._ibm_command
-        parameters = bytes(self._ibm_pending)
-        self._ibm_pending.clear()
-        self._ibm_state = "ground"
+    def _dispatch_fixed(self) -> None:
+        command = self._command
+        parameters = bytes(self._pending)
+        self._pending.clear()
+        self._state = "ground"
         value = parameters[0]
         if command == ord("A"):
-            self._ibm_pending_line_spacing = value * 3
+            self._pending_line_spacing = value * 3
         elif command == ord("C"):
             if value == 0:
-                self._ibm_state = "form-length"
+                self._state = "form-length"
             else:
-                self._mechanism.layout(_PrinterLayoutCommand.IBM_FORM_LENGTH_LINES, value)
+                self._carriage.set_form_length_lines(value)
         elif command == ord("I"):
             if value <= 7:
                 density = PrinterDensity.DRAFT if value in (0, 1, 4, 5) else PrinterDensity.NEAR_LETTER_QUALITY
-                self._mechanism.rendition = replace(self._mechanism.rendition, density=density)
-                self._ibm_downloaded_font = value >= 4
+                self._mechanism.set_rendition(density=density)
+                self._downloaded_font = value >= 4
                 if value in (1, 5):
-                    self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 120)
+                    self._carriage.set_character_pitch(120)
         elif command == ord("J"):
-            self._set_ibm_line_double_width(False)
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_VERTICAL_MOTION, value)
+            self._set_double_width(line=False)
+            self._carriage.feed(value)
         elif command == ord("N"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_PERFORATION_SKIP, value)
-        elif command == ord("P") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.proportional_spacing = enabled
+            self._carriage.set_perforation_skip(value)
+        elif command == ord("P") and (enabled := self._toggle(value)) is not None:
+            self._mechanism.set(proportional_spacing=enabled)
         elif command == ord("Q") and value in (3, 22):
-            self._ibm_selected = False
+            self._selected = False
         elif command == ord("S") and value in (0, 1):
-            self._mechanism.rendition = replace(
-                self._mechanism.rendition,
+            self._mechanism.set_rendition(
                 script=PrinterScript.SUBSCRIPT if value else PrinterScript.SUPERSCRIPT,
             )
-        elif command == ord("U") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.direction = PrintDirection.UNIDIRECTIONAL if enabled else PrintDirection.BIDIRECTIONAL
-        elif command == ord("W") and (enabled := self._ibm_toggle(value)) is not None:
-            self._set_ibm_line_double_width(False)
-            self._set_ibm_continuous_double_width(enabled)
+        elif command == ord("U") and (enabled := self._toggle(value)) is not None:
+            self._mechanism.set(direction=PrintDirection.UNIDIRECTIONAL if enabled else PrintDirection.BIDIRECTIONAL)
+        elif command == ord("W") and (enabled := self._toggle(value)) is not None:
+            self._set_double_width(line=False, continuous=enabled)
         elif command == ord("X"):
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_MARGINS, *parameters)
+            self._carriage.set_horizontal_margins(*parameters)
         elif command == ord("3"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, value)
-        elif command == ord("5") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.carriage_return_new_line = enabled
-        elif command == ord("-") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.rendition = replace(
-                self._mechanism.rendition,
+            self._carriage.set_line_spacing(value)
+        elif command == ord("5") and (enabled := self._toggle(value)) is not None:
+            self._mechanism.set(carriage_return_new_line=enabled)
+        elif command == ord("-") and (enabled := self._toggle(value)) is not None:
+            self._mechanism.set_rendition(
                 underline=PrinterUnderline.SINGLE if enabled else PrinterUnderline.NONE,
             )
-        elif command == ord("_") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.rendition = replace(self._mechanism.rendition, overline=enabled)
+        elif command == ord("_") and (enabled := self._toggle(value)) is not None:
+            self._mechanism.set_rendition(overline=enabled)
         elif command == ord("^"):
             self._mechanism.print_verbatim(parameters)
 
-    def _dispatch_ibm_tabs(self) -> None:
-        command = self._ibm_command
-        parameters = tuple(self._ibm_pending)
-        self._ibm_pending.clear()
-        self._ibm_state = "ground"
-        self._mechanism.layout(
-            _PrinterLayoutCommand.IBM_REPLACE_VERTICAL_TABS
-            if command == ord("B")
-            else _PrinterLayoutCommand.IBM_REPLACE_HORIZONTAL_TABS,
-            *parameters,
-        )
+    def _dispatch_tabs(self) -> None:
+        command = self._command
+        parameters = tuple(self._pending)
+        self._pending.clear()
+        self._state = "ground"
+        if command == ord("B"):
+            self._carriage.replace_vertical_tabs(*parameters)
+        else:
+            self._carriage.replace_horizontal_tabs(*parameters)
 
-    def _consume_ibm_bracket(self, byte: int) -> None:
-        self._ibm_pending.append(byte)
-        pending = bytes(self._ibm_pending)
+    def _consume_bracket(self, byte: int) -> None:
+        self._pending.append(byte)
+        pending = bytes(self._pending)
         patterns = (b"?58l", b"!p")
         candidates = tuple(pattern for pattern in patterns if pattern.startswith(pending))
         if pending in candidates:
-            self._ibm_pending.clear()
-            self._ibm_state = "ground"
+            self._pending.clear()
+            self._state = "ground"
             if pending == b"?58l" and self._control.supports_proprinter_switching:
                 self._control.leave_ibm()
         elif not candidates:
-            # Bracketed PPDS commands (double-height, media and unit controls)
-            # are framed by a little-endian byte count. Consume their payload
-            # now so unsupported binary parameters never leak into text.
+            # Bracketed PPDS commands (highlights, graphics, media and unit controls)
+            # are framed by a little-endian byte count. Consume the payloads of the
+            # ones not modelled, so their binary parameters never leak into text.
             if len(pending) == 1 and byte in _IBM_BRACKET_LENGTH_COMMANDS:
-                self._ibm_command = byte
-                self._ibm_pending.clear()
-                self._ibm_state = "length-header"
+                self._command = byte
+                self._payload = {ord("@"): "bracket-data", ord("g"): "binary"}.get(byte, "discard")
+                self._pending.clear()
+                self._state = "length-header"
             else:
-                self._ibm_pending.clear()
-                self._ibm_state = "ground"
+                self._pending.clear()
+                self._state = "ground"
 
-    def _dispatch_ibm_highlight(self) -> None:
-        modes = bytes(self._ibm_pending)
-        self._ibm_pending.clear()
-        self._ibm_state = "ground"
-        if self._ibm_command != ord("@"):
-            return
-        self._set_ibm_line_double_width(False)
+    def _dispatch_highlight(self) -> None:
+        modes = bytes(self._pending)
+        self._pending.clear()
+        self._state = "ground"
+        continuous = None
         if len(modes) >= 3:
             spacing = modes[2] >> 4
             height = modes[2] & 0x0F
             if spacing in (1, 2):
-                self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, 36 * spacing)
+                self._carriage.set_line_spacing(36 * spacing)
             if height in (1, 2):
-                self._ibm_double_height = height == 2
+                self._double_height = height == 2
         if len(modes) >= 4:
             width = modes[3] & 0x0F
             if width in (1, 2):
-                self._set_ibm_continuous_double_width(width == 2)
+                continuous = width == 2
+        self._set_double_width(line=False, continuous=continuous)
 
-    def _finish_ibm_binary(self) -> None:
-        command = self._ibm_command
-        data = bytes(self._ibm_binary)
-        self._ibm_binary.clear()
-        self._ibm_state = "ground"
+    def _finish_binary(self) -> None:
+        command = self._command
+        data = bytes(self._binary)
+        self._binary.clear()
+        self._state = "ground"
         if command == ord("="):
-            self._mechanism.font_download(data)
+            self._mechanism.load_font(data)
             return
-        if not self._mechanism.accepts_bit_images or not data:
+        if not data:
             return
         if command == ord("g"):
             mode = data[0]
@@ -409,30 +398,19 @@ class PpdsParser:
                 ord("Z"): (240, 8, False),
             }.get(command)
         if specification is not None and payload:
-            self._mechanism.bit_image(*specification, payload)
+            self._carriage.print_bit_image(*specification, payload)
 
     @staticmethod
-    def _ibm_toggle(value: int) -> bool | None:
+    def _toggle(value: int) -> bool | None:
         if value in (0, ord("0")):
             return False
         if value in (1, ord("1")):
             return True
         return None
 
-    def _set_ibm_line_double_width(self, enabled: bool) -> None:
-        if self._ibm_line_double_width == enabled:
-            return
-        self._ibm_line_double_width = enabled
-        self._mechanism.layout(
-            _PrinterLayoutCommand.IBM_DOUBLE_WIDTH,
-            int(self._ibm_line_double_width or self._ibm_continuous_double_width),
-        )
-
-    def _set_ibm_continuous_double_width(self, enabled: bool) -> None:
-        if self._ibm_continuous_double_width == enabled:
-            return
-        self._ibm_continuous_double_width = enabled
-        self._mechanism.layout(
-            _PrinterLayoutCommand.IBM_DOUBLE_WIDTH,
-            int(self._ibm_line_double_width or self._ibm_continuous_double_width),
-        )
+    def _set_double_width(self, *, line: bool, continuous: bool | None = None) -> None:
+        """SO widens the rest of one line, ESC W until cancelled; the head prints double while either holds."""
+        self._line_double_width = line
+        if continuous is not None:
+            self._continuous_double_width = continuous
+        self._carriage.set_double_width(self.double_width)

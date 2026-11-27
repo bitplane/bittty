@@ -7,19 +7,8 @@ are not part of the API.
 
 from __future__ import annotations
 
+from .carriage import PrinterMechanicalAction, PrinterMechanicalEvent
 from .hardcopy import HardcopyTerminal
-from .languages import (
-    PrintDirection,
-    PrinterCharacterSet,
-    PrinterCharacterState,
-    PrinterColor,
-    PrinterDensity,
-    PrinterLanguage,
-    PrinterRendition,
-    PrinterScript,
-    PrinterUnderline,
-    VirtualPrinterState,
-)
 from .models import (
     GENERIC_DEC_AND_IBM_PRINTER,
     GENERIC_DEC_PPL2_PRINTER,
@@ -40,12 +29,20 @@ from .pages import (
     PrinterRenditionSpan,
     PrinterTextRun,
 )
-from .virtual import (
-    PrinterMechanicalAction,
-    PrinterMechanicalEvent,
-    PrinterUnsolicitedReports,
-    VirtualPrinter,
+from .state import (
+    PrintDirection,
+    PrinterCharacterSet,
+    PrinterCharacterState,
+    PrinterColor,
+    PrinterDensity,
+    PrinterLanguage,
+    PrinterRendition,
+    PrinterScript,
+    PrinterSettings,
+    PrinterUnderline,
+    VirtualPrinterState,
 )
+from .virtual import PrinterUnsolicitedReports, VirtualPrinter
 
 __all__ = [
     "GENERIC_DEC_AND_IBM_PRINTER",
@@ -74,6 +71,7 @@ __all__ = [
     "PrinterRendition",
     "PrinterRenditionSpan",
     "PrinterScript",
+    "PrinterSettings",
     "PrinterTextRun",
     "PrinterUnderline",
     "PrinterUnsolicitedReports",

@@ -98,7 +98,9 @@ printer* is `bittty.peripherals.printer.VirtualPrinter`.
 
 ### Mechanical events do not come back up the cable
 
-A `VirtualPrinter` produces `PrinterMechanicalEvent`s — the bell, a page ejecting. It is
+A `VirtualPrinter` produces `PrinterMechanicalEvent`s — the bell, a page ejecting, the head
+stroking across the paper to print a line (left to right, or right to left on a bidirectional
+head's way back). It is
 tempting to route these to the chrome as present events, and that would be wrong twice over:
 core cannot name the type (`test_core_never_imports_a_peripheral`), and the board would have
 to inspect its `PrinterConnection` for peripheral-specific attributes to find them.
@@ -159,15 +161,26 @@ which has no modem, has nothing to apply.
 The axes that have architectural consequences:
 
 - **Language** — DEC PPL and IBM PPDS are implemented, one decoder module each under
-  `peripherals/printer/languages/`. A `PrinterMechanism` holds the physical state every
-  language shares — rendition, direction, autowrap, pitch, character sets — plus the print
-  head; each parser owns only its own state and drives the mechanism. Adding Epson ESC/P,
-  HP PCL or PostScript means a new parser module implementing `LanguageControl`'s
-  counterpart contract, not another branch in a shared feed loop.
+  `peripherals/printer/languages/`, with CRM (control representation) as a third. A decoder
+  decides what a byte means; the machine does it. The machine is two parts:
 
-  The mechanism is what makes the language switch honest: DECIPEM (mode 58) snapshots it,
-  hands the stream to the PPDS decoder, and restores it on the way back, because those
-  settings belong to the machine rather than to whichever language is currently driving it.
+  - the **mechanism** (`mechanism.py`): what the printer is set to, as one frozen
+    `PrinterSettings` value — rendition, direction, autowrap, spacing, character sets — and
+    the memory for downloaded characters;
+  - the **carriage** (`carriage.py`): the print head, the paper under it, and the layout the
+    language programs around them — margins, pitch, form length, tab stops. It puts text,
+    control tokens and bit images on the page and announces what it does that paper does not
+    show (bell, page eject, print strokes).
+
+  A parser calls the carriage's methods directly (`set_horizontal_pitch`,
+  `horizontal_absolute`, `feed`, `bell`), and `virtual.py` keeps only the cable end, the
+  status reports and the mechanical events. Adding Epson ESC/P, HP PCL or PostScript means a
+  new parser module that drives the same mechanism and carriage, not another branch in a
+  shared feed loop.
+
+  The settings are what make the language switch honest: DECIPEM (mode 58) parks the value
+  and the DEC layout, hands the stream to the PPDS decoder, and gives both back on the way
+  out, because they belong to the machine rather than to whichever language is driving it.
 - **Connection** — serial EIA (RS232/RS423, 300/1200/2400/9600 baud on the VT aux port) or
   Centronics parallel. Modelled by `PrinterPortSelection`.
 - **Graphics** — the LA50 prints dot graphics at 72 dpi vertical, 144 or 180 horizontal; the
@@ -190,6 +203,16 @@ Recorded so nobody mistakes inference for research:
 
 - **DEC PPL levels.** `GENERIC_DEC_PPL2_PRINTER` asserts level 2. The level semantics have
   not been checked against the LA50/LA75/LN03 programmer reference manuals.
+- **Proportional spacing** (DECPSP, mode 27; IBM `ESC P`). The carriage sets each letter in its
+  own width, but no DEC or IBM width table was to hand, so the face is a model of one: thin
+  letters and the space take half a cell, the rest a whole one.
+- **Pitch select mode** (DECPSM, mode 29). Modelled as "the font decides the pitch": DECSHORP's
+  pitch is refused while it is set, and the one face modelled is 10 pitch. The LN03 and LA75
+  references (EK-0LN03-RM-002, EK-0LA75-RM-002) should settle what the mode really does.
+- **Print direction** (DECUPM, mode 41; IBM `ESC U`). Modelled as a bidirectional head printing
+  on its way back and a unidirectional one always printing left to right. The LA50 chapter of
+  the Terminals & Printers Handbook confirms the bidirectional, shortest-distance printhead;
+  the unidirectional mode's exact behaviour is not documented there.
 
 ## References
 

@@ -4,6 +4,20 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..mechanism import PrinterMechanism
+from ..state import (
+    _ASCII,
+    _ISO_LATIN_1,
+    PrintDirection,
+    PrinterCharacterSet,
+    PrinterColor,
+    PrinterDensity,
+    PrinterLanguage,
+    PrinterRendition,
+    PrinterScript,
+    PrinterUnderline,
+    _PrinterReportCommand,
+)
 from ._bytes import (
     _BASIC_CONTROLS,
     _C1_CSI,
@@ -23,21 +37,6 @@ from ._bytes import (
     _VTS,
 )
 from .control import LanguageControl
-from .mechanism import PrinterMechanism
-from .state import (
-    _ASCII,
-    _ISO_LATIN_1,
-    PrintDirection,
-    PrinterCharacterSet,
-    PrinterColor,
-    PrinterDensity,
-    PrinterLanguage,
-    PrinterRendition,
-    PrinterScript,
-    PrinterUnderline,
-    _PrinterLayoutCommand,
-    _PrinterReportCommand,
-)
 
 
 class DecPplParser:
@@ -45,20 +44,21 @@ class DecPplParser:
 
     def __init__(self, mechanism: PrinterMechanism, control: LanguageControl) -> None:
         self._mechanism = mechanism
+        self._carriage = mechanism.carriage
         self._control = control
         self._scs_gset = 0
         self._scs_size = 94
-        self._dec_string = bytearray()
+        self._string = bytearray()
         self._scs_designator = bytearray()
         self._csi = bytearray()
         self.reset()
 
     def reset(self) -> None:
         """Return to ground, discarding any partial sequence."""
-        self._dec_state = "ground"
-        self._dec_string_is_osc = False
-        self._dec_string_kind = 0
-        self._dec_string.clear()
+        self._state = "ground"
+        self._string_is_osc = False
+        self._string_kind = 0
+        self._string.clear()
         self._scs_designator.clear()
         self._csi.clear()
 
@@ -67,36 +67,36 @@ class DecPplParser:
         while (
             offset < size
             and self._control.language is PrinterLanguage.DEC_PPL
-            and not self._mechanism.control_representation
+            and not self._mechanism.settings.control_representation
         ):
             byte = data[offset]
             offset += 1
 
             if byte in _BASIC_CONTROLS:
-                self._mechanism.control(byte)
+                self._carriage.control(byte)
             elif byte == _SO:
                 self._invoke_gl(1)
             elif byte == _SI:
                 self._invoke_gl(0)
             elif byte == _NEL:
                 self._csi.clear()
-                self._dec_state = "ground"
-                self._mechanism.control(byte)
-            elif byte in (_HTS, _VTS):
+                self._state = "ground"
+                self._carriage.next_line()
+            elif byte == _HTS:
                 self._csi.clear()
-                self._dec_state = "ground"
-                self._mechanism.layout(
-                    _PrinterLayoutCommand.SET_HORIZONTAL_TAB_HERE
-                    if byte == _HTS
-                    else _PrinterLayoutCommand.SET_VERTICAL_TAB_HERE
-                )
+                self._state = "ground"
+                self._carriage.set_horizontal_tab_here()
+            elif byte == _VTS:
+                self._csi.clear()
+                self._state = "ground"
+                self._carriage.set_vertical_tab_here()
             elif byte in (_SS2, _SS3):
                 self._csi.clear()
-                self._dec_state = "ground"
+                self._state = "ground"
                 self._single_shift(2 if byte == _SS2 else 3)
-            elif self._dec_state == "ground":
+            elif self._state == "ground":
                 if byte == _ESC:
-                    self._dec_state = "escape"
+                    self._state = "escape"
                 elif byte == _C1_CSI:
                     self._begin_csi()
                 elif byte in _C1_STRINGS:
@@ -112,7 +112,7 @@ class DecPplParser:
                             next_special = found
                     self._mechanism.print(data[start:next_special])
                     offset = next_special
-            elif self._dec_state == "escape":
+            elif self._state == "escape":
                 if byte == ord("["):
                     self._begin_csi()
                 elif byte in (ord("P"), ord("X"), ord("]"), ord("^"), ord("_")):
@@ -122,183 +122,179 @@ class DecPplParser:
                 elif byte in (ord("-"), ord("."), ord("/")):
                     self._begin_scs(byte - ord("-") + 1, size=96)
                 elif byte == ord(" "):
-                    self._dec_state = "escape_space"
+                    self._state = "escape_space"
                 elif byte == ord("%"):
-                    self._dec_state = "percent"
+                    self._state = "percent"
                 elif byte == ord("E"):
-                    self._mechanism.control(_NEL)
-                    self._dec_state = "ground"
+                    self._carriage.next_line()
+                    self._state = "ground"
                 elif byte in (ord("H"), ord("1")):
-                    self._mechanism.layout(_PrinterLayoutCommand.SET_HORIZONTAL_TAB_HERE)
-                    self._dec_state = "ground"
+                    self._carriage.set_horizontal_tab_here()
+                    self._state = "ground"
                 elif byte in (ord("J"), ord("3")):
-                    self._mechanism.layout(_PrinterLayoutCommand.SET_VERTICAL_TAB_HERE)
-                    self._dec_state = "ground"
+                    self._carriage.set_vertical_tab_here()
+                    self._state = "ground"
                 elif byte == ord("2"):
-                    self._mechanism.layout(_PrinterLayoutCommand.CLEAR_HORIZONTAL_TABS)
-                    self._dec_state = "ground"
+                    self._carriage.clear_horizontal_tabs()
+                    self._state = "ground"
                 elif byte == ord("4"):
-                    self._mechanism.layout(_PrinterLayoutCommand.CLEAR_VERTICAL_TABS)
-                    self._dec_state = "ground"
+                    self._carriage.clear_vertical_tabs()
+                    self._state = "ground"
                 elif byte in (ord("N"), ord("O")):
                     self._single_shift(2 if byte == ord("N") else 3)
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte in (ord("n"), ord("o")):
                     self._invoke_gl(2 if byte == ord("n") else 3)
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte in (ord("~"), ord("}"), ord("|")):
                     self._invoke_gr({ord("~"): 1, ord("}"): 2, ord("|"): 3}[byte])
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == ord("c"):
-                    self._mechanism.reset_modes()
-                    self._mechanism.power_on_reset()
-                    self._dec_state = "ground"
+                    self._mechanism.power_on(PrinterLanguage.DEC_PPL)
+                    self._state = "ground"
                 elif byte == _ESC:
                     pass
                 else:
-                    self._dec_state = "ground"
-            elif self._dec_state == "escape_space":
+                    self._state = "ground"
+            elif self._state == "escape_space":
                 if byte in (ord("L"), ord("M"), ord("N")):
                     self._announce_code_extension(byte - ord("K"))
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == _ESC:
-                    self._dec_state = "escape"
+                    self._state = "escape"
                 else:
-                    self._dec_state = "ground"
-            elif self._dec_state == "scs":
+                    self._state = "ground"
+            elif self._state == "scs":
                 if 0x20 <= byte <= 0x2F and len(self._scs_designator) < 8:
                     self._scs_designator.append(byte)
                 elif 0x30 <= byte <= 0x7E:
                     self._scs_designator.append(byte)
                     self._designate_character_set()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == _ESC:
                     self._scs_designator.clear()
-                    self._dec_state = "escape"
+                    self._state = "escape"
                 elif byte in (_CAN, _SUB):
                     self._scs_designator.clear()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 else:
                     self._scs_designator.clear()
-                    self._dec_state = "ground"
-            elif self._dec_state == "percent":
+                    self._state = "ground"
+            elif self._state == "percent":
                 if byte == ord("=") and self._control.supports_proprinter_switching:
                     self._control.enter_ibm()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == _ESC:
-                    self._dec_state = "escape"
+                    self._state = "escape"
                 else:
-                    self._dec_state = "ground"
-            elif self._dec_state == "csi":
+                    self._state = "ground"
+            elif self._state == "csi":
                 self._consume_csi(byte)
-            elif self._dec_state == "string":
-                if byte == _C1_ST or byte in (_CAN, _SUB) or (byte == 0x07 and self._dec_string_is_osc):
+            elif self._state == "string":
+                if byte == _C1_ST or byte in (_CAN, _SUB) or (byte == 0x07 and self._string_is_osc):
                     self._end_string(dispatch=byte not in (_CAN, _SUB))
                 elif byte == _ESC:
-                    self._dec_state = "string_escape"
-                elif self._dec_string_kind == 0x90 and len(self._dec_string) < _MAX_CSI:
-                    self._dec_string.append(byte)
+                    self._state = "string_escape"
+                elif self._string_kind == 0x90 and len(self._string) < _MAX_CSI:
+                    self._string.append(byte)
             else:  # string_escape
-                if byte in (ord("\\"), _C1_ST, _CAN, _SUB) or byte == 0x07 and self._dec_string_is_osc:
+                if byte in (ord("\\"), _C1_ST, _CAN, _SUB) or byte == 0x07 and self._string_is_osc:
                     self._end_string(dispatch=byte not in (_CAN, _SUB))
                 elif byte != _ESC:
-                    self._dec_state = "string"
+                    self._state = "string"
         return offset
 
     def _begin_csi(self) -> None:
         self._csi.clear()
-        self._dec_state = "csi"
+        self._state = "csi"
 
     def _begin_string(self, kind: int) -> None:
-        self._dec_string_kind = kind
-        self._dec_string_is_osc = kind == 0x9D
-        self._dec_string.clear()
-        self._dec_state = "string"
+        self._string_kind = kind
+        self._string_is_osc = kind == 0x9D
+        self._string.clear()
+        self._state = "string"
 
     def _end_string(self, *, dispatch: bool) -> None:
-        if dispatch and self._dec_string_kind == 0x90:
-            self._dispatch_dcs(bytes(self._dec_string))
-        self._dec_string.clear()
-        self._dec_string_kind = 0
-        self._dec_state = "ground"
+        if dispatch and self._string_kind == 0x90:
+            self._dispatch_dcs(bytes(self._string))
+        self._string.clear()
+        self._string_kind = 0
+        self._state = "ground"
 
     def _begin_scs(self, gset: int, *, size: int) -> None:
         self._scs_gset = gset
         self._scs_size = size
         self._scs_designator.clear()
-        self._dec_state = "scs"
+        self._state = "scs"
 
     def _designate_character_set(self) -> None:
         designator = self._scs_designator.decode("ascii")
         self._scs_designator.clear()
-        g_sets = list(self._mechanism.characters.g_sets)
+        g_sets = list(self._mechanism.settings.characters.g_sets)
         g_sets[self._scs_gset] = PrinterCharacterSet(self._scs_size, designator)
-        self._mechanism.characters = replace(self._mechanism.characters, g_sets=tuple(g_sets))
+        self._mechanism.set_characters(g_sets=tuple(g_sets))
 
     def _invoke_gl(self, gset: int) -> None:
-        self._mechanism.characters = replace(self._mechanism.characters, gl=gset)
+        self._mechanism.set_characters(gl=gset)
 
     def _invoke_gr(self, gset: int) -> None:
-        self._mechanism.characters = replace(self._mechanism.characters, gr=gset)
+        self._mechanism.set_characters(gr=gset)
 
     def _single_shift(self, gset: int) -> None:
-        self._mechanism.characters = replace(self._mechanism.characters, single_shift=gset)
+        self._mechanism.set_characters(single_shift=gset)
 
     def _announce_code_extension(self, level: int) -> None:
-        g_sets = list(self._mechanism.characters.g_sets)
+        g_sets = list(self._mechanism.settings.characters.g_sets)
         g_sets[0] = _ASCII
         gl = 0
-        gr = self._mechanism.characters.gr
+        gr = self._mechanism.settings.characters.gr
         if level in (1, 2):
             g_sets[1] = _ISO_LATIN_1
             gr = 1
-        self._mechanism.characters = replace(
-            self._mechanism.characters, g_sets=tuple(g_sets), gl=gl, gr=gr, single_shift=None
-        )
+        self._mechanism.set_characters(g_sets=tuple(g_sets), gl=gl, gr=gr, single_shift=None)
 
     def _dispatch_dcs(self, data: bytes) -> None:
         marker = data.find(b"!u")
         if marker == -1:
             return
-        parameters = self._numeric_parameters(data[:marker])
+        parameters = self._parameters(data[:marker])
         designator = data[marker + 2 :]
         if parameters is None or len(parameters) > 1 or not designator or not designator.isascii():
             return
         size_parameter = parameters[0] if parameters else 0
         if size_parameter not in (0, 1):
             return
-        self._mechanism.characters = replace(
-            self._mechanism.characters,
+        self._mechanism.set_characters(
             user_preference=PrinterCharacterSet(94 if size_parameter == 0 else 96, designator.decode("ascii")),
         )
 
     def _consume_csi(self, byte: int) -> None:
         if byte in (_CAN, _SUB):
             self._csi.clear()
-            self._dec_state = "ground"
+            self._state = "ground"
             return
         if byte == _ESC:
             self._csi.clear()
-            self._dec_state = "escape"
+            self._state = "escape"
             return
         if 0x40 <= byte <= 0x7E:
             body = bytes(self._csi)
             self._csi.clear()
-            self._dec_state = "ground"
-            self._dispatch_dec_csi(body, byte)
+            self._state = "ground"
+            self._dispatch_csi(body, byte)
             return
         if len(self._csi) >= _MAX_CSI:
             self._csi.clear()
-            self._dec_state = "ground"
+            self._state = "ground"
             return
         self._csi.append(byte)
 
-    def _dispatch_dec_csi(self, body: bytes, final: int) -> None:
+    def _dispatch_csi(self, body: bytes, final: int) -> None:
         if final == ord("c"):
             secondary = body.startswith(b">")
-            parameters = self._numeric_parameters(body[1:] if secondary else body)
+            parameters = self._parameters(body[1:] if secondary else body)
             if parameters is not None and (not parameters or parameters == [0]):
-                self._mechanism.report(
+                self._control.report(
                     _PrinterReportCommand.SECONDARY_ATTRIBUTES
                     if secondary
                     else _PrinterReportCommand.PRIMARY_ATTRIBUTES
@@ -307,7 +303,7 @@ class DecPplParser:
 
         if final == ord("n"):
             private = body.startswith(b"?")
-            parameters = self._numeric_parameters(body[1:] if private else body)
+            parameters = self._parameters(body[1:] if private else body)
             if parameters is None or len(parameters) > 1:
                 return
             parameter = parameters[0] if parameters else 0
@@ -324,34 +320,33 @@ class DecPplParser:
                     6: _PrinterReportCommand.CURSOR_POSITION,
                 }.get(parameter)
             if command is not None:
-                self._mechanism.report(command)
+                self._control.report(command)
             return
 
         if final in (ord("h"), ord("l")):
             private = body.startswith(b"?")
-            parameters = self._numeric_parameters(body[1:] if private else body)
+            parameters = self._parameters(body[1:] if private else body)
             if parameters is None:
                 return
             enabled = final == ord("h")
             for parameter in parameters:
                 if not private and parameter == 3:
-                    self._mechanism.control_representation = enabled
+                    self._mechanism.set(control_representation=enabled)
                 elif not private and parameter == 11:
-                    self._mechanism.position_unit_mode = enabled
-                    self._mechanism.layout(_PrinterLayoutCommand.POSITION_UNIT_MODE, int(enabled))
+                    self._mechanism.set(position_unit_mode=enabled)
                 elif not private and parameter == 20:
-                    self._mechanism.line_feed_new_line = enabled
+                    self._mechanism.set(line_feed_new_line=enabled)
                 elif private and parameter == 7:
-                    self._mechanism.autowrap = enabled
+                    self._mechanism.set(autowrap=enabled)
                 elif private and parameter == 27:
-                    self._mechanism.proportional_spacing = enabled
+                    self._mechanism.set(proportional_spacing=enabled)
                 elif private and parameter == 29:
-                    self._mechanism.pitch_from_font = enabled
+                    self._mechanism.set(pitch_from_font=enabled)
                 elif private and parameter == 40:
-                    self._mechanism.carriage_return_new_line = enabled
+                    self._mechanism.set(carriage_return_new_line=enabled)
                 elif private and parameter == 41:
-                    self._mechanism.direction = (
-                        PrintDirection.UNIDIRECTIONAL if enabled else PrintDirection.BIDIRECTIONAL
+                    self._mechanism.set(
+                        direction=PrintDirection.UNIDIRECTIONAL if enabled else PrintDirection.BIDIRECTIONAL
                     )
                 elif private and parameter == 58 and enabled and self._control.supports_proprinter_switching:
                     self._control.enter_ibm()
@@ -360,57 +355,55 @@ class DecPplParser:
 
         if final == ord("m"):
             private = body.startswith(b"?")
-            parameters = self._numeric_parameters_preserving_zeros(body[1:] if private else body)
+            parameters = self._parameters(body[1:] if private else body)
             if parameters is not None:
                 self._apply_sgr(parameters or [0], private=private)
             return
 
         if final == ord("z") and body.endswith(b'"'):
-            parameters = self._numeric_parameters(body[:-1])
+            parameters = self._parameters(body[:-1])
             if parameters is not None:
                 self._apply_density(parameters[0] if parameters else 0)
             return
 
         if final == ord("p") and body.endswith(b"!"):
-            parameters = self._numeric_parameters(body[:-1])
+            parameters = self._parameters(body[:-1])
             if parameters is not None:
-                self._mechanism.reset_modes()
-                self._mechanism.power_on_reset()
+                self._mechanism.power_on(PrinterLanguage.DEC_PPL)
             return
 
-        parameters = self._numeric_parameters_preserving_zeros(body)
+        parameters = self._parameters(body)
         if parameters is None:
             return
         parameter = parameters[0] if parameters else 0
+        carriage = self._carriage
         if final == ord("w"):
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_PITCH, parameter)
+            carriage.set_horizontal_pitch(parameter)
         elif final == ord("z"):
-            self._mechanism.layout(_PrinterLayoutCommand.VERTICAL_PITCH, parameter)
+            carriage.set_vertical_pitch(parameter)
         elif final == ord("t"):
-            self._mechanism.layout(_PrinterLayoutCommand.PAGE_LENGTH, parameter)
+            carriage.set_page_length(parameter)
         elif final == ord("s"):
-            margins = (parameters + [0, 0])[:2]
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_MARGINS, *margins)
+            carriage.set_horizontal_margins(*(parameters + [0, 0])[:2])
         elif final == ord("r"):
-            margins = (parameters + [0, 0])[:2]
-            self._mechanism.layout(_PrinterLayoutCommand.VERTICAL_MARGINS, *margins)
+            carriage.set_vertical_margins(*(parameters + [0, 0])[:2])
         elif final == ord("`"):
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_ABSOLUTE, parameter)
+            carriage.horizontal_absolute(parameter)
         elif final == ord("a"):
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_RELATIVE, parameter)
+            carriage.horizontal_relative(parameter)
         elif final == ord("d"):
-            self._mechanism.layout(_PrinterLayoutCommand.VERTICAL_ABSOLUTE, parameter)
+            carriage.vertical_absolute(parameter)
         elif final == ord("e"):
-            self._mechanism.layout(_PrinterLayoutCommand.VERTICAL_RELATIVE, parameter)
+            carriage.vertical_relative(parameter)
         elif final == ord("u") and body:
-            self._mechanism.layout(_PrinterLayoutCommand.SET_HORIZONTAL_TABS, *parameters[:16])
+            carriage.set_horizontal_tabs(*parameters[:16])
         elif final == ord("v") and body:
-            self._mechanism.layout(_PrinterLayoutCommand.SET_VERTICAL_TABS, *parameters[:16])
+            carriage.set_vertical_tabs(*parameters[:16])
         elif final == ord("g"):
-            self._mechanism.layout(_PrinterLayoutCommand.CLEAR_TABS, *(parameters or [0]))
+            carriage.clear_tabs(*(parameters or [0]))
 
     def _apply_sgr(self, parameters: list[int], *, private: bool) -> None:
-        rendition = self._mechanism.rendition
+        rendition = self._mechanism.settings.rendition
         for parameter in parameters:
             if private:
                 if parameter == 0:
@@ -464,7 +457,7 @@ class DecPplParser:
                 rendition = replace(rendition, overline=True)
             elif parameter == 55:
                 rendition = replace(rendition, overline=False)
-        self._mechanism.rendition = rendition
+        self._mechanism.set(rendition=rendition)
 
     def _apply_density(self, parameter: int) -> None:
         densities = {
@@ -476,18 +469,11 @@ class DecPplParser:
         }
         density = densities.get(parameter)
         if density is not None:
-            self._mechanism.rendition = replace(self._mechanism.rendition, density=density)
+            self._mechanism.set_rendition(density=density)
 
     @staticmethod
-    def _numeric_parameters(data: bytes) -> list[int] | None:
-        if any(byte not in b"0123456789;" for byte in data):
-            return None
-        if not data:
-            return []
-        return [int(part) for part in data.split(b";") if part]
-
-    @staticmethod
-    def _numeric_parameters_preserving_zeros(data: bytes) -> list[int] | None:
+    def _parameters(data: bytes) -> list[int] | None:
+        """Numeric parameters, an empty one meaning 0 as ECMA-48 has it; None if any byte is not a digit or ';'."""
         if any(byte not in b"0123456789;" for byte in data):
             return None
         if not data:

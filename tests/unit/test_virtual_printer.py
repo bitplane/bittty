@@ -21,8 +21,11 @@ from bittty.peripherals.printer import (
     PrinterLanguage,
     PrinterMechanicalAction,
     PrinterModel,
+    PrinterPageGeometry,
+    PrinterRect,
     PrinterRendition,
     PrinterScript,
+    PrinterSettings,
     PrinterUnderline,
     PrinterUnsolicitedReports,
     VirtualPrinter,
@@ -43,7 +46,7 @@ def test_physical_type_selects_fixed_initial_language():
     for device_type, language in cases:
         printer = VirtualPrinter(device_type)
         assert printer.device_type is device_type
-        assert printer.state == VirtualPrinterState(language, PrintDirection.BIDIRECTIONAL)
+        assert printer.state == VirtualPrinterState(language)
         with pytest.raises(AttributeError):
             printer.device_type = PrinterType.PROPRINTER
 
@@ -190,14 +193,14 @@ def test_ibm_text_modes_are_retained_in_page_state():
     plain, decorated = printer.current_page.items
     assert plain.data == b"plain"
     assert decorated.data == b"super"
-    assert decorated.state.rendition == PrinterRendition(
+    assert decorated.state.settings.rendition == PrinterRendition(
         bold=True,
         underline=PrinterUnderline.SINGLE,
         overline=True,
         script=PrinterScript.SUPERSCRIPT,
         double_strike=True,
     )
-    assert printer.state.rendition == PrinterRendition()
+    assert printer.state.settings.rendition == PrinterRendition()
 
 
 def test_ibm_bracketed_highlight_controls_height_width_and_line_spacing():
@@ -229,12 +232,13 @@ def test_virtual_printer_exposes_drainable_mechanical_events_without_timing_dela
     printer = VirtualPrinter(PrinterType.PROPRINTER)
     printer.write_bytes(b"A\x07\x0c")
 
-    bell, eject = printer.mechanical_events
+    bell, stroke, eject = printer.mechanical_events
     assert bell.action is PrinterMechanicalAction.BELL
     assert (bell.page_number, bell.x, bell.y) == (1, 2160, 0)
+    assert stroke.action is PrinterMechanicalAction.PRINT_LEFT_TO_RIGHT
     assert eject.action is PrinterMechanicalAction.PAGE_EJECT
     assert eject.page_number == 1
-    assert printer.take_mechanical_events() == (bell, eject)
+    assert printer.take_mechanical_events() == (bell, stroke, eject)
     assert printer.take_mechanical_events() == ()
 
 
@@ -254,6 +258,7 @@ def test_a_mechanical_listener_sees_actions_as_they_happen():
     printer.write_bytes(b"\x0c")
     assert [event.action for event in seen] == [
         PrinterMechanicalAction.BELL,
+        PrinterMechanicalAction.PRINT_LEFT_TO_RIGHT,
         PrinterMechanicalAction.PAGE_EJECT,
     ]
 
@@ -284,14 +289,14 @@ def test_ibm_print_mode_direction_character_set_and_proportional_state():
     printer = VirtualPrinter(PrinterType.PROPRINTER)
     printer.write_bytes(b"\x1bI\x02\x1bP\x01\x1bU\x01\x1b6")
 
-    assert printer.state.rendition.density is PrinterDensity.NEAR_LETTER_QUALITY
-    assert printer.state.proportional_spacing is True
-    assert printer.state.direction is PrintDirection.UNIDIRECTIONAL
+    assert printer.state.settings.rendition.density is PrinterDensity.NEAR_LETTER_QUALITY
+    assert printer.state.settings.proportional_spacing is True
+    assert printer.state.settings.direction is PrintDirection.UNIDIRECTIONAL
     assert printer.state.ibm_character_set == 2
 
     printer.write_bytes(b"\x1bP\x00\x1bU\x00\x1b7")
-    assert printer.state.proportional_spacing is False
-    assert printer.state.direction is PrintDirection.BIDIRECTIONAL
+    assert printer.state.settings.proportional_spacing is False
+    assert printer.state.settings.direction is PrintDirection.BIDIRECTIONAL
     assert printer.state.ibm_character_set == 1
 
 
@@ -301,7 +306,7 @@ def test_ibm_deselect_discards_input_until_dc1_and_is_observable():
 
     assert b"".join(item.data for item in printer.current_page.items) == b"beforeafter"
     assert printer.state.printer_selected is True
-    assert printer.state.rendition.bold is False
+    assert printer.state.settings.rendition.bold is False
 
 
 def test_ibm_rendition_changes_do_not_leak_into_restored_dec_state():
@@ -309,104 +314,74 @@ def test_ibm_rendition_changes_do_not_leak_into_restored_dec_state():
     printer.write_bytes(b"\x1b[1;31m\x1b%=\x1bF\x1bG\x1b-\x01\x1b%@")
 
     assert printer.state.language is PrinterLanguage.DEC_PPL
-    assert printer.state.rendition == PrinterRendition(bold=True, color=PrinterColor.RED)
+    assert printer.state.settings.rendition == PrinterRendition(bold=True, color=PrinterColor.RED)
 
 
 @pytest.mark.parametrize("introducer", (b"\x1b[", b"\x9b"))
 def test_decupm_accepts_7_bit_and_c1_csi(introducer):
     printer = VirtualPrinter()
     printer.write_bytes(introducer + b"?41h")
-    assert printer.state.direction is PrintDirection.UNIDIRECTIONAL
+    assert printer.state.settings.direction is PrintDirection.UNIDIRECTIONAL
     printer.write_bytes(introducer + b"?41l")
-    assert printer.state.direction is PrintDirection.BIDIRECTIONAL
-
-
-@pytest.mark.parametrize(
-    "mode, attribute",
-    (
-        (27, "proportional_spacing"),
-        (29, "pitch_from_font"),
-        (40, "carriage_return_new_line"),
-    ),
-)
-@pytest.mark.parametrize("introducer", (b"\x1b[", b"\x9b"))
-def test_low_cost_dec_ppl_modes_accept_7_bit_and_c1_csi(mode, attribute, introducer):
-    printer = VirtualPrinter()
-    assert getattr(printer.state, attribute) is False
-
-    printer.write_bytes(introducer + f"?{mode}h".encode())
-    assert getattr(printer.state, attribute) is True
-
-    printer.write_bytes(introducer + f"?{mode}l".encode())
-    assert getattr(printer.state, attribute) is False
+    assert printer.state.settings.direction is PrintDirection.BIDIRECTIONAL
 
 
 def test_low_cost_dec_ppl_modes_support_ordered_parameter_lists():
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b[?27;999;29;40h")
-    assert printer.state.proportional_spacing is True
-    assert printer.state.pitch_from_font is True
-    assert printer.state.carriage_return_new_line is True
+    assert printer.state.settings.proportional_spacing is True
+    assert printer.state.settings.pitch_from_font is True
+    assert printer.state.settings.carriage_return_new_line is True
 
     printer.write_bytes(b"\x1b[?29l")
-    assert printer.state.proportional_spacing is True
-    assert printer.state.pitch_from_font is False
-    assert printer.state.carriage_return_new_line is True
-
-
-@pytest.mark.parametrize("introducer", (b"\x1b[", b"\x9b"))
-def test_printer_autowrap_accepts_7_bit_and_c1_csi(introducer):
-    printer = VirtualPrinter()
-    assert printer.state.autowrap is True
-
-    printer.write_bytes(introducer + b"?7l")
-    assert printer.state.autowrap is False
-    printer.write_bytes(introducer + b"?7h")
-    assert printer.state.autowrap is True
+    assert printer.state.settings.proportional_spacing is True
+    assert printer.state.settings.pitch_from_font is False
+    assert printer.state.settings.carriage_return_new_line is True
 
 
 @pytest.mark.parametrize(
-    "mode, attribute",
+    "mode, attribute, power_on",
     (
-        (3, "control_representation"),
-        (20, "line_feed_new_line"),
+        (b"3", "control_representation", False),
+        (b"11", "position_unit_mode", False),
+        (b"20", "line_feed_new_line", False),
+        (b"?7", "autowrap", True),
+        (b"?27", "proportional_spacing", False),
+        (b"?29", "pitch_from_font", False),
+        (b"?40", "carriage_return_new_line", False),
     ),
 )
 @pytest.mark.parametrize("introducer", (b"\x1b[", b"\x9b"))
-def test_standard_printer_modes_accept_7_bit_and_c1_csi(mode, attribute, introducer):
+def test_dec_ppl_modes_set_and_reset_through_7_bit_and_c1_csi(mode, attribute, power_on, introducer):
     printer = VirtualPrinter()
-    assert getattr(printer.state, attribute) is False
+    assert getattr(printer.state.settings, attribute) is power_on
 
-    printer.write_bytes(introducer + f"{mode}h".encode())
-    assert getattr(printer.state, attribute) is True
+    printer.write_bytes(introducer + mode + b"h")
+    assert getattr(printer.state.settings, attribute) is True
 
-    printer.write_bytes(introducer + f"{mode}l".encode())
-    assert getattr(printer.state, attribute) is False
+    printer.write_bytes(introducer + mode + b"l")
+    assert getattr(printer.state.settings, attribute) is False
 
 
 def test_printer_character_and_rendition_defaults_are_explicit_and_immutable():
     printer = VirtualPrinter()
 
-    assert printer.state.rendition == PrinterRendition()
-    assert printer.state.characters == PrinterCharacterState()
-    assert printer.state.characters.g_sets == (
+    assert printer.state.settings.rendition == PrinterRendition()
+    assert printer.state.settings.characters == PrinterCharacterState()
+    assert printer.state.settings.characters.g_sets == (
         PrinterCharacterSet(94, "B"),
         PrinterCharacterSet(94, "B"),
         PrinterCharacterSet(94, "<"),
         PrinterCharacterSet(94, "<"),
     )
-    assert printer.state.characters.user_preference == PrinterCharacterSet(94, "%5")
-    with pytest.raises(ValueError):
-        PrinterCharacterSet(95, "B")
-    with pytest.raises(ValueError):
-        PrinterCharacterSet(94, "")
+    assert printer.state.settings.characters.user_preference == PrinterCharacterSet(94, "%5")
 
 
 def test_sgr_retains_standard_attributes_colour_and_typestyle():
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b[1;3;4;9;12;31;53m")
 
-    assert printer.state.rendition == PrinterRendition(
+    assert printer.state.settings.rendition == PrinterRendition(
         typestyle=12,
         bold=True,
         slanted=True,
@@ -417,26 +392,26 @@ def test_sgr_retains_standard_attributes_colour_and_typestyle():
     )
 
     printer.write_bytes(b"\x1b[21;22;23;29;39;55m")
-    assert printer.state.rendition == PrinterRendition(
+    assert printer.state.settings.rendition == PrinterRendition(
         typestyle=12,
         underline=PrinterUnderline.DOUBLE,
     )
 
     printer.write_bytes(b"\x1b[m")
-    assert printer.state.rendition == PrinterRendition(typestyle=12)
+    assert printer.state.settings.rendition == PrinterRendition(typestyle=12)
 
 
 def test_private_sgr_retains_script_and_deprecated_overline_attributes():
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b[?4;6m")
-    assert printer.state.rendition.script is PrinterScript.SUPERSCRIPT
-    assert printer.state.rendition.overline is True
+    assert printer.state.settings.rendition.script is PrinterScript.SUPERSCRIPT
+    assert printer.state.settings.rendition.overline is True
 
     printer.write_bytes(b"\x1b[?5m")
-    assert printer.state.rendition.script is PrinterScript.SUBSCRIPT
+    assert printer.state.settings.rendition.script is PrinterScript.SUBSCRIPT
     printer.write_bytes(b"\x1b[?24;26m")
-    assert printer.state.rendition.script is PrinterScript.NORMAL
-    assert printer.state.rendition.overline is False
+    assert printer.state.settings.rendition.script is PrinterScript.NORMAL
+    assert printer.state.settings.rendition.overline is False
 
 
 @pytest.mark.parametrize(
@@ -452,10 +427,10 @@ def test_private_sgr_retains_script_and_deprecated_overline_attributes():
 def test_decden_selects_font_density_and_sgr_reset_preserves_it(parameter, density):
     printer = VirtualPrinter()
     printer.write_bytes(f'\x1b[{parameter}"z'.encode())
-    assert printer.state.rendition.density is density
+    assert printer.state.settings.rendition.density is density
 
     printer.write_bytes(b"\x1b[1;0m")
-    assert printer.state.rendition == PrinterRendition(density=density)
+    assert printer.state.settings.rendition == PrinterRendition(density=density)
 
 
 def test_sgr_changes_split_page_runs_and_capture_their_rendition():
@@ -463,16 +438,16 @@ def test_sgr_changes_split_page_runs_and_capture_their_rendition():
     printer.write_bytes(b"A\x1b[1;34mB\x1b[22;39mC")
 
     first, second, third = printer.current_page.items
-    assert first.state.rendition == PrinterRendition()
-    assert second.state.rendition == PrinterRendition(bold=True, color=PrinterColor.BLUE)
-    assert third.state.rendition == PrinterRendition()
+    assert first.state.settings.rendition == PrinterRendition()
+    assert second.state.settings.rendition == PrinterRendition(bold=True, color=PrinterColor.BLUE)
+    assert third.state.settings.rendition == PrinterRendition()
 
 
 def test_scs_designates_94_and_96_character_sets_in_all_four_g_sets():
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b(0\x1b)A\x1b*%5\x1b-A")
 
-    assert printer.state.characters.g_sets == (
+    assert printer.state.settings.characters.g_sets == (
         PrinterCharacterSet(94, "0"),
         PrinterCharacterSet(96, "A"),
         PrinterCharacterSet(94, "%5"),
@@ -493,7 +468,7 @@ def test_locking_shifts_invoke_g_sets_into_gl_and_gr():
         (b"\x1b|", 3, 3),
     ):
         printer.write_bytes(sequence)
-        assert (printer.state.characters.gl, printer.state.characters.gr) == (gl, gr)
+        assert (printer.state.settings.characters.gl, printer.state.settings.characters.gr) == (gl, gr)
 
 
 @pytest.mark.parametrize("shift", (b"\x1bN", b"\x8e"))
@@ -503,10 +478,10 @@ def test_single_shift_is_captured_by_one_print_run_then_cleared(shift):
 
     shifted, normal = printer.current_page.items
     assert shifted.data == b"q"
-    assert shifted.state.characters.single_shift == 2
+    assert shifted.state.settings.characters.single_shift == 2
     assert normal.data == b"A"
-    assert normal.state.characters.single_shift is None
-    assert printer.state.characters.single_shift is None
+    assert normal.state.settings.characters.single_shift is None
+    assert printer.state.settings.characters.single_shift is None
 
 
 def test_single_shift_survives_controls_and_sequences_until_printable_data():
@@ -515,9 +490,9 @@ def test_single_shift_survives_controls_and_sequences_until_printable_data():
 
     run = printer.current_page.items[0]
     assert run.bounds.top == 3600
-    assert run.state.characters.single_shift == 2
-    assert run.state.rendition.bold is True
-    assert printer.state.characters.single_shift is None
+    assert run.state.settings.characters.single_shift == 2
+    assert run.state.settings.rendition.bold is True
+    assert printer.state.settings.characters.single_shift is None
 
 
 def test_single_shift_skips_space_for_a_94_character_set():
@@ -526,10 +501,10 @@ def test_single_shift_skips_space_for_a_94_character_set():
 
     space, shifted, normal = printer.current_page.items
     assert space.data == b" "
-    assert space.state.characters.single_shift is None
+    assert space.state.settings.characters.single_shift is None
     assert shifted.data == b"q"
-    assert shifted.state.characters.single_shift == 2
-    assert normal.state.characters.single_shift is None
+    assert shifted.state.settings.characters.single_shift == 2
+    assert normal.state.settings.characters.single_shift is None
 
 
 def test_single_shift_consumes_space_for_a_96_character_set():
@@ -538,9 +513,9 @@ def test_single_shift_consumes_space_for_a_96_character_set():
 
     shifted, normal = printer.current_page.items
     assert shifted.data == b" "
-    assert shifted.state.characters.single_shift == 2
+    assert shifted.state.settings.characters.single_shift == 2
     assert normal.data == b"A"
-    assert normal.state.characters.single_shift is None
+    assert normal.state.settings.characters.single_shift is None
 
 
 @pytest.mark.parametrize("level", (b"L", b"M"))
@@ -548,11 +523,11 @@ def test_ascef_levels_one_and_two_select_ascii_and_iso_latin_1(level):
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b " + level)
 
-    assert printer.state.characters.g_sets[:2] == (
+    assert printer.state.settings.characters.g_sets[:2] == (
         PrinterCharacterSet(94, "B"),
         PrinterCharacterSet(96, "A"),
     )
-    assert (printer.state.characters.gl, printer.state.characters.gr) == (0, 1)
+    assert (printer.state.settings.characters.gl, printer.state.settings.characters.gr) == (0, 1)
 
 
 @pytest.mark.parametrize(
@@ -566,20 +541,7 @@ def test_decaupss_assigns_the_user_preference_character_set(sequence, expected):
     printer = VirtualPrinter()
     printer.write_bytes(sequence)
 
-    assert printer.state.characters.user_preference == expected
-
-
-def test_character_and_rendition_commands_survive_every_stream_boundary():
-    payload = b"\x1b(0\x1b*%5\x1bn\x1bN\x1b[1;4;13;35mA\x1bP1!uA\x1b\\"
-    whole = VirtualPrinter()
-    whole.write_bytes(payload)
-
-    for boundary in range(len(payload) + 1):
-        streamed = VirtualPrinter()
-        streamed.write_bytes(payload[:boundary])
-        streamed.write_bytes(payload[boundary:])
-        assert streamed.current_page == whole.current_page
-        assert streamed.state == whole.state
+    assert printer.state.settings.characters.user_preference == expected
 
 
 @pytest.mark.parametrize("reset", (b"\x1b[3l", b"\x9b3l"))
@@ -588,48 +550,34 @@ def test_crm_shields_other_commands_until_its_own_reset(reset):
     printer.write_bytes(b"\x1b[?7l\x1b[3h")
     printer.write_bytes(b"\x1b[?7h\x1b[20h\x1b[?58h\x1b[!p\x1bc")
     assert printer.state == VirtualPrinterState(
-        PrinterLanguage.DEC_PPL,
-        PrintDirection.BIDIRECTIONAL,
-        autowrap=False,
-        control_representation=True,
+        PrinterLanguage.DEC_PPL, PrinterSettings(autowrap=False, control_representation=True)
     )
 
     printer.write_bytes(reset)
     printer.write_bytes(b"\x1b[?7h\x1b[20h")
-    assert printer.state.autowrap is True
-    assert printer.state.control_representation is False
-    assert printer.state.line_feed_new_line is True
-
-
-@pytest.mark.parametrize("reset", (b"\x1b[3l", b"\x9b3l"))
-def test_crm_reset_survives_every_stream_boundary(reset):
-    for boundary in range(len(reset) + 1):
-        printer = VirtualPrinter()
-        printer.write_bytes(b"\x1b[3h")
-        printer.write_bytes(reset[:boundary])
-        printer.write_bytes(reset[boundary:])
-        assert printer.state.control_representation is False
+    assert printer.state.settings.autowrap is True
+    assert printer.state.settings.control_representation is False
+    assert printer.state.settings.line_feed_new_line is True
 
 
 def test_crm_reset_near_misses_are_inert_and_parser_resynchronises():
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b[3h")
     printer.write_bytes(b"\x1b[3m\x1b[33l\x9b3m")
-    assert printer.state.control_representation is True
+    assert printer.state.settings.control_representation is True
 
     printer.write_bytes(b"\x1b[3l")
-    assert printer.state.control_representation is False
+    assert printer.state.settings.control_representation is False
 
 
 def test_dec_private_parameters_are_applied_in_stream_order():
     printer = VirtualPrinter(PrinterType.DEC_AND_IBM)
     printer.write_bytes(b"\x1b[?999;41h")
-    assert printer.state.direction is PrintDirection.UNIDIRECTIONAL
+    assert printer.state.settings.direction is PrintDirection.UNIDIRECTIONAL
 
     printer.write_bytes(b"\x1b[?41l\x1b[?41;58;41h")
     assert printer.state == VirtualPrinterState(
-        PrinterLanguage.IBM_PROPRINTER,
-        PrintDirection.UNIDIRECTIONAL,
+        PrinterLanguage.IBM_PROPRINTER, PrinterSettings(direction=PrintDirection.UNIDIRECTIONAL)
     )
 
 
@@ -640,8 +588,7 @@ def test_dual_printer_can_enter_ibm_and_exact_7_bit_commands_return_to_dec(seque
         printer.write_bytes(b"\x1b[?41h" + sequence)
         printer.write_bytes(exit_sequence)
         assert printer.state == VirtualPrinterState(
-            PrinterLanguage.DEC_PPL,
-            PrintDirection.UNIDIRECTIONAL,
+            PrinterLanguage.DEC_PPL, PrinterSettings(direction=PrintDirection.UNIDIRECTIONAL)
         )
 
 
@@ -660,8 +607,7 @@ def test_ibm_recognises_only_exact_7_bit_exit_sequences():
     printer.write_bytes(b"\x1b[?41h\x1b%=")
     printer.write_bytes(b"\x9b?58l\x1b[?58m\x1b[%@\x1b[?41l")
     assert printer.state == VirtualPrinterState(
-        PrinterLanguage.IBM_PROPRINTER,
-        PrintDirection.UNIDIRECTIONAL,
+        PrinterLanguage.IBM_PROPRINTER, PrinterSettings(direction=PrintDirection.UNIDIRECTIONAL)
     )
 
     # DECSTR is recognised in alternate mode, but does not leave it.
@@ -673,18 +619,12 @@ def test_decstr_ris_and_public_reset_have_distinct_reset_scopes():
     printer = VirtualPrinter(PrinterType.DEC_AND_IBM)
     for reset in (b"\x1b[!p", b"\x1bc"):
         printer.write_bytes(b"\x1b[?7l\x1b[20h\x1b[?27;29;40;41h\x1b[1;14;31m\x1b(0" + reset)
-        assert printer.state == VirtualPrinterState(
-            PrinterLanguage.DEC_PPL,
-            PrintDirection.BIDIRECTIONAL,
-        )
+        assert printer.state == VirtualPrinterState(PrinterLanguage.DEC_PPL)
 
     printer.write_bytes(b"\x1b[?58h")
     assert printer.state.language is PrinterLanguage.IBM_PROPRINTER
     printer.reset()
-    assert printer.state == VirtualPrinterState(
-        PrinterLanguage.DEC_PPL,
-        PrintDirection.BIDIRECTIONAL,
-    )
+    assert printer.state == VirtualPrinterState(PrinterLanguage.DEC_PPL)
 
     native_ibm = VirtualPrinter(PrinterType.PROPRINTER)
     native_ibm.reset()
@@ -692,9 +632,9 @@ def test_decstr_ris_and_public_reset_have_distinct_reset_scopes():
 
     printer.write_bytes(b"\x1b[3h")
     printer.reset()
-    assert printer.state.control_representation is False
-    assert printer.state.rendition == PrinterRendition()
-    assert printer.state.characters == PrinterCharacterState()
+    assert printer.state.settings.control_representation is False
+    assert printer.state.settings.rendition == PrinterRendition()
+    assert printer.state.settings.characters == PrinterCharacterState()
 
 
 def test_dec_modes_survive_protocol_switching_and_ibm_ignores_dec_mode_commands():
@@ -703,23 +643,25 @@ def test_dec_modes_survive_protocol_switching_and_ibm_ignores_dec_mode_commands(
     printer.write_bytes(b"\x1b[20l\x1b[?7;27;29;40l")
     assert printer.state == VirtualPrinterState(
         PrinterLanguage.IBM_PROPRINTER,
-        PrintDirection.BIDIRECTIONAL,
-        proportional_spacing=True,
-        pitch_from_font=True,
-        carriage_return_new_line=True,
-        autowrap=False,
-        line_feed_new_line=True,
+        PrinterSettings(
+            proportional_spacing=True,
+            pitch_from_font=True,
+            carriage_return_new_line=True,
+            autowrap=False,
+            line_feed_new_line=True,
+        ),
     )
 
     printer.write_bytes(b"\x1b%@")
     assert printer.state == VirtualPrinterState(
         PrinterLanguage.DEC_PPL,
-        PrintDirection.BIDIRECTIONAL,
-        proportional_spacing=True,
-        pitch_from_font=True,
-        carriage_return_new_line=True,
-        autowrap=False,
-        line_feed_new_line=True,
+        PrinterSettings(
+            proportional_spacing=True,
+            pitch_from_font=True,
+            carriage_return_new_line=True,
+            autowrap=False,
+            line_feed_new_line=True,
+        ),
     )
 
 
@@ -737,64 +679,55 @@ def test_control_strings_shield_printer_commands(shielded):
     printer = VirtualPrinter()
     for byte in shielded:
         printer.write_bytes(bytes((byte,)))
-    assert printer.state.direction is PrintDirection.BIDIRECTIONAL
+    assert printer.state.settings.direction is PrintDirection.BIDIRECTIONAL
 
 
 @pytest.mark.parametrize("terminator", (b"\x07", b"\x1b\x07", b"\x9c", b"\x1b\x9c", b"\x1b\\"))
 def test_osc_termination_resumes_command_parsing(terminator):
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b]title" + terminator + b"\x1b[?41h")
-    assert printer.state.direction is PrintDirection.UNIDIRECTIONAL
+    assert printer.state.settings.direction is PrintDirection.UNIDIRECTIONAL
+
+
+_THREE_BY_TWO = PrinterPageGeometry(3 * 2160, 2 * 3600, PrinterRect(0, 0, 3 * 2160, 2 * 3600))
 
 
 @pytest.mark.parametrize(
-    "sequence, expected",
+    "printer, payload",
     (
-        (b"\x1b[?41h", VirtualPrinterState(PrinterLanguage.DEC_PPL, PrintDirection.UNIDIRECTIONAL)),
-        (b"\x9b?41h", VirtualPrinterState(PrinterLanguage.DEC_PPL, PrintDirection.UNIDIRECTIONAL)),
-        (b"\x1b%=", VirtualPrinterState(PrinterLanguage.IBM_PROPRINTER, PrintDirection.BIDIRECTIONAL)),
+        ({}, b"fragmented printable text"),
+        ({}, b"\x1b(0\x1b*%5\x1bn\x1bN\x1b[1;4;13;35mA\x1bP1!uA\x1b\\"),
+        ({}, b"\x1b[?27h\x1b[?29h\x1b[?40h"),
+        ({}, b"\x1b[2w\x1b[2z\x1b[2;8s\x1b[2;6r\x1b[3`\x1b[3dA\x1b[2aB"),
+        ({}, b"\x1b[3h\x1b[3l"),
+        ({}, b"\x1b[3h\x9b3l"),
+        ({}, b"\x1b[3hA\x1b[?41h\nB\x9b3lC"),
+        ({"page_geometry": _THREE_BY_TWO}, b"ABCDEFGHIJ"),
+        ({"device_type": PrinterType.DEC_AND_IBM}, b"\x1b[?41h"),
+        ({"device_type": PrinterType.DEC_AND_IBM}, b"\x9b?41h"),
+        ({"device_type": PrinterType.DEC_AND_IBM}, b"\x1b%=\x1b[?58l"),
+        ({"device_type": PrinterType.PROPRINTER}, b"A\x1bEbold\x1bF\x1bD\x05\x00\r\tB\x1bL\x03\x00\x1b\x0a\x00C"),
     ),
 )
-def test_commands_survive_every_stream_boundary(sequence, expected):
-    for boundary in range(len(sequence) + 1):
-        printer = VirtualPrinter(PrinterType.DEC_AND_IBM)
-        printer.write_bytes(sequence[:boundary])
-        printer.write_bytes(sequence[boundary:])
-        assert printer.state == expected
+def test_a_stream_prints_the_same_wherever_the_writes_split_it(printer, payload):
+    """Every byte boundary falls somewhere in some write: the parsers keep their place across them."""
+    whole = VirtualPrinter(**printer)
+    whole.write_bytes(payload)
 
-
-@pytest.mark.parametrize(
-    "mode, attribute",
-    (
-        (27, "proportional_spacing"),
-        (29, "pitch_from_font"),
-        (40, "carriage_return_new_line"),
-    ),
-)
-def test_low_cost_dec_ppl_modes_survive_every_stream_boundary(mode, attribute):
-    sequence = f"\x1b[?{mode}h".encode()
-    for boundary in range(len(sequence) + 1):
-        printer = VirtualPrinter()
-        printer.write_bytes(sequence[:boundary])
-        printer.write_bytes(sequence[boundary:])
-        assert getattr(printer.state, attribute) is True
-
-
-def test_ibm_exit_survives_every_stream_boundary():
-    sequence = b"\x1b[?58l"
-    for boundary in range(len(sequence) + 1):
-        printer = VirtualPrinter(PrinterType.DEC_AND_IBM)
-        printer.write_bytes(b"\x1b%=")
-        printer.write_bytes(sequence[:boundary])
-        printer.write_bytes(sequence[boundary:])
-        assert printer.state.language is PrinterLanguage.DEC_PPL
+    for boundary in range(len(payload) + 1):
+        streamed = VirtualPrinter(**printer)
+        streamed.write_bytes(payload[:boundary])
+        streamed.write_bytes(payload[boundary:])
+        assert streamed.completed_pages == whole.completed_pages
+        assert streamed.current_page == whole.current_page
+        assert streamed.state == whole.state
 
 
 def test_malformed_csi_is_bounded_and_parser_resynchronises():
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b[?" + b"1" * 256)
     printer.write_bytes(b"\x1b[?41h")
-    assert printer.state.direction is PrintDirection.UNIDIRECTIONAL
+    assert printer.state.settings.direction is PrintDirection.UNIDIRECTIONAL
 
 
 def test_configuration_snapshots_do_not_change_physical_identity():
@@ -819,8 +752,7 @@ def test_board_routes_raw_controller_data_to_the_virtual_printer_engine():
 
     assert bytes(printer.trace) == b"\x1b[?41h\x1b[?58h"
     assert printer.state == VirtualPrinterState(
-        PrinterLanguage.IBM_PROPRINTER,
-        PrintDirection.UNIDIRECTIONAL,
+        PrinterLanguage.IBM_PROPRINTER, PrinterSettings(direction=PrintDirection.UNIDIRECTIONAL)
     )
 
 
@@ -829,7 +761,37 @@ def test_large_ordinary_write_takes_the_raw_fast_path():
     payload = b"ordinary printer text " * 50_000
     printer.write_bytes(payload)
     assert bytes(printer.trace) == payload
-    assert printer.state == VirtualPrinterState(
-        PrinterLanguage.DEC_PPL,
-        PrintDirection.BIDIRECTIONAL,
-    )
+    assert printer.state == VirtualPrinterState(PrinterLanguage.DEC_PPL)
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        b"\x1b[T\x04\x00\x00\x00\x01\xb5",  # select a code page
+        b"\x1b[K\x02\x00\x01\x02",  # set initial conditions: not the ESC K bit image
+        b"\x1b[\\\x04\x00\x00\x00\x00\xb4",  # set vertical units: not the ESC \\ all-characters chart
+    ),
+)
+def test_ibm_bracketed_commands_not_modelled_swallow_their_counted_payload(command):
+    printer = VirtualPrinter(PrinterType.PROPRINTER)
+    printer.write_bytes(b"A" + command + b"B")
+
+    assert [item.data for item in printer.current_page.items] == [b"AB"]
+
+
+def test_ibm_form_length_in_inches_sets_the_page_and_zero_leaves_it():
+    printer = VirtualPrinter(PrinterType.PROPRINTER)
+    printer.write_bytes(b"\x1bC\x00\x00" + b"\n" * 6 + b"A")
+    assert printer.completed_pages == ()
+
+    printer.write_bytes(b"\x1bC\x00\x01" + b"\n" * 6 + b"B")  # one inch is six lines
+    assert len(printer.completed_pages) == 1
+    assert printer.current_page.items[0].data == b"B"
+
+
+def test_ibm_esc_caret_prints_one_character_from_the_all_characters_chart():
+    printer = VirtualPrinter(PrinterType.PROPRINTER)
+    printer.write_bytes(b"\x1b^\x03A")
+
+    (run,) = printer.current_page.items
+    assert (run.data, run.advance) == (b"\x03A", 2 * 2160)
