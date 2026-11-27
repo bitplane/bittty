@@ -98,6 +98,16 @@ def test_probe_does_not_consume_reply_shaped_paste_or_terminate_on_it(tty):
     assert typed == [pasted]
 
 
+def test_a_background_reply_the_probe_cannot_read_is_still_consumed(tty):
+    master, slave = tty
+    typed = []
+    caps = probe_caps(
+        slave, lambda query: os.write(master, b"ab\x1b]11;?\x1b\\\x1b[?62;c"), {}, timeout=2.0, on_input=typed.append
+    )
+    assert caps.background is None
+    assert typed == [b"ab"]
+
+
 @pytest.mark.parametrize(
     ("status", "expected"),
     [

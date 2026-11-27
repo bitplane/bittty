@@ -5,16 +5,14 @@ import re
 
 from ..keyboard.keys import KeyEvent
 from ..keyboard.kitty import ALL_FLAGS, KittyFlags, decode_key
+from .probe import REPLIES, REPLY
 
 _CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _ESCAPE = re.compile(r"\x1b[ -/]*[0-~]")
 _PASTE_END = "\x1b[201~"
 _PAGE_VIEW = re.compile(r"\x1b\[([56]);2(?::([123]))?~")  # Shift+PageUp/PageDown; :3 is a release
-_REPLY = re.compile(
-    r"\x1b(?:\[\?[0-9;]*c|\[[0-9]+;[0-9]+R|\[\?2027;[0-4]\$y|\[(?:4|6);[0-9]+;[0-9]+t|\]11;.*)", re.DOTALL
-)
 _TEXT_RUN = re.compile(r"[^\x00-\x1f\x7f-\x9f]+|[\x00-\x1f\x7f-\x9f]+")
-_KEYBOARD_REPLY = re.compile(r"\x1b\[\?([0-9]{1,10})u")
+_KEYBOARD_REPLY = re.compile(REPLIES["keyboard"])
 MAX_SEQUENCE = 4096
 
 
@@ -108,11 +106,10 @@ class KeyboardInput:
 
     def _sequence(self, raw):
         terminal = self.terminal
-        keyboard_reply = _KEYBOARD_REPLY.fullmatch(raw) if raw.startswith("\x1b[?") else None
-        if keyboard_reply is not None:
+        if keyboard_reply := _KEYBOARD_REPLY.fullmatch(raw):
             if terminal.host_keyboard_pushed:
                 terminal.host_keyboard_flags = int(keyboard_reply.group(1)) & ALL_FLAGS
-        elif (raw[-1] in "Rcty" or raw.startswith("\x1b]")) and _REPLY.fullmatch(raw):
+        elif REPLY.fullmatch(raw):
             return
         elif raw == "\x1b[200~":
             self.pasting = True

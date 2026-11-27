@@ -13,22 +13,12 @@ until graphics modes are on the table; there is nothing to reconcile without the
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, get_args
 
-GraphemeMode = Literal[
-    "unsupported",
-    "reset",
-    "set",
-    "permanently-reset",
-    "permanently-set",
-]
-_GRAPHEME_MODES = {
-    "unsupported",
-    "reset",
-    "set",
-    "permanently-reset",
-    "permanently-set",
-}
+# A mode's state as DECRPM reports it (the reply to DECRQM), by name: the Ps value 0-4 is
+# the name's index in MODE_STATES.
+ModeState = Literal["unsupported", "set", "reset", "permanently-set", "permanently-reset"]
+MODE_STATES: tuple[ModeState, ...] = get_args(ModeState)
 
 
 @dataclass(frozen=True)
@@ -40,16 +30,14 @@ class TerminalCaps:
     window_px: tuple[int, int] | None = None  # window size in pixels (CSI 14 t)
     background: tuple[int, int, int] | None = None  # actual background colour (OSC 11)
     ambiguous_width: Literal[1, 2] | None = None  # measured width of East Asian Ambiguous characters
-    grapheme_mode: GraphemeMode | None = None  # destination's DECRQM state for mode 2027
+    grapheme_mode: ModeState | None = None  # destination's DECRQM state for mode 2027
     kitty_keyboard_flags: int | None = None  # outer terminal's query reply; None means no reply
 
     def __post_init__(self) -> None:
         if self.ambiguous_width not in (None, 1, 2):
             raise ValueError("ambiguous_width must be 1, 2, or None")
-        if self.grapheme_mode is not None and self.grapheme_mode not in _GRAPHEME_MODES:
-            raise ValueError(
-                "grapheme_mode must be unsupported, reset, set, permanently-reset, permanently-set, or None"
-            )
+        if self.grapheme_mode is not None and self.grapheme_mode not in MODE_STATES:
+            raise ValueError(f"grapheme_mode must be one of {', '.join(MODE_STATES)}, or None")
 
     @classmethod
     def unknown(cls) -> TerminalCaps:

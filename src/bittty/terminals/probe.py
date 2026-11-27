@@ -19,29 +19,25 @@ import select
 import time
 from dataclasses import replace
 
-from ..caps import TerminalCaps
+from ..caps import MODE_STATES, TerminalCaps
 
-# Response patterns:
-#   OSC 11 ; rgb:RRRR/GGGG/BBBB   (background colour)
-#   CSI 6 ; height ; width t      (cell size in pixels, reply to CSI 16 t)
-#   CSI 4 ; height ; width t      (window size in pixels, reply to CSI 14 t)
-#   CSI row ; column R             (cursor positions around measured text)
-#   CSI ? 2027 ; state $ y         (Unicode Core mode state)
-#   CSI ? ... c                   (Primary DA — the handshake terminator)
-_BG = re.compile(r"\]11;rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)")
-_CELL = re.compile(r"\[6;(\d+);(\d+)t")
-_WINDOW = re.compile(r"\[4;(\d+);(\d+)t")
-_CPR = re.compile(r"\[(\d+);(\d+)R")
-_GRAPHEME_MODE = re.compile(r"\[\?2027;([0-4])\$y")
-_DA1 = re.compile(r"\[\?[0-9;]*c")
-_KEYBOARD = re.compile(r"\[\?([0-9]{1,10})u")
-# Only replies to our startup queries are consumed. Other bytes (including
-# partial UTF-8 after the final DA) belong to the input decoder unchanged.
-_REPLIES = re.compile(
-    rb"\x1b(?:\[\?[0-9;]*c|\[\?[0-9]+u|\[\?2027;[0-4]\$y|\[[0-9]+;[0-9]+R|"
-    rb"\[(?:4|6);[0-9]+;[0-9]+t|\]11;rgb:[0-9a-fA-F/]+(?:\x07|\x1b\\))"
-)
-_PROBE_PARTS = re.compile(rb"\x1b\[20[01]~|" + _REPLIES.pattern)
+# The replies to the startup queries, which are consumed wherever they arrive: here during
+# the handshake, and in the stdio terminal's input after it (a late or repeated answer).
+REPLIES = {
+    "background": r"\x1b\]11;([^\x07\x1b]*)(?:\x07|\x9c|\x1b\\)",  # OSC 11 ; rgb:RRRR/GGGG/BBBB
+    "cell": r"\x1b\[6;([0-9]+);([0-9]+)t",  # cell size in pixels, height;width (CSI 16 t)
+    "window": r"\x1b\[4;([0-9]+);([0-9]+)t",  # window size in pixels, height;width (CSI 14 t)
+    "cursor": r"\x1b\[([0-9]+);([0-9]+)R",  # CPR row;column, around the measured text
+    "grapheme_mode": r"\x1b\[\?2027;([0-4])\$y",  # DECRPM for the Unicode Core mode
+    "keyboard": r"\x1b\[\?([0-9]{1,10})u",  # the Kitty keyboard flags in force
+    "da1": r"\x1b\[\?[0-9;]*c",  # Primary DA: the handshake terminator
+}
+REPLY = re.compile("|".join(REPLIES.values()))
+_BG, _CELL, _WINDOW, _CPR, _GRAPHEME_MODE, _KEYBOARD, _DA1 = map(re.compile, REPLIES.values())
+_RGB = re.compile(r"rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)")
+# Only the replies are consumed. Other bytes (including partial UTF-8 after the final DA)
+# belong to the input decoder unchanged, and a paste is not searched for replies.
+_PROBE_PARTS = re.compile(rb"\x1b\[20[01]~|" + REPLY.pattern.encode())
 
 
 def _split_probe(raw: bytes) -> tuple[bytes, bytes]:
@@ -107,8 +103,8 @@ def _cursor_delta(positions: list[tuple[int, int]], offset: int) -> int | None:
 def parse_probe_replies(buf: str, env) -> TerminalCaps:
     """Build TerminalCaps from a probe-reply buffer, unioned with env (probe wins)."""
     background = None
-    if (m := _BG.search(buf)) is not None:
-        background = (_high_byte(m.group(1)), _high_byte(m.group(2)), _high_byte(m.group(3)))
+    if (m := _BG.search(buf)) is not None and (rgb := _RGB.fullmatch(m.group(1))) is not None:
+        background = (_high_byte(rgb.group(1)), _high_byte(rgb.group(2)), _high_byte(rgb.group(3)))
     cell_px = None
     if (m := _CELL.search(buf)) is not None:  # reply is height;width
         cell_px = (int(m.group(2)), int(m.group(1)))
@@ -120,15 +116,7 @@ def parse_probe_replies(buf: str, env) -> TerminalCaps:
     if (delta := _cursor_delta(positions, 0)) in (1, 2):
         ambiguous_width = delta
     grapheme_width = _cursor_delta(positions, 2)
-    grapheme_mode = None
-    if (m := _GRAPHEME_MODE.search(buf)) is not None:
-        grapheme_mode = {
-            "0": "unsupported",
-            "1": "set",
-            "2": "reset",
-            "3": "permanently-set",
-            "4": "permanently-reset",
-        }[m.group(1)]
+    grapheme_mode = MODE_STATES[int(m.group(1))] if (m := _GRAPHEME_MODE.search(buf)) else None
     if grapheme_mode in (None, "unsupported") and grapheme_width == 2:
         # tmux and similar intermediaries may implement always-on grapheme
         # clustering without implementing mode 2027 itself.
