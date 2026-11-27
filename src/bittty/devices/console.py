@@ -13,7 +13,7 @@ import base64
 from typing import TYPE_CHECKING
 
 from .. import constants
-from ..parser.csi import param
+from ..operations import param
 from ..present import (
     Bell,
     ClipboardChanged,
@@ -212,10 +212,7 @@ class ConsoleDevice(Device):
         """XTWINOPS — window manipulation requests and reports; a terminal (chrome) actuates them."""
         params = operation.args[0]
 
-        def at(i: int) -> int:
-            return params[i] if len(params) > i and params[i] is not None else 0
-
-        op = at(0)
+        op = param(params, 0, 0)
         board = self.board
         if op == 1:  # de-iconify
             self.window_iconified = False
@@ -224,17 +221,19 @@ class ConsoleDevice(Device):
             self.window_iconified = True
             self._present_window_state()
         elif op == 3:  # move window to (x, y)
-            self.window_position = (at(1), at(2))
+            self.window_position = (param(params, 1, 0), param(params, 2, 0))
             self._present_window_state()
         elif op in (5, 6, 7):  # raise / lower / refresh
             self.request_window({5: "raise", 6: "lower", 7: "refresh"}[op])
         elif op == 8 and len(params) >= 3:  # resize text area to rows;cols
             self._resize_from_host(params[2] or board.width, params[1] or board.height)
         elif op == 9:  # maximize (0 restore, 1 maximize)
-            self.window_maximized = at(1) == 1
+            self.window_maximized = param(params, 1, 0) == 1
             self._present_window_state()
         elif op == 10:  # fullscreen (0 off, 1 on, 2 toggle)
-            self.window_fullscreen = (not self.window_fullscreen) if at(1) == 2 else at(1) == 1
+            self.window_fullscreen = (
+                (not self.window_fullscreen) if param(params, 1, 0) == 2 else param(params, 1, 0) == 1
+            )
             self._present_window_state()
         elif op == 11:  # report iconify state
             board.host.write(f"\x1b[{2 if self.window_iconified else 1}t", flush=True)

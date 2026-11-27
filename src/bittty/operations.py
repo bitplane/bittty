@@ -17,6 +17,16 @@ class Operation:
     raw: str = ""
 
 
+def param(params, index=0, default=None):
+    """The index-th CSI parameter, or default when it is missing or empty."""
+    return params[index] if len(params) > index and params[index] is not None else default
+
+
+def param_count(params, index=0):
+    """A count or selector parameter: missing, empty or zero means one (xterm)."""
+    return param(params, index) or 1
+
+
 class OperationSink(Protocol):
     """Receives operations emitted by the parser."""
 

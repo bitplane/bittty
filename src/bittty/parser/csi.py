@@ -5,20 +5,10 @@ from __future__ import annotations
 import logging
 from functools import lru_cache
 
-from ..operations import Operation
+from ..operations import Operation, param, param_count
 from ..style import parse_sgr_with_reset
 
 logger = logging.getLogger(__name__)
-
-
-def param(params, index=0, default=None):
-    """Return params[index] when present and not None, else default."""
-    return params[index] if len(params) > index and params[index] is not None else default
-
-
-def param_count(params):
-    """A count parameter: missing or zero means one (xterm)."""
-    return (params[0] if params else None) or 1
 
 
 @lru_cache(maxsize=1000)

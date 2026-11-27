@@ -21,6 +21,7 @@ from ..connections.serial_line import (
     Parity,
     SerialLine,
 )
+from ..operations import param, param_count
 from ..options import DEC_HOST_LINE
 from .base import Device
 
@@ -30,11 +31,6 @@ if TYPE_CHECKING:
 
 _PRINTER_BAUD = 4800  # the printer line's factory speed
 _PRINTER_PARITIES = frozenset({Parity.NONE, Parity.EVEN, Parity.ODD, Parity.MARK, Parity.SPACE})
-
-
-def _selector(params: tuple[int | None, ...], index: int) -> int:
-    """A selector parameter: missing or 0 is the default, 1."""
-    return (params[index] if len(params) > index else None) or 1
 
 
 class CommDevice(Device):
@@ -66,8 +62,8 @@ class CommDevice(Device):
     def select_speed(self, operation: Operation) -> None:
         """DECSCS — host transmit (1) or receive (2), or printer (3); modem speeds are not kept."""
         params = operation.args[0]
-        line = _selector(params, 0)
-        selector = (params[1] if len(params) > 1 else None) or 0
+        line = param_count(params)
+        selector = param(params, 1, 0)
         if selector and selector not in BAUD_BY_SELECTOR:
             return
         baud = BAUD_BY_SELECTOR.get(selector)  # None: the line's default
@@ -81,10 +77,10 @@ class CommDevice(Device):
     def select_flow_control(self, operation: Operation) -> None:
         """DECSFC — a port's transmit and/or receive flow control, and its threshold."""
         params = operation.args[0]
-        port, direction = _selector(params, 0), _selector(params, 1)
+        port, direction = param_count(params), param_count(params, 1)
         try:
-            flow = FlowControl(_selector(params, 2))
-            threshold = FlowThreshold(_selector(params, 3))
+            flow = FlowControl(param_count(params, 2))
+            threshold = FlowThreshold(param_count(params, 3))
         except ValueError:
             return
         if port not in (1, 2) or direction not in (1, 2, 3):
@@ -102,9 +98,9 @@ class CommDevice(Device):
     def set_port_parameters(self, operation: Operation) -> None:
         """DECSPP — a port's word size, parity and stop bits."""
         params = operation.args[0]
-        port, bits, stop = _selector(params, 0), _selector(params, 1), _selector(params, 3)
+        port, bits, stop = param_count(params), param_count(params, 1), param_count(params, 3)
         try:
-            parity = Parity(_selector(params, 2))
+            parity = Parity(param_count(params, 2))
         except ValueError:
             return
         if port not in (1, 2) or bits not in (1, 2) or stop not in (1, 2):
@@ -119,8 +115,8 @@ class CommDevice(Device):
         """DECSCP — the printer's port and the host session's."""
         params = operation.args[0]
         try:
-            printer = PrinterPortSelection(_selector(params, 0))
-            host = HostPortSelection(_selector(params, 1))
+            printer = PrinterPortSelection(param_count(params))
+            host = HostPortSelection(param_count(params, 1))
         except ValueError:
             return
         self.update(port=host)
@@ -129,7 +125,7 @@ class CommDevice(Device):
     def set_rate_limit(self, operation: Operation) -> None:
         """DECSTRL — the transmit rate limit for graphic keys (2), function keys (3) or all (1)."""
         params = operation.args[0]
-        keys, rate = _selector(params, 0), RATE_BY_SELECTOR.get(_selector(params, 1))
+        keys, rate = param_count(params), RATE_BY_SELECTOR.get(param_count(params, 1))
         if rate is None or keys not in (1, 2, 3):
             return
         changes = {}

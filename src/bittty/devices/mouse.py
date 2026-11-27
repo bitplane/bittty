@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from .. import constants
 from ..keyboard.keys import KeyEvent, KeyModifiers
 from ..mouse import MouseButton, MouseEvent, xterm_button
+from ..operations import param
 from ..options import DEC_LOCATOR, XTERM_EXTRAS
 from ..present import PointerModeChanged
 from .modes import MouseEncoding, MouseProtocol, tell_mouse_capture
@@ -97,7 +98,7 @@ class MouseDevice(Device):
     def set_pointer_mode(self, operation: Operation) -> None:
         """XTSMPOINTER — when the chrome hides the pointer while typing; no parameter is xterm's 1."""
         params = operation.args[0]
-        mode = params[0] if params and params[0] is not None else 1
+        mode = param(params, 0, 1)
         if 0 <= mode <= 3:
             self.board.present(PointerModeChanged(mode))
 
@@ -118,16 +119,16 @@ class MouseDevice(Device):
 
     def select_locator_events(self, operation: Operation) -> None:
         """DECSLE — choose whether button presses/releases trigger reports."""
-        for param in operation.args[0]:
-            if param == 0:
+        for event in operation.args[0]:
+            if event == 0:
                 self.locator_report_down = self.locator_report_up = False
-            elif param == 1:
+            elif event == 1:
                 self.locator_report_down = True
-            elif param == 2:
+            elif event == 2:
                 self.locator_report_down = False
-            elif param == 3:
+            elif event == 3:
                 self.locator_report_up = True
-            elif param == 4:
+            elif event == 4:
                 self.locator_report_up = False
 
     def set_filter_rectangle(self, operation: Operation) -> None:
