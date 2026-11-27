@@ -38,7 +38,7 @@ class ControlDevice(Device):
             "ANSI_LEVEL": lambda op: self.charset.select_ansi_level(op.args[0]),
             # VT52 mode's own controls (the rest reuse the ANSI operations)
             "VT52_CUP": lambda op: self.cursor.vt52_position(*op.args),
-            "VT52_IDENTIFY": lambda op: self.board.host.write("\x1b/Z", flush=True),  # a VT52 emulated by a VT100
+            "VT52_IDENTIFY": lambda op: self.board.reply("\x1b/Z"),  # a VT52 emulated by a VT100
             "VT52_GRAPHICS": lambda op: self.charset.vt52_graphics(op.args[0]),
             "VT52_EXIT": lambda op: self.board.modes.set_mode(2, True, private=True),
         }

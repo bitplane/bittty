@@ -43,7 +43,7 @@ class CharsetDevice(Device):
             "SCS_G3": lambda op: self.designate(3, op.args[0]),
         }
         if board.model.upss is not None:
-            self.handlers["DECRQUPSS"] = lambda op: board.host.write(self.preferred_assignment(), flush=True)
+            self.handlers["DECRQUPSS"] = lambda op: board.reply(self.preferred_assignment())
         if DEC_UPSS in board.model.provides:
             self.handlers["DECAUPSS"] = self.assign_preferred
 

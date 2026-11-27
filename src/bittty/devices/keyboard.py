@@ -151,11 +151,11 @@ class KeyboardDevice(Device):
     def report_key_memory(self, operation: Operation) -> None:
         """DECRQPKFM — DECPKFMR: the programmable keys' memory, total and free, in bytes."""
         keys = self.user_keys
-        self.board.host.write(f"\x1b[{keys.capacity};{keys.free}+y", flush=True)
+        self.board.reply(f"\x1b[{keys.capacity};{keys.free}+y")
 
     def report_user_keys(self, operation: Operation) -> None:
         """DSR 25 reports the download lock, not the keyboard action lock."""
-        self.board.host.write(f"\x1b[?{21 if self.user_keys.locked else 20}n", flush=True)
+        self.board.reply(f"\x1b[?{21 if self.user_keys.locked else 20}n")
 
     # --- modern keyboard negotiation (xterm modifyOtherKeys, Kitty protocol) --- #
 
@@ -168,14 +168,14 @@ class KeyboardDevice(Device):
         """XTQMODKEYS (CSI ? Pp m) — answer in XTMODKEYS form, so the reply restores the setting."""
         resource = operation.args[0]
         if resource in self.modify_keys.settable:
-            self.board.host.write(f"{constants.ESC}[>{resource};{self.modify_keys[resource]}m", flush=True)
+            self.board.reply(f"{constants.ESC}[>{resource};{self.modify_keys[resource]}m")
 
     def _extended_key(self, code: int, mods: KeyModifiers, resource: int) -> str:
         return extended_key(code, xterm_modifier(mods), self.format_keys[resource])
 
     def kitty_query(self, operation: Operation) -> None:
         """CSI ? u — report the current Kitty flags as CSI ? flags u."""
-        self.board.host.write(f"{constants.ESC}[?{self.kitty_flags}u", flush=True)
+        self.board.reply(f"{constants.ESC}[?{self.kitty_flags}u")
 
     # --- keyboard indicator LEDs (DECLL, modes 108/109/110) --- #
 
@@ -183,7 +183,7 @@ class KeyboardDevice(Device):
         """DSR — the keyboard language; and, past the VT220, its status (ready) and type."""
         types = self.board.model.keyboard_types
         fields = f";0;{types[self.pc_layout]}" if types else ""
-        self.board.host.write(f"\x1b[?27;{self.language}{fields}n", flush=True)
+        self.board.reply(f"\x1b[?27;{self.language}{fields}n")
 
     def select_keyboard(self, operation: Operation) -> None:
         """DECKBD — the keyboard layout (VT, or 2: enhanced PC) and language; anything else is ignored."""
@@ -354,7 +354,7 @@ class KeyboardDevice(Device):
     def report_focus(self, focused: bool) -> None:
         """Focus reporting (DECSET 1004) — send CSI I on focus in, CSI O on focus out."""
         if self.board.modes.focus_reporting:
-            self.board.host.write(f"{constants.ESC}[I" if focused else f"{constants.ESC}[O", flush=True)
+            self.board.reply(f"{constants.ESC}[I" if focused else f"{constants.ESC}[O")
 
     def reset(self, hard: bool = True) -> None:
         """RIS clears the modern-keyboard negotiation state, on both screens.

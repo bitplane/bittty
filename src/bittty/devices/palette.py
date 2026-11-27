@@ -140,7 +140,7 @@ class PaletteDevice(Device):
         return None
 
     def _respond(self, body: str) -> None:
-        self.board.host.write(f"\x1b]{body}\x07", flush=True)
+        self.board.reply(f"\x1b]{body}\x07")
 
     def set_palette(self, operation: Operation) -> None:
         """OSC 4 ; n ; spec [; n ; spec ...] — set or (spec == '?') query palette entries."""

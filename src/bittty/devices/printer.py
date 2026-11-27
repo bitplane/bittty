@@ -153,7 +153,7 @@ class PrinterDevice(Device):
     def report_status(self, operation: Operation) -> None:
         if not self.capabilities.media_copy:
             return
-        self.board.host.write(f"\x1b[?{int(self.status)}n", flush=True)
+        self.board.reply(f"\x1b[?{int(self.status)}n")
 
     def configure(self, **changes) -> None:
         if not self.capabilities.configuration:

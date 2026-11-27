@@ -8,6 +8,7 @@ the display port; the child program is wired to the host port via a PTY.
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 import sys
 from threading import RLock
@@ -39,6 +40,12 @@ from .style import StyleDevice
 from .title import TitleDevice
 
 logger = logging.getLogger(__name__)
+
+_ESC_FE = re.compile(rb"\x1b([\x40-\x5f])")  # ESC Fe: the 7-bit spelling of a C1 control
+
+
+def _as_c1(match: re.Match) -> bytes:
+    return bytes((match[1][0] + 0x40,))
 
 
 class Board:
@@ -161,6 +168,13 @@ class Board:
             if self.modes.inband_resize:
                 self.report_resize()
 
+    def reply(self, text: str) -> None:
+        """Answer the host. Under S8C1T each ESC Fe introducer goes as its one-byte C1 control."""
+        if self.c1_eightbit:
+            self.host.write_bytes(_ESC_FE.sub(_as_c1, text.encode()), flush=True)
+        else:
+            self.host.write(text, flush=True)
+
     def report_resize(self) -> None:
         """Send the mode-2048 text-area size report using known cell geometry."""
         if self.caps.cell_px is None:
@@ -169,9 +183,8 @@ class Board:
             cell_width, cell_height = self.caps.cell_px
             width_px = cell_width * self.width
             height_px = cell_height * self.height
-        self.host.write(
+        self.reply(
             f"{constants.ESC}[48;{self.height};{self.width};{height_px};{width_px}t",
-            flush=True,
         )
 
     def set_page_columns(self, columns: int) -> None:

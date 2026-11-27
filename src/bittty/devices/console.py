@@ -187,7 +187,7 @@ class ConsoleDevice(Device):
         """OSC 50 — set the font, or answer a query (data == '?') with the current one."""
         data = operation.args[0]
         if data == "?":
-            self.board.host.write(f"\x1b]50;{self.font}\x07", flush=True)
+            self.board.reply(f"\x1b]50;{self.font}\x07")
         else:
             self.font = data
             self.board.present(FontChanged(data))
@@ -198,7 +198,7 @@ class ConsoleDevice(Device):
         sel = selection or "c"
         if payload == "?":
             encoded = base64.b64encode(self.clipboard.get(sel, "").encode()).decode("ascii")
-            self.board.host.write(f"\x1b]52;{sel};{encoded}\x07", flush=True)
+            self.board.reply(f"\x1b]52;{sel};{encoded}\x07")
             return
         try:
             self.clipboard[sel] = base64.b64decode(payload).decode("utf-8", errors="replace")
@@ -236,22 +236,22 @@ class ConsoleDevice(Device):
             )
             self._present_window_state()
         elif op == 11:  # report iconify state
-            board.host.write(f"\x1b[{2 if self.window_iconified else 1}t", flush=True)
+            board.reply(f"\x1b[{2 if self.window_iconified else 1}t")
         elif op == 13:  # report window position
             x, y = self.window_position
-            board.host.write(f"\x1b[3;{x};{y}t", flush=True)
+            board.reply(f"\x1b[3;{x};{y}t")
         elif op in (14, 15):  # report window / screen size in pixels (from TerminalCaps)
             w, h = board.caps.window_px or (0, 0)
-            board.host.write(f"\x1b[{4 if op == 14 else 5};{h};{w}t", flush=True)
+            board.reply(f"\x1b[{4 if op == 14 else 5};{h};{w}t")
         elif op == 16:  # report cell size in pixels (from TerminalCaps)
             w, h = board.caps.cell_px or (0, 0)
-            board.host.write(f"\x1b[6;{h};{w}t", flush=True)
+            board.reply(f"\x1b[6;{h};{w}t")
         elif op in (18, 19):  # report text-area / screen size in characters
-            board.host.write(f"\x1b[{8 if op == 18 else 9};{board.height};{board.width}t", flush=True)
+            board.reply(f"\x1b[{8 if op == 18 else 9};{board.height};{board.width}t")
         elif op == 20:  # report icon label
-            board.host.write(f"\x1b]L{board.title.reported(board.title.icon_title)}\x1b\\", flush=True)
+            board.reply(f"\x1b]L{board.title.reported(board.title.icon_title)}\x1b\\")
         elif op == 21:  # report window title
-            board.host.write(f"\x1b]l{board.title.reported(board.title.title)}\x1b\\", flush=True)
+            board.reply(f"\x1b]l{board.title.reported(board.title.title)}\x1b\\")
         elif op == 22:  # save title to the stack
             board.title.push()
         elif op == 23:  # restore title from the stack

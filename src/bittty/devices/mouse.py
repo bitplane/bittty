@@ -162,14 +162,14 @@ class MouseDevice(Device):
     def request_locator_position(self, operation: Operation) -> None:
         """DECRQLP — report the locator position now (or that it is unavailable)."""
         if not self.locator_enabled:
-            self.board.host.write(f"{constants.ESC}[0&w", flush=True)
+            self.board.reply(f"{constants.ESC}[0&w")
             return
         self._emit_locator(1)  # event 1 == response to an explicit request
         self._maybe_one_shot()
 
     def _emit_locator(self, event: int) -> None:
         row, col = self._locator_position()
-        self.board.host.write(f"{constants.ESC}[{event};{self._button_mask};{row};{col};1&w", flush=True)
+        self.board.reply(f"{constants.ESC}[{event};{self._button_mask};{row};{col};1&w")
 
     def _maybe_one_shot(self) -> None:
         if self.locator_enabled == 2:

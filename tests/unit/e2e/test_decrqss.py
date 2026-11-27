@@ -106,8 +106,6 @@ def test_non_configurable_model_does_not_expose_attached_configuration():
         ("", "*x", "0*x"),  # DECSACE powers on as stream
         ("\x1b[2*x", "*x", "2*x"),
         ('\x1b[63;1"p', '"p', '63;1"p'),  # DECSCL: 7-bit controls
-        ('\x1b[62"p', '"p', '62;0"p'),  # a bare level selects 8-bit controls
-        ('\x1b[63;2"p', '"p', '63;0"p'),
     ],
 )
 def test_decrqss_reports_settings_as_xterm_does(setup, setting, reply):
@@ -116,6 +114,18 @@ def test_decrqss_reports_settings_as_xterm_does(setup, setting, reply):
     parser.feed(setup)
     parser.feed(f"\x1bP$q{setting}\x1b\\")
     assert transport.data == [f"\x1bP1$r{reply}\x1b\\"]
+
+
+@pytest.mark.parametrize(
+    ("decscl", "reply"), [('\x1b[62"p', b'\x901$r62;0"p\x9c'), ('\x1b[63;2"p', b'\x901$r63;0"p\x9c')]
+)
+def test_decscl_selecting_eight_bit_controls_answers_in_them(decscl, reply):
+    """A bare level (or Ps2 = 0 or 2) selects 8-bit controls, so the DECRQSS reply comes back as
+    DCS ... ST in single bytes, as xterm 407 sends it (raw C1 even in UTF-8 mode)."""
+    parser, transport = _driver()
+    parser.feed(decscl)
+    parser.feed('\x1bP$q"p\x1b\\')
+    assert transport.data == [reply]
 
 
 @pytest.mark.parametrize(

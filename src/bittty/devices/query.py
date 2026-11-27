@@ -94,40 +94,40 @@ class QueryDevice(Device):
 
     def report_version(self, operation: Operation) -> None:
         """XTVERSION (CSI > q) — reply DCS > | name version ST."""
-        self.board.host.write(f"\x1bP>|bittty({constants.VERSION})\x1b\\", flush=True)
+        self.board.reply(f"\x1bP>|bittty({constants.VERSION})\x1b\\")
 
     def report_cursor_position(self, operation: Operation) -> None:
         row = self.board.cursor.y + 1
         col = self.board.cursor.display_x + 1
-        self.board.host.write(f"\033[{row};{col}R", flush=True)
+        self.board.reply(f"\033[{row};{col}R")
 
     def report_extended_cursor_position(self, operation: Operation) -> None:
         """DECXCPR — the cursor position and the page it is on."""
         row = self.board.cursor.y + 1
         col = self.board.cursor.display_x + 1
-        self.board.host.write(f"\033[?{row};{col};{self.board.blitter.page_number}R", flush=True)
+        self.board.reply(f"\033[?{row};{col};{self.board.blitter.page_number}R")
 
     def report_device_status(self, operation: Operation) -> None:
-        self.board.host.write("\033[0n", flush=True)
+        self.board.reply("\033[0n")
 
     def report_primary_device_attributes(self, operation: Operation) -> None:
-        self.board.host.write(self.board.model.da1_response, flush=True)
+        self.board.reply(self.board.model.da1_response)
 
     def report_secondary_device_attributes(self, operation: Operation) -> None:
         response = self.board.model.da2_response
         if response is not None:
-            self.board.host.write(response, flush=True)
+            self.board.reply(response)
 
     def report_tertiary_device_attributes(self, operation: Operation) -> None:
         response = self.board.model.da3_response
         if response is not None:
-            self.board.host.write(response, flush=True)
+            self.board.reply(response)
 
     def report_mode_status(self, operation: Operation) -> None:
         mode, private = operation.args
         status = self.modes.mode_status(private, mode)
         prefix = "?" if private else ""
-        self.board.host.write(f"\033[{prefix}{mode};{status}$y", flush=True)
+        self.board.reply(f"\033[{prefix}{mode};{status}$y")
 
     def report_status_string(self, operation: Operation) -> None:
         """DECRQSS — answer a request for the current value of a setting."""
@@ -143,12 +143,12 @@ class QueryDevice(Device):
         invalid = "0" if self.board.model.decrqss_valid_is_one else "1"
         if settings is not None:
             for value in settings:
-                self.board.host.write(f"\x1bP{valid}$r{value}\x1b\\", flush=True)
+                self.board.reply(f"\x1bP{valid}$r{value}\x1b\\")
             return
         # Modern emulators echo the unsupported request. DEC hardware emits no
         # setting data in the invalid response.
         suffix = request if self.board.model.decrqss_valid_is_one else ""
-        self.board.host.write(f"\x1bP{invalid}$r{suffix}\x1b\\", flush=True)
+        self.board.reply(f"\x1bP{invalid}$r{suffix}\x1b\\")
 
     def _status_string(self, request: str) -> str | None:
         """A setting's parameters between the request's private marker and its final characters."""
@@ -164,7 +164,7 @@ class QueryDevice(Device):
     def report_rendition(self, operation: Operation) -> None:
         """XTREPORTSGR — the rendition every cell of a rectangle shares, as an SGR."""
         styles = self.board.blitter.rectangle_styles(operation.args[0])
-        self.board.host.write(f"\x1b[{self._rendition(common_style(styles))}m", flush=True)
+        self.board.reply(f"\x1b[{self._rendition(common_style(styles))}m")
 
     @staticmethod
     def _rendition(style) -> str:
@@ -181,13 +181,13 @@ class QueryDevice(Device):
         """DECRQDE — the display's size, its top-left in page memory (always 1;1: no panning) and page."""
         board = self.board
         page = 1 if board.blitter.in_alt_screen else board.blitter.shown_page + 1
-        board.host.write(f'\x1b[{board.height};{board.width};1;1;{page}"w', flush=True)
+        board.reply(f'\x1b[{board.height};{board.width};1;1;{page}"w')
 
     def report_terminal_state(self, operation: Operation) -> None:
         """DECRQTSR 1 — DECTSR: the hex of the control functions that re-establish this state."""
         if operation.args[0] == 1:
             data = self._terminal_state().encode().hex().upper()
-            self.board.host.write(f"\x1bP1$s{data}\x1b\\", flush=True)
+            self.board.reply(f"\x1bP1$s{data}\x1b\\")
 
     def _terminal_state(self) -> str:
         """Modes, margins, renditions and settings, then the cursor and tab stops (restored last:
@@ -220,7 +220,7 @@ class QueryDevice(Device):
         ps = operation.args[0]
         reporter = {1: self._cursor_information, 2: self._tab_stops}.get(ps)
         if reporter:
-            self.board.host.write(f"\x1bP{ps}$u{reporter()}\x1b\\", flush=True)
+            self.board.reply(f"\x1bP{ps}$u{reporter()}\x1b\\")
 
     def _cursor_information(self) -> str:
         """DECCIR: position, page, rendition, protection, flags, invoked and designated G-sets."""
@@ -293,7 +293,7 @@ class QueryDevice(Device):
             for x in range(left, right + 1):
                 char = page.get_cell(x, y)[1]
                 total += ord(char) if char else 0x20
-        self.board.host.write(f"\x1bP{pid}!~{(-total) & 0xFFFF:04X}\x1b\\", flush=True)
+        self.board.reply(f"\x1bP{pid}!~{(-total) & 0xFFFF:04X}\x1b\\")
 
     def request_termcap(self, operation: Operation) -> None:
         """XTGETTCAP — answer hex-encoded termcap/terminfo capability requests."""
@@ -305,11 +305,11 @@ class QueryDevice(Device):
                 continue
             value = caps.get(name)
             if value is None:  # unknown capability -> negative reply
-                self.board.host.write(f"\x1bP0+r{token}\x1b\\", flush=True)
+                self.board.reply(f"\x1bP0+r{token}\x1b\\")
             else:
                 name_hex = name.encode("ascii").hex().upper()
                 value_hex = value.encode("ascii").hex().upper()
-                self.board.host.write(f"\x1bP1+r{name_hex}={value_hex}\x1b\\", flush=True)
+                self.board.reply(f"\x1bP1+r{name_hex}={value_hex}\x1b\\")
 
     def _termcaps(self) -> dict[str, str]:
         """The capability strings this model answers XTGETTCAP with."""

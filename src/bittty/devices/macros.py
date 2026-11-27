@@ -83,12 +83,12 @@ class MacroDevice(Device):
 
     def report_space(self, operation: Operation) -> None:
         """DECMSR — the free macro space in 16-byte units."""
-        self.board.host.write(f"\x1b[{self.free // 16:04d}*{{", flush=True)
+        self.board.reply(f"\x1b[{self.free // 16:04d}*{{")
 
     def report_checksum(self, operation: Operation) -> None:
         """DECCKSR — a checksum of the stored macros: the 16-bit negated sum of their bytes."""
         total = sum(ord(char) for data in self.macros.values() for char in data)
-        self.board.host.write(f"\x1bP{operation.args[0]}!~{-total & 0xFFFF:04X}\x1b\\", flush=True)
+        self.board.reply(f"\x1bP{operation.args[0]}!~{-total & 0xFFFF:04X}\x1b\\")
 
     def reset(self, hard: bool = True) -> None:
         """RIS clears every definition; DECSTR keeps them."""
