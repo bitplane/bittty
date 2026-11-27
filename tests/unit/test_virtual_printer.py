@@ -232,12 +232,13 @@ def test_virtual_printer_exposes_drainable_mechanical_events_without_timing_dela
     printer = VirtualPrinter(PrinterType.PROPRINTER)
     printer.write_bytes(b"A\x07\x0c")
 
-    bell, eject = printer.mechanical_events
+    bell, stroke, eject = printer.mechanical_events
     assert bell.action is PrinterMechanicalAction.BELL
     assert (bell.page_number, bell.x, bell.y) == (1, 2160, 0)
+    assert stroke.action is PrinterMechanicalAction.PRINT_LEFT_TO_RIGHT
     assert eject.action is PrinterMechanicalAction.PAGE_EJECT
     assert eject.page_number == 1
-    assert printer.take_mechanical_events() == (bell, eject)
+    assert printer.take_mechanical_events() == (bell, stroke, eject)
     assert printer.take_mechanical_events() == ()
 
 
@@ -257,6 +258,7 @@ def test_a_mechanical_listener_sees_actions_as_they_happen():
     printer.write_bytes(b"\x0c")
     assert [event.action for event in seen] == [
         PrinterMechanicalAction.BELL,
+        PrinterMechanicalAction.PRINT_LEFT_TO_RIGHT,
         PrinterMechanicalAction.PAGE_EJECT,
     ]
 

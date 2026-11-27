@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from .state import PrinterLanguage, VirtualPrinterState
+from .state import PrintDirection, PrinterLanguage, VirtualPrinterState
 from .pages import (
     PRINT_UNITS_PER_INCH,
     PrinterBitImage,
@@ -76,6 +76,8 @@ class PrinterMechanicalAction(Enum):
 
     BELL = "bell"
     PAGE_EJECT = "page-eject"
+    PRINT_LEFT_TO_RIGHT = "print-left-to-right"
+    PRINT_RIGHT_TO_LEFT = "print-right-to-left"
 
 
 @dataclass(frozen=True)
@@ -140,6 +142,12 @@ class Carriage:
     Text is buffered into one pending run while it stays contiguous: same line, same
     pitch, same state, and the head where the run ends. Anything else that reaches the
     page flushes it first, so the display list stays in the order things were printed.
+
+    A dot-matrix head prints a line as it strokes across the paper, when the line ends:
+    a line that leaves no mark costs no stroke. A bidirectional head prints on its way
+    back as well, so it strokes right to left after it has ended up at the right; a
+    unidirectional head (DECUPM, IBM ESC U 1) always returns first and prints left to
+    right, trading speed for dots that line up from one line to the next.
     """
 
     def __init__(
@@ -158,17 +166,19 @@ class Carriage:
         self._pending_key: tuple = ()
         self._pending_x = 0
         self._pending_end = 0
+        self._line_start = 0
+        self._line_marked = False
+        self._head_at_right = False
         self.reset(language)
 
     def reset(self, language: PrinterLanguage) -> None:
         """Power-on: the head at the top left of the printable area, and the language's power-on layout."""
-        self.flush()
+        self._new_line()
         self._x = self._area.left
         self._y = self._area.top
         self._right_margin_flag = False
         self._layout = _Layout.power_on(self._area, language)
         self._dec_layout = self._layout  # the DEC layout, set aside while the IBM language runs
-        self._line_start = self._pages.checkpoint()
 
     def position(self) -> tuple[int, int]:
         """The head's line and column on the current pitch grid, counted from 1."""
@@ -196,6 +206,7 @@ class Carriage:
             start = end
 
     def _image_text(self, data: bytes, state: VirtualPrinterState, *, ascii_run: bool) -> None:
+        blank = 0x20 if ascii_run else 0xA0
         offset = 0
         size = len(data)
         while offset < size:
@@ -204,6 +215,7 @@ class Carriage:
             cell = self._layout.horizontal_advance
             end = min(size, offset + (self._layout.right_margin - self._x) // cell)
             self._set_text(data[offset:end], (end - offset) * cell, state, ascii_run=ascii_run)
+            self._line_marked = self._line_marked or data.count(blank, offset, end) != end - offset
             offset = end
 
     def _set_text(self, data: bytes, width: int, state: VirtualPrinterState, *, ascii_run: bool) -> None:
@@ -234,9 +246,10 @@ class Carriage:
             )
         )
 
-    def _append(self, item) -> None:
+    def _append(self, item, *, marks: bool = True) -> None:
         self.flush()
         self._pages.append(item)
+        self._line_marked = self._line_marked or marks
 
     def print_control_token(self, source: bytes, text: str) -> None:
         """CRM: image a control's name as graphic text, wrapping as text would."""
@@ -275,16 +288,18 @@ class Carriage:
             self._right_margin_flag = True
             return
         width = columns * column_advance
+        image = data[: columns * bytes_per_column]
         self._append(
             PrinterBitImage(
                 PrinterRect(self._x, self._y, self._x + width, self._y + height),
-                data[: columns * bytes_per_column],
+                image,
                 horizontal_dpi,
                 72,
                 pins,
                 adjacent_dots,
                 self._state(),
-            )
+            ),
+            marks=any(image),
         )
         self._x += width
         self._right_margin_flag = self._x >= self._layout.right_margin
@@ -359,10 +374,9 @@ class Carriage:
         state = self._state()
         if target is None and state.language is PrinterLanguage.IBM_PROPRINTER:
             self._advance_line(home=state.settings.carriage_return_new_line)
-        elif target is not None:
-            self._y = target
-        else:
-            self._y = last
+            return
+        self._new_line()
+        self._y = last if target is None else target
 
     def form_feed(self) -> None:
         """FF: eject the page; the IBM language also returns the head to the left margin."""
@@ -372,12 +386,12 @@ class Carriage:
             self._right_margin_flag = False
 
     def _carriage_return(self) -> None:
-        self._x = self._layout.left_margin
-        self._right_margin_flag = False
         if self._state().settings.carriage_return_new_line:
             self._advance_line(home=True)
-        else:
-            self._new_line()
+            return
+        self._new_line()
+        self._x = self._layout.left_margin
+        self._right_margin_flag = False
 
     def next_line(self) -> None:
         """NEL: the left margin of the next line."""
@@ -392,14 +406,23 @@ class Carriage:
     # --- paper motion ----------------------------------------------------- #
 
     def _new_line(self) -> None:
-        """Start a new line buffer: what CAN can still cancel begins here."""
+        """End the line buffer: the head strokes across if it marks the paper, and what CAN cancels starts here."""
         self.flush()
+        if self._line_marked:
+            leftward = self._head_at_right and self._state().settings.direction is PrintDirection.BIDIRECTIONAL
+            self._head_at_right = not leftward
+            action = (
+                PrinterMechanicalAction.PRINT_RIGHT_TO_LEFT if leftward else PrinterMechanicalAction.PRINT_LEFT_TO_RIGHT
+            )
+            self._actuate_here(action, self._pages.number)
+        self._line_marked = False
         self._line_start = self._pages.checkpoint()
 
     def cancel_line(self) -> None:
         """IBM CAN: discard what was printed since the line buffer began; the head stays put."""
         self.flush()
         self._pages.truncate(self._line_start)
+        self._line_marked = False
 
     def _vertical_cell_fits(self, top: int) -> bool:
         layout = self._layout
@@ -410,6 +433,7 @@ class Carriage:
         return top + layout.vertical_advance <= layout.bottom_margin
 
     def _advance_line(self, *, home: bool) -> None:
+        self._new_line()
         self._align_vertical_grid()
         if home:
             self._x = self._layout.left_margin
@@ -417,7 +441,6 @@ class Carriage:
         next_y = self._y + self._layout.vertical_advance
         if self._vertical_cell_fits(next_y):
             self._y = next_y
-            self._new_line()
         else:
             self._form_feed()
 
@@ -425,21 +448,21 @@ class Carriage:
         if self._layout.no_forms:
             self._advance_line(home=False)
             return
-        self.flush()
+        self._new_line()
         completed = self._pages.complete()
         self._actuate_here(PrinterMechanicalAction.PAGE_EJECT, completed.number)
         self._y = self._layout.top_margin
-        self._new_line()
+        self._line_start = self._pages.checkpoint()
 
     def feed(self, units_216: int) -> None:
         """IBM ESC J: feed the paper n/216 inch, and begin a new line for CAN to cancel."""
+        self._new_line()
         if units_216 > 0:
             target = self._y + units_216 * _IBM_LINE_UNIT
             if self._layout.no_forms or target < self._layout.bottom_margin:
                 self._y = target
             else:
                 self._form_feed()
-        self._new_line()
 
     # --- DEC PPL layout ---------------------------------------------------- #
 
@@ -564,6 +587,7 @@ class Carriage:
         target = self._position(max(1, parameter), horizontal=False)
         if target < self._y:
             return
+        self._new_line()
         self._y = min(max(target, self._layout.top_margin), self._last_vertical_position())
 
     def vertical_relative(self, parameter: int) -> None:
@@ -573,6 +597,7 @@ class Carriage:
         if self._layout.no_forms:
             count = min(count, 255)
         target = self._y + self._distance(count, horizontal=False)
+        self._new_line()
         self._y = target if self._layout.no_forms else min(target, self._last_vertical_position())
 
     def set_horizontal_tabs(self, *columns: int) -> None:

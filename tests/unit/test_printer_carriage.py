@@ -11,6 +11,7 @@ from bittty.peripherals.printer import (
     PrinterControlToken,
     PrinterDownloadedGlyph,
     PrinterLanguage,
+    PrinterMechanicalAction,
     PrinterPage,
     PrinterPageGeometry,
     PrinterRect,
@@ -744,3 +745,61 @@ def test_legacy_esc_4_clears_every_vertical_tab_stop():
     printer.write_bytes(b"\x1b4\vA")
 
     assert printer.current_page.items[0].bounds.top == 4 * 3600
+
+
+def _strokes(printer):
+    return [
+        (event.action, event.y)
+        for event in printer.take_mechanical_events()
+        if event.action is not PrinterMechanicalAction.PAGE_EJECT
+    ]
+
+
+LEFT_TO_RIGHT = PrinterMechanicalAction.PRINT_LEFT_TO_RIGHT
+RIGHT_TO_LEFT = PrinterMechanicalAction.PRINT_RIGHT_TO_LEFT
+
+
+def test_a_bidirectional_head_prints_alternate_lines_on_its_way_back():
+    printer = VirtualPrinter()
+    printer.write_bytes(b"one\ntwo\nthree\n")
+
+    assert _strokes(printer) == [(LEFT_TO_RIGHT, 0), (RIGHT_TO_LEFT, 3600), (LEFT_TO_RIGHT, 7200)]
+
+
+@pytest.mark.parametrize(
+    "device_type, unidirectional",
+    ((PrinterType.DEC_ANSI, b"\x1b[?41h"), (PrinterType.PROPRINTER, b"\x1bU\x01")),
+)
+def test_a_unidirectional_head_returns_before_every_line_and_prints_left_to_right(device_type, unidirectional):
+    printer = VirtualPrinter(device_type)
+    printer.write_bytes(unidirectional + b"one\ntwo\nthree\n")
+
+    assert [action for action, _ in _strokes(printer)] == [LEFT_TO_RIGHT] * 3
+
+
+def test_returning_to_bidirectional_prints_from_whichever_end_the_head_is_at():
+    printer = VirtualPrinter()
+    printer.write_bytes(b"\x1b[?41hone\ntwo\n\x1b[?41lthree\nfour\n")
+
+    assert [action for action, _ in _strokes(printer)] == [LEFT_TO_RIGHT, LEFT_TO_RIGHT, RIGHT_TO_LEFT, LEFT_TO_RIGHT]
+
+
+def test_a_line_that_marks_nothing_costs_no_stroke():
+    printer = VirtualPrinter()
+    printer.write_bytes(b"   \n\x1b[4a\n\nA\r")
+
+    assert _strokes(printer) == [(LEFT_TO_RIGHT, 3 * 3600)]
+
+
+def test_a_carriage_return_prints_the_line_so_overstrikes_take_a_second_stroke():
+    printer = VirtualPrinter()
+    printer.write_bytes(b"A\r_\n")
+
+    assert [action for action, _ in _strokes(printer)] == [LEFT_TO_RIGHT, RIGHT_TO_LEFT]
+
+
+def test_ibm_can_cancels_the_line_before_it_strokes():
+    printer = VirtualPrinter(PrinterType.PROPRINTER)
+    printer.write_bytes(b"A\x18\nB\n")
+
+    assert _strokes(printer) == [(LEFT_TO_RIGHT, 3600)]
