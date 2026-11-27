@@ -19,6 +19,8 @@ from collections.abc import Sequence
 
 from ..devices.board import Board
 from ..image import Band
+from ..keyboard.keys import KeyModifiers
+from ..mouse import MouseButton, MouseEvent, button_from_xterm
 from ..video import Cell, render_cells
 from .base import Terminal
 from .colors import REDUCED, reduce_cells
@@ -53,8 +55,11 @@ _HOST_MOUSE_ENABLE = {
 }
 
 
-# SGR wheel buttons, and the rows a notch moves the view through history.
-_WHEEL = {64: -3, 65: 3}
+# The rows a wheel notch moves the view through history.
+_WHEEL = {MouseButton.WHEEL_UP: -3, MouseButton.WHEEL_DOWN: 3}
+
+# The modifier bits of an SGR report's button field; xterm's "meta" is X's Mod1, Alt.
+_SGR_MODIFIERS = ((4, KeyModifiers.SHIFT), (8, KeyModifiers.ALT), (16, KeyModifiers.CTRL))
 
 
 class StdioTerminal(Terminal):
@@ -340,29 +345,21 @@ class StdioTerminal(Terminal):
         if not sequence.startswith("\033[<") or sequence[-1] not in "Mm":
             return False
         try:
-            button_s, x_s, y_s = sequence[3:-1].split(";")
-            button, x, y = int(button_s), int(x_s), int(y_s)
+            field, x_s, y_s = sequence[3:-1].split(";")
+            code, x, y = int(field), int(x_s), int(y_s)
+            button = button_from_xterm(code & ~(4 | 8 | 16 | 32))
         except ValueError:
             return False
 
-        modifiers = set()
-        if button & 4:
-            modifiers.add("shift")
-        if button & 8:
-            modifiers.add("meta")
-        if button & 16:
-            modifiers.add("ctrl")
+        modifiers = KeyModifiers(sum(mask for bit, mask in _SGR_MODIFIERS if code & bit))
+        event_type = "move" if code & 32 else "release" if sequence[-1] == "m" else "press"
+        if event_type == "move":
+            button = None  # the board remembers what is held
 
-        event_type = "release" if sequence[-1] == "m" else "press"
-        base_button = button & ~(4 | 8 | 16)
-        if base_button & 32:
-            event_type = "move"
-            base_button &= ~32
-
-        if self.wheel_scrolls_history and event_type == "press" and base_button in _WHEEL:
-            self.scroll_view(_WHEEL[base_button])
+        if self.wheel_scrolls_history and event_type == "press" and button in _WHEEL:
+            self.scroll_view(_WHEEL[button])
             self.dirty = True
-        self.port.input_mouse(x, y, base_button, event_type, modifiers)
+        self.port.input_mouse(MouseEvent(x, y, event_type, button, modifiers))
         return True
 
     def handle_focus(self, focused: bool) -> None:

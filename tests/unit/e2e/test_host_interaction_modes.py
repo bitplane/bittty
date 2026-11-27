@@ -6,6 +6,7 @@ from bittty import BITTTY, VT100, VT220, VT510, XTERM, Board, MemoryConnection, 
 from bittty.keyboard import KeyEvent
 from bittty.present import Bell, KeyboardLockChanged, WindowRequest
 from tests.unit.helpers import Recorder
+from bittty.mouse import MouseButton, MouseEvent
 
 
 def _term(*, width=20, height=4, model=None):
@@ -29,7 +30,7 @@ def test_kam_blocks_keyboard_origins_but_not_focus_or_mouse_reports():
     assert transport.data == []
 
     board.display.set_focus(False)
-    board.display.input_mouse(2, 2, 0, "press", set())
+    board.display.input_mouse(MouseEvent(2, 2, "press", MouseButton.LEFT))
     assert transport.data == ["\x1b[O", "\x1b[<0;2;2M"]
     assert KeyboardLockChanged(True) in recorder.events
 

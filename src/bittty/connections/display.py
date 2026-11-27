@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from ..caps import TerminalCaps
     from ..devices.board import Board
     from ..keyboard.keys import KeyEvent
+    from ..mouse import MouseEvent
     from ..present import PresentEvent
     from ..video import Video
 
@@ -149,17 +150,9 @@ class DisplayPort:
         """Pasted text from the terminal, bracketed per mode 2004."""
         self.board.keyboard.input_paste(text, phase)
 
-    def input_mouse(
-        self,
-        x: int,
-        y: int,
-        button: int,
-        event_type: str,
-        modifiers: set[str],
-        pixel: tuple[int, int] | None = None,
-    ) -> None:
-        """A mouse event from the terminal, with the pointer's pixel position if the chrome knows it."""
-        self.board.mouse.input_mouse(x, y, button, event_type, modifiers, pixel)
+    def input_mouse(self, event: MouseEvent) -> None:
+        """What the pointer did: pressed, released or moved, where, with which modifiers held."""
+        self.board.mouse.input_mouse(event)
 
     def set_focus(self, focused: bool) -> None:
         """The box gained or lost focus."""

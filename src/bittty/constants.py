@@ -34,19 +34,6 @@ ERASE_FROM_START_TO_CURSOR = 1
 ERASE_ALL = 2
 ERASE_SAVED_LINES = 3  # xterm: the scrollback, not the screen
 
-# --- Mouse Button Modifiers ---
-MOUSE_MOD_SHIFT = 4
-MOUSE_MOD_META = 8
-MOUSE_MOD_CTRL = 16
-
-# --- Mouse Buttons (the chrome reports these to input_mouse) ---
-MOUSE_BUTTON_LEFT = 0
-MOUSE_BUTTON_MIDDLE = 1
-MOUSE_BUTTON_RIGHT = 2
-MOUSE_BUTTON_WHEEL_UP = 64
-MOUSE_BUTTON_WHEEL_DOWN = 65
-MOUSE_BUTTON_MOVEMENT = 35
-
 # --- PTY and System Constants ---
 DEFAULT_TERMINAL_WIDTH = 80
 DEFAULT_TERMINAL_HEIGHT = 24

@@ -4,6 +4,7 @@ from bittty import Board, MemoryConnection, constants
 from bittty.keyboard import KeyEvent, KeyModifiers
 from bittty.model import XTERM
 from bittty.pty import PTY
+from bittty.mouse import MouseButton, MouseEvent
 
 
 def board_with_pty():
@@ -118,13 +119,13 @@ def test_mouse_device_caches_position_and_gates_tracking():
     board = board_with_pty()
     mouse = board.mouse
 
-    mouse.input_mouse(10, 5, 0, "press", set())
+    board.display.input_mouse(MouseEvent(10, 5, "press", MouseButton.LEFT))
     assert (mouse.x, mouse.y) == (10, 5)
     assert board.host.connection.data == []
 
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1006h")
-    mouse.input_mouse(10, 5, 0, "press", {"shift"})
+    board.display.input_mouse(MouseEvent(10, 5, "press", MouseButton.LEFT, KeyModifiers.SHIFT))
 
     assert board.host.connection.data == ["\x1b[<4;10;5M"]
 
@@ -134,11 +135,11 @@ def test_mouse_device_move_requires_any_tracking():
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1006h")
 
-    board.display.input_mouse(1, 2, 0, "move", set())
+    board.display.input_mouse(MouseEvent(1, 2, "move"))
     assert board.host.connection.data == []
 
     board.parser.feed("\x1b[?1003h")
-    board.display.input_mouse(1, 2, 0, "move", set())
+    board.display.input_mouse(MouseEvent(1, 2, "move"))
     assert board.host.connection.data == ["\x1b[<35;1;2M"]
 
 
@@ -163,7 +164,7 @@ def test_input_mouse_basic():
     board.parser.feed("\x1b[?1000h")
 
     # Test mouse press
-    board.display.input_mouse(10, 5, 1, "press", set())
+    board.display.input_mouse(MouseEvent(10, 5, "press", MouseButton.MIDDLE))
 
     # Mouse position should be cached
     assert board.mouse.x == 10
@@ -179,8 +180,8 @@ def test_input_mouse_sgr_mode():
     board.parser.feed("\x1b[?1000h")
 
     # Test mouse press with modifiers
-    modifiers = {"shift", "ctrl"}
-    board.display.input_mouse(15, 8, 1, "press", modifiers)
+    modifiers = KeyModifiers.SHIFT | KeyModifiers.CTRL
+    board.display.input_mouse(MouseEvent(15, 8, "press", MouseButton.MIDDLE, modifiers))
 
     # Should handle the input without errors
     assert board.mouse.x == 15
@@ -198,11 +199,11 @@ def test_mouse_device_legacy_encoding_without_sgr():
     board = board_with_pty()
     board.parser.feed("\x1b[?1000h")
 
-    board.display.input_mouse(10, 5, 0, "press", set())
+    board.display.input_mouse(MouseEvent(10, 5, "press", MouseButton.LEFT))
     assert board.host.connection.data == [b"\x1b[M" + bytes((32 + 0, 32 + 10, 32 + 5))]
 
     board.host.connection.data.clear()
-    board.display.input_mouse(10, 5, 0, "release", set())
+    board.display.input_mouse(MouseEvent(10, 5, "release", MouseButton.LEFT))
     # A legacy release cannot name its button: low bits are 3.
     assert board.host.connection.data == [b"\x1b[M" + bytes((32 + 3, 32 + 10, 32 + 5))]
 
@@ -213,7 +214,7 @@ def test_legacy_mouse_uses_raw_bytes_on_a_real_pty_connection():
     board.host.attach(PTY(to_process=output))
     board.parser.feed("\x1b[?1000h")
 
-    board.display.input_mouse(200, 5, 0, "press", set())
+    board.display.input_mouse(MouseEvent(200, 5, "press", MouseButton.LEFT))
 
     assert output.getvalue() == b"\x1b[M " + bytes((232, 37))
 
@@ -223,7 +224,7 @@ def test_utf8_mouse_encoding_extends_coordinates():
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1005h")
 
-    board.display.input_mouse(200, 300, 0, "press", set())
+    board.display.input_mouse(MouseEvent(200, 300, "press", MouseButton.LEFT))
 
     expected = "\x1b[M" + chr(32) + chr(232) + chr(332)
     assert board.host.connection.data == [expected]
@@ -235,8 +236,8 @@ def test_urxvt_mouse_uses_decimal_parameters_and_x10_button_offset():
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1015h")
 
-    board.display.input_mouse(300, 400, 0, "press", set())
-    board.display.input_mouse(300, 400, 0, "release", set())
+    board.display.input_mouse(MouseEvent(300, 400, "press", MouseButton.LEFT))
+    board.display.input_mouse(MouseEvent(300, 400, "release", MouseButton.LEFT))
 
     assert board.host.connection.data == ["\x1b[32;300;400M", "\x1b[35;300;400M"]
 
@@ -248,7 +249,7 @@ def test_sgr_mouse_takes_precedence_over_other_coordinate_encodings():
     board.parser.feed("\x1b[?1015h")
     board.parser.feed("\x1b[?1006h")
 
-    board.display.input_mouse(300, 400, 0, "press", set())
+    board.display.input_mouse(MouseEvent(300, 400, "press", MouseButton.LEFT))
 
     assert board.host.connection.data == ["\x1b[<0;300;400M"]
 
@@ -257,10 +258,10 @@ def test_alternate_scroll_sends_cursor_keys_only_on_the_alternate_screen():
     board = board_with_pty()
     board.modes.alternate_scroll_mode = True
 
-    board.display.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
+    board.display.input_mouse(MouseEvent(5, 5, "press", MouseButton.WHEEL_UP))
     board.blitter.switch_screen(True)
-    board.display.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
-    board.display.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_DOWN, "press", set())
+    board.display.input_mouse(MouseEvent(5, 5, "press", MouseButton.WHEEL_UP))
+    board.display.input_mouse(MouseEvent(5, 5, "press", MouseButton.WHEEL_DOWN))
 
     assert board.host.connection.data == ["\x1b[A", "\x1b[B"]
 
@@ -272,7 +273,7 @@ def test_mouse_tracking_takes_precedence_over_alternate_scroll():
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1006h")
 
-    board.display.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
+    board.display.input_mouse(MouseEvent(5, 5, "press", MouseButton.WHEEL_UP))
 
     assert board.host.connection.data == ["\x1b[<64;5;5M"]
 
@@ -282,17 +283,17 @@ def test_mouse_device_button_tracking_reports_drag_motion():
     board = board_with_pty()
     board.modes.set_private_modes((1002, 1006), True)
 
-    board.display.input_mouse(3, 3, 0, "move", set())
+    board.display.input_mouse(MouseEvent(3, 3, "move"))
     assert board.host.connection.data == []  # no button held: no report
 
-    board.display.input_mouse(3, 3, 0, "press", set())
+    board.display.input_mouse(MouseEvent(3, 3, "press", MouseButton.LEFT))
     board.host.connection.data.clear()
-    board.display.input_mouse(4, 3, 0, "move", set())
+    board.display.input_mouse(MouseEvent(4, 3, "move"))
     assert board.host.connection.data == ["\x1b[<32;4;3M"]  # motion flag + dragged button 0
 
-    board.display.input_mouse(4, 3, 0, "release", set())
+    board.display.input_mouse(MouseEvent(4, 3, "release", MouseButton.LEFT))
     board.host.connection.data.clear()
-    board.display.input_mouse(5, 3, 0, "move", set())
+    board.display.input_mouse(MouseEvent(5, 3, "move"))
     assert board.host.connection.data == []  # button up again: silence
 
 
@@ -312,7 +313,7 @@ def test_wheel_events_do_not_stick_as_held_buttons():
     board = board_with_pty()
     board.modes.set_private_modes((1002, 1006), True)
 
-    board.display.input_mouse(5, 5, 64, "press", set())  # wheel up
+    board.display.input_mouse(MouseEvent(5, 5, "press", MouseButton.WHEEL_UP))  # wheel up
     board.host.connection.data.clear()
-    board.display.input_mouse(6, 5, 0, "move", set())
+    board.display.input_mouse(MouseEvent(6, 5, "move"))
     assert board.host.connection.data == []  # no button held: still no motion report

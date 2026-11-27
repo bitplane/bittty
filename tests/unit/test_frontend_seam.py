@@ -14,6 +14,7 @@ from bittty.present import (
     TitleChanged,
 )
 from bittty.terminals import Terminal
+from bittty.mouse import MouseButton, MouseEvent
 
 
 class RecordingTerminal(Terminal):
@@ -165,7 +166,7 @@ def test_display_port_receive_side_reaches_the_devices():
     board.host.attach(connection)
 
     board.parser.feed("\x1b[?1000h\x1b[?1006h")  # child asks for SGR mouse reports
-    board.display.input_mouse(3, 4, 0, "press", set())
+    board.display.input_mouse(MouseEvent(3, 4, "press", MouseButton.LEFT))
     assert connection.data[-1] == "\x1b[<0;3;4M"
 
     board.display.input("x")
@@ -184,5 +185,5 @@ def test_display_port_carries_the_pointer_pixel_to_sgr_pixel_reports():
     board.host.attach(connection)
 
     board.parser.feed("\x1b[?1000h\x1b[?1016h")  # SGR-Pixels mouse reports
-    board.display.input_mouse(3, 2, 0, "press", set(), pixel=(37, 21))
+    board.display.input_mouse(MouseEvent(3, 2, "press", MouseButton.LEFT, pixel=(37, 21)))
     assert connection.data[-1] == "\x1b[<0;38;22M"

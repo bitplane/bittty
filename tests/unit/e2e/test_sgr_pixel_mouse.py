@@ -4,19 +4,19 @@ board reports the cell's top-left pixel from the cell size the chrome reported."
 
 import pytest
 
-from bittty import Board, MemoryConnection
+from bittty import Board, MemoryConnection, MouseButton, MouseEvent
 from bittty.caps import TerminalCaps
 from bittty.model import VT510, XTERM
 
 
-def _mouse(setup, *args, model=XTERM, cell_px=None, **kwargs):
+def _mouse(setup, event_type="press", pixel=None, model=XTERM, cell_px=None):
     board = Board(model=model)
     wire = MemoryConnection()
     board.host.attach(wire)
     if cell_px:
         board.set_caps(TerminalCaps(cell_px=cell_px))
     board.feed_host_data(setup.encode())
-    board.display.input_mouse(*args, **kwargs)
+    board.display.input_mouse(MouseEvent(3, 2, event_type, MouseButton.LEFT, pixel=pixel))
     return wire.text
 
 
@@ -25,15 +25,15 @@ def _mouse(setup, *args, model=XTERM, cell_px=None, **kwargs):
     [("press", "\x1b[<0;101;41M"), ("release", "\x1b[<0;101;41m")],
 )
 def test_pixel_reports(event_type, sent):
-    assert _mouse("\x1b[?1000;1016h", 3, 2, 0, event_type, set(), pixel=(100, 40)) == sent
+    assert _mouse("\x1b[?1000;1016h", event_type, pixel=(100, 40)) == sent
 
 
 def test_without_a_pixel_the_cell_corner_is_reported():
-    assert _mouse("\x1b[?1000;1016h", 3, 2, 0, "press", set(), cell_px=(8, 16)) == "\x1b[<0;17;17M"
+    assert _mouse("\x1b[?1000;1016h", cell_px=(8, 16)) == "\x1b[<0;17;17M"
 
 
 def test_sgr_cells_are_unchanged():
-    assert _mouse("\x1b[?1000;1006h", 3, 2, 0, "press", set(), pixel=(100, 40)) == "\x1b[<0;3;2M"
+    assert _mouse("\x1b[?1000;1006h", pixel=(100, 40)) == "\x1b[<0;3;2M"
 
 
 def test_pixel_mode_replaces_sgr_mode():
@@ -45,4 +45,4 @@ def test_pixel_mode_replaces_sgr_mode():
 
 
 def test_a_terminal_without_it():
-    assert _mouse("\x1b[?1000;1016h", 3, 2, 0, "press", set(), model=VT510, pixel=(100, 40)) == ""
+    assert _mouse("\x1b[?1000;1016h", model=VT510, pixel=(100, 40)) == ""

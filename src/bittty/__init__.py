@@ -28,6 +28,7 @@ from .connections import (
 from .connections.printer_config import PrinterConfiguration
 from .devices.board import Board
 from .keyboard import KeyEvent, KeyModifiers
+from .mouse import MouseButton, MouseEvent
 from .model import BITTTY, LINUX, VT100, VT102, VT220, VT320, VT420, VT510, XTERM, Model
 from .operations import Operation, OperationSink
 from .options import Option, PrinterCapabilities
@@ -55,6 +56,8 @@ __all__ = [
     "KeyModifiers",
     "MemoryConnection",
     "MemoryPrinter",
+    "MouseButton",
+    "MouseEvent",
     "Model",
     "Operation",
     "OperationSink",
