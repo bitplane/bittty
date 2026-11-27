@@ -67,3 +67,8 @@ def test_ris_tells_the_chrome_the_power_on_settings():
 
 def test_a_terminal_without_crt_modes_is_told_nothing():
     assert _heard("\x1b[?9h\x1bc", XTERM) == []
+
+
+def test_the_chrome_hears_a_setterm_blank_timeout_on_a_crt():
+    """setterm writes the CRT saver's register, so a terminal with the CRT modes tells the chrome."""
+    assert _heard("\x1b[9;10]", VT510) == [CrtChanged(False, False, 10)]

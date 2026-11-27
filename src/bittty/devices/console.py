@@ -27,6 +27,7 @@ from ..present import (
     WindowStateChanged,
 )
 from .base import Device
+from .modes import tell_crt
 
 if TYPE_CHECKING:
     from ..operations import Operation
@@ -295,6 +296,7 @@ class ConsoleDevice(Device):
             board.style.set_default()  # make current attributes the default
         elif op == 9:
             self.blank_timeout = min(arg or 0, 60)
+            board.modes.reconcile(tell_crt)
         elif op == 10:
             self.bell_hz = _BELL_HZ if arg is None else arg
         elif op == 11:
