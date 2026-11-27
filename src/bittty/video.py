@@ -336,18 +336,14 @@ class Video:
         right: int | None = None,
     ) -> None:
         """Write one already-segmented glyph, one or two cells wide, as a unit that fits left of `right`."""
-        limit = self.width if right is None else min(right, self.width)
         cells = [(style, WideHead(text)), (style, CONTINUATION)] if cell_width == 2 else [(style, text)]
-        row = self.grid[y]
         if insert:
-            if row[x][1] == CONTINUATION:
-                self._clear_glyph(row, x, style)
-            row[x:limit] = (cells + row[x:limit])[: limit - x]
-            self.normalize_row(y, style)
-        else:
-            end = x + cell_width
-            self._prepare_overwrite(row, x, end, style)
-            row[x:end] = cells
+            self._insert_cells(x, y, cells, style, self.width if right is None else min(right, self.width))
+            return
+        row = self.grid[y]
+        end = x + cell_width
+        self._prepare_overwrite(row, x, end, style)
+        row[x:end] = cells
         self._touch_row(y)
 
     def remove_glyph(
@@ -390,13 +386,16 @@ class Video:
         limit = self.width if right is None else min(right, self.width)
         if x >= limit or not text:  # nothing to insert, or nowhere to insert it
             return
+        cells = self._text_cells(text, style, limit - x)
+        if cells:
+            self._insert_cells(x, y, cells, style, limit)
+
+    def _insert_cells(self, x: int, y: int, cells: list[Cell], style: Style, limit: int) -> None:
+        """Insert cells at x, pushing what is there right and off the end at `limit`."""
         row = self.grid[y]
-        new_cells = self._text_cells(text, style, limit - x)
-        if not new_cells:
-            return
         if row[x][1] == CONTINUATION:
             self._clear_glyph(row, x, style)
-        row[x:limit] = (new_cells + row[x:limit])[: limit - x]
+        row[x:limit] = (cells + row[x:limit])[: limit - x]
         self.normalize_row(y, style)
         self._touch_row(y)
 

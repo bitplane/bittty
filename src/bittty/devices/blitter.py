@@ -647,34 +647,27 @@ class Blitter(Device):
                 for x in range(left0, r + 1):
                     yield x, y
 
+    def _restyle_area(self, params, restyle) -> None:
+        """Restyle each glyph of the DECSACE area once, though a wide one covers two of its cells."""
+        page = self.current_page
+        done = set()
+        for x, y in self._extent_cells(params):
+            owner = page.owner_x(x, y)
+            if (owner, y) not in done:
+                done.add((owner, y))
+                page.set_style(owner, y, restyle(page.get_cell(owner, y)[0]))
+
     def change_attributes_rectangle(self, params) -> None:
         """DECCARA — merge SGR attributes into every cell of the area (rectangle or stream)."""
         sgr = [str(x) for x in params[4:] if x is not None]
-        delta = parse_sgr_sequence("\x1b[" + ";".join(sgr) + "m") if sgr else Style()
-        changed = set()
-        for x, y in self._extent_cells(params):
-            owner = self.current_page.owner_x(x, y)
-            if (owner, y) in changed:
-                continue
-            changed.add((owner, y))
-            cell = self.current_page.get_cell(owner, y)
-            self.current_page.set_style(owner, y, cell[0].merge(delta))
+        delta = parse_sgr_sequence("\x1b[" + ";".join(sgr) + "m") if sgr else PLAIN
+        self._restyle_area(params, lambda style: style.merge(delta))
 
     def reverse_attributes_rectangle(self, params) -> None:
         """DECRARA — toggle the given attributes (1/4/5/7) across the area (rectangle or stream)."""
         requested = [p for p in params[4:] if p in _REVERSE_ATTRS] or list(_REVERSE_ATTRS)
         attrs = [_REVERSE_ATTRS[p] for p in requested]
-        changed = set()
-        for x, y in self._extent_cells(params):
-            owner = self.current_page.owner_x(x, y)
-            if (owner, y) in changed:
-                continue
-            changed.add((owner, y))
-            cell = self.current_page.get_cell(owner, y)
-            style = cell[0]
-            for attr in attrs:
-                style = style.replace(**{attr: not getattr(style, attr)})
-            self.current_page.set_style(owner, y, style)
+        self._restyle_area(params, lambda style: style.replace(**{attr: not getattr(style, attr) for attr in attrs}))
 
     def switch_screen(self, alt: bool) -> None:
         """Switch between primary and alternate screen."""
