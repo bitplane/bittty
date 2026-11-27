@@ -54,7 +54,7 @@ The Linux console (`VC_META`) and kitty always send ESC; their hosts cannot chan
 
 DECARM (mode 8, bittty and DEC hardware profiles) filters explicit repeat events;
 legacy bytes cannot distinguish repeats. Repeat timing and historical per-key
-exceptions remain frontend/hardware-profile work.
+exceptions remain chrome/hardware-profile work.
 
 DECUDK on bittty, xterm, VT220 and VT510 defines Shift-F6–F20 byte strings, with
 clear/merge, download locking and DSR 25. RIS clears definitions and unlocks;
@@ -92,7 +92,7 @@ encoding. Releases cannot cause local echo or margin bells. Legacy encoding
 and model-specific keymaps apply when enhancements are inactive; negotiated
 canonical encodings take precedence over legacy function-key strings.
 
-## Stdio frontend
+## Stdio terminal
 
 `StdioTerminal` probes the outer terminal, pushes the five requested flags when
 supported, queries the accepted flags, and pops its stack entry on exit. This

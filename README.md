@@ -1,7 +1,7 @@
 # bittty
 
 A pure Python terminal emulator library. `Board` is an embeddable, headless
-emulator core; the demo and `textual-tty` provide terminal frontends.
+emulator core; the demo and `textual-tty` provide terminals (the chrome).
 
 It was written as an alternative to `pyte`, and currently does not have a
 graphical front-end.

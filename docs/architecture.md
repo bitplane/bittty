@@ -39,7 +39,7 @@ answerback, the linux setterm registers (bell pitch, blank timeout) and the OSC 
 settings (clipboard, working directory, pointer shape, font).
 
 Host-output chunks (`feed_host_data` and `board.parser.feed`) and board resize calls
-share a reentrant lock. Both pages, cursor/margins, PTY sizing and frontend resize
+share a reentrant lock. Both pages, cursor/margins, PTY sizing and chrome resize
 reports finish before another thread's output is processed. This does not order
 bytes already buffered by the child against its resize signal. Other device access
 and rendering still belong on the owning event loop; the board is not generally
@@ -73,7 +73,7 @@ wide character, and the cursor keeps its place in its line. Rows that no longer 
 below the cursor if blank, then from the top. The alternate screen is cut, as every page is
 on terminals that do not reflow.
 
-The terminal frontend reports its measured ambiguous-character width through `TerminalCaps`;
+The terminal (chrome) reports its measured ambiguous-character width through `TerminalCaps`;
 mode 8840 may override that baseline for future writes.
 
 ## Terminals (`bittty.terminals`)
@@ -115,8 +115,10 @@ lines past a budget of cells (each line one more, so empty ones count). The view
 the terminal's too: `view_top` anchors it as (line, row within it), so it holds still
 while output arrives, and `view_rows()` is history above the screen.
 Physical facts flow the other way: the
-venue's resize, focus, input, and capabilities go down to the board through the port.
-Frontend resizes use a distinct display-port path, so host-requested XTWINOPS/DECSLPP
+venue's resize, focus, input, and capabilities go down to the board through the port, and
+only through it. Keys arrive as `KeyEvent`s and the mouse as `MouseEvent`s (`bittty.keyboard`,
+`bittty.mouse`); how they are spelled on the wire is the model's business, not the chrome's.
+Chrome resizes use a distinct display-port path, so host-requested XTWINOPS/DECSLPP
 resizes cannot generate false in-band resize notifications.
 
 ## Ports and Connections (`bittty.connections`)
@@ -154,11 +156,29 @@ The model number: the emulation profile as data (XTERM, VT100, VT102, VT220, VT3
 responses, keymaps, mode and printer repertoires, charsets. A board is constructed with a
 model the way a VT220 ships with its ROMs.
 
+Each mode is one `ModeSpec` in `devices/modes.py`: its number, origin, description and what it
+drives. A model's `Repertoire` is the set of specs it has, which of them power on set, and
+which the host cannot change. `docs/DEC_private.md` is generated from these
+(`python -m bittty.mode_table`), and a test fails when it is stale.
+
 The default BITTTY model is the native superset; named compatibility models expose only their audited repertoires.
 
 ## Vocabulary discipline
 
-- "board" never means the chrome; "terminal" never means the emulator core.
-- "model" only ever means the model number, never MVC.
-- "renderer" only ever means chrome-side output production; nothing board-side renders.
-- "display" survives only in `DisplayPort`.
+| Term | Means | Never means |
+|---|---|---|
+| board | the emulator machine | the chrome |
+| device | a card in the terminal | something you plug in |
+| peripheral | a simulation of what's on the far end of a cable | a device |
+| terminal | the chrome a human looks at | the emulator core |
+| video | the cell-grid memory (pages) | — |
+| blitter | the device that writes video | a renderer |
+| model | the model number (XTERM, VT220) | MVC-model |
+| renderer | chrome-side output production | anything board-side |
+| connection | a cable implementation (PTY, pipe, socket, stream) | — |
+| port | a full-duplex jack on the board | — |
+
+- "display" survives only in `DisplayPort`, the video-connector pun.
+- "frontend" and "backend" are not used: say the chrome and the board.
+- `bittty.Terminal` is deliberately not exported at top level; import chrome classes from
+  `bittty.terminals`.
