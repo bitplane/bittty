@@ -93,9 +93,7 @@ class StdioTerminal(Terminal):
     glyphs = HALF_BLOCKS  # what images are drawn in
 
     def __init__(self, board: Board | None = None, scrollback: Scrollback | None = None) -> None:
-        size = shutil.get_terminal_size()
-        self.width = max(1, size.columns)
-        self.height = max(1, size.lines - self.reserved_rows)
+        self.measure_venue()
         self.is_windows = platform.system() == "Windows"
         if board is None:
             board = Board(command=self.get_default_shell(), width=self.width, height=self.height)
@@ -122,6 +120,15 @@ class StdioTerminal(Terminal):
         self.pasting = False
         self.dirty = False  # the screen changed; the run loop repaints on its tick
         self.next_frame = 0.0  # the loop's clock when it may paint again
+
+    def measure_venue(self) -> None:
+        """Take the board's size from the outer terminal's, less the rows this terminal keeps.
+
+        shutil reports a size even off a tty (its fallback), and never zero columns.
+        """
+        size = shutil.get_terminal_size()
+        self.width = size.columns
+        self.height = max(1, size.lines - self.reserved_rows)
 
     def get_default_shell(self) -> str:
         """Get the default shell command for the current platform."""
@@ -555,9 +562,7 @@ class StdioTerminal(Terminal):
 
     def handle_resize(self) -> None:
         """Re-read the host size and resize the emulator (called from a SIGWINCH handler)."""
-        size = shutil.get_terminal_size()
-        self.width = max(1, size.columns)
-        self.height = max(1, size.lines - self.reserved_rows)
+        self.measure_venue()
         logger.info("Resize: %sx%s", self.width, self.height)
         self.port.resize(self.width, self.height)
         self.dirty = True
