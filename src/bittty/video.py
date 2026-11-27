@@ -12,7 +12,7 @@ from operator import itemgetter
 
 from . import constants
 from .image import Band, Placement
-from .style import Style, parse_sgr_sequence
+from .style import Style
 from .width import DEFAULT_WIDTH_POLICY, WidthPolicy
 
 # Type alias for a cell: (Style, character). An empty character is the
@@ -20,6 +20,8 @@ from .width import DEFAULT_WIDTH_POLICY, WidthPolicy
 Cell = tuple[Style, str]
 CONTINUATION = ""
 _DEFAULT_STYLE = Style()
+# The blank cell, shared: cells are immutable tuples, replaced and never mutated.
+_BLANK: Cell = (_DEFAULT_STYLE, " ")
 
 
 class WideHead(str):
@@ -36,13 +38,9 @@ class Line:
     bands: tuple[Band, ...] = ()  # the images on the row, the topmost last
 
 
-def _coerce_style(style_or_ansi) -> Style:
-    """Normalise a Style | ANSI-string | None argument to a Style."""
-    if isinstance(style_or_ansi, Style):
-        return style_or_ansi
-    if isinstance(style_or_ansi, str) and style_or_ansi:
-        return parse_sgr_sequence(style_or_ansi)
-    return Style()
+def _blank(style: Style) -> Cell:
+    """A blank cell in `style`; the shared one when the style is the default."""
+    return _BLANK if style == _DEFAULT_STYLE else (style, " ")
 
 
 class Video:
@@ -63,15 +61,7 @@ class Video:
         self.height = height
         self.width_policy = width_policy or DEFAULT_WIDTH_POLICY
 
-        # Cache a default empty style + cell to avoid rebuilding them (cells are
-        # immutable tuples, always replaced never mutated, so one instance is safe to share).
-        self._empty_style = Style()
-        self._empty_cell: Cell = (self._empty_style, " ")
-
-        # Initialize grid with empty cells (default style, space character)
-        self.grid: list[list[Cell]] = []
-        for _ in range(height):
-            self.grid.append(self._create_empty_row())
+        self.grid: list[list[Cell]] = [self._blank_row() for _ in range(height)]
 
         # Per-line DECDHL/DECDWL/DECSWL attribute, kept parallel to grid rows.
         self.line_attributes: list[str] = [constants.LINE_SINGLE] * height
@@ -148,9 +138,9 @@ class Video:
             return list(range(self.height))
         return [y for y, g in enumerate(self.row_gen) if g >= seen]
 
-    def _create_empty_row(self, width: int | None = None) -> list[Cell]:
-        """Create a row filled with the shared empty cell (list-multiply, no per-cell build)."""
-        return [self._empty_cell] * (self.width if width is None else width)
+    def _blank_row(self, width: int | None = None, style: Style = _DEFAULT_STYLE) -> list[Cell]:
+        """A row of blank cells, the page's width unless given another."""
+        return [_blank(style)] * (self.width if width is None else width)
 
     def _text_cells(self, text: str, style: Style, available: int | None = None) -> list[Cell]:
         """Encode code points as cells without splitting a width-2 character."""
@@ -210,10 +200,9 @@ class Video:
         if 0 < right < len(row) and row[right][1] == CONTINUATION:
             self._clear_glyph(row, right, style)
 
-    def normalize_row(self, y: int, style_or_ansi=None) -> None:
-        """Repair orphaned heads/continuations after a bulk cell movement."""
+    def normalize_row(self, y: int, style: Style = _DEFAULT_STYLE) -> None:
+        """Repair orphaned heads/continuations after a bulk cell movement, blanking them in `style`."""
         row = self.grid[y]
-        style = _coerce_style(style_or_ansi)
         x = 0
         while x < len(row):
             char = row[x][1]
@@ -230,12 +219,11 @@ class Video:
                 row[x] = (style, " ")
             x += 1
 
-    def replace_cells(self, x: int, y: int, cells: list[Cell], style_or_ansi=None) -> None:
+    def replace_cells(self, x: int, y: int, cells: list[Cell], style: Style = _DEFAULT_STYLE) -> None:
         """Paste raw cells at x, erase split destination glyphs, then normalize."""
         if not cells:  # pasting nothing changes nothing
             return
         right = min(x + len(cells), self.width)
-        style = _coerce_style(style_or_ansi)
         row = self.grid[y]
         self._prepare_overwrite(row, x, right, style)
         row[x:right] = cells[: right - x]
@@ -308,25 +296,18 @@ class Video:
         """
         if 0 <= y < self.height and 0 <= x < self.width:
             return self.grid[y][x]
-        return (Style(), " ")
+        return _BLANK
 
-    def set_cell(self, x: int, y: int, char: str, style_or_ansi=None) -> None:
-        """Set a single cell at position.
-
-        Args:
-            x, y: Position
-            char: Character to store
-            style_or_ansi: Either a Style object or ANSI string (for backward compatibility)
-        """
+    def set_cell(self, x: int, y: int, char: str, style: Style = _DEFAULT_STYLE) -> None:
+        """Set the cell at (x, y) to the first character of `char`."""
         if not char:  # writing nothing writes nothing
             return
-        self.set(x, y, char[0], style_or_ansi)
+        self.set(x, y, char[0], style)
 
-    def set(self, x: int, y: int, text: str, style_or_ansi=None) -> None:
+    def set(self, x: int, y: int, text: str, style: Style = _DEFAULT_STYLE) -> None:
         """Set text at position, overwriting existing content."""
         if not text:  # writing nothing writes nothing
             return
-        style = _coerce_style(style_or_ansi)
         cells = self._text_cells(text, style, self.width - x)
         if not cells:
             # A wide character cannot be represented in the final column.
@@ -349,7 +330,7 @@ class Video:
         y: int,
         text: str,
         cell_width: int,
-        style_or_ansi=None,
+        style: Style = _DEFAULT_STYLE,
         *,
         insert: bool = False,
         right: int | None = None,
@@ -361,7 +342,6 @@ class Video:
         if x + cell_width > limit:
             return
 
-        style = _coerce_style(style_or_ansi)
         cells: list[Cell]
         if cell_width == 2:
             cells = [(style, WideHead(text)), (style, CONTINUATION)]
@@ -418,7 +398,7 @@ class Video:
             segment = row[x:limit]
             del segment[:old_width]
             segment.extend(insert_restore[-old_width:])
-            segment.extend([self._empty_cell] * (limit - x - len(segment)))
+            segment.extend([_BLANK] * (limit - x - len(segment)))
             row[x:limit] = segment[: limit - x]
             self.normalize_row(y, style)
         elif restore_cells:
@@ -450,7 +430,7 @@ class Video:
             segment = row[x:limit]
             del segment[:cell_width]
             segment.extend(insert_restore[-cell_width:])
-            segment.extend([self._empty_cell] * (limit - x - len(segment)))
+            segment.extend([_BLANK] * (limit - x - len(segment)))
             row[x:limit] = segment[: limit - x]
             self.normalize_row(y, style)
         elif restore_cells:
@@ -459,12 +439,11 @@ class Video:
             self._erase_range(row, x, x + cell_width, style)
         self._touch_row(y)
 
-    def insert(self, x: int, y: int, text: str, style_or_ansi=None, *, right: int | None = None) -> None:
+    def insert(self, x: int, y: int, text: str, style: Style = _DEFAULT_STYLE, *, right: int | None = None) -> None:
         """Insert text at position, shifting existing content right."""
         limit = self.width if right is None else min(right, self.width)
         if x >= limit or not text:  # nothing to insert, or nowhere to insert it
             return
-        style = _coerce_style(style_or_ansi)
         row = self.grid[y]
         new_cells = self._text_cells(text, style, limit - x)
         if not new_cells:
@@ -481,21 +460,19 @@ class Video:
             return
         row = self.grid[y]
         end_pos = min(x + count, len(row))
-        style = self._empty_style
+        style = _DEFAULT_STYLE
         if row[x][1] == CONTINUATION:
             self._clear_glyph(row, x, style)
         if end_pos < len(row) and row[end_pos][1] == CONTINUATION:
             self._clear_glyph(row, end_pos, style)
         new_row = row[:x] + row[end_pos:]
-        new_row.extend([self._empty_cell] * (self.width - len(new_row)))
+        new_row.extend([_BLANK] * (self.width - len(new_row)))
         self.grid[y] = new_row
         self.normalize_row(y)
         self._touch_row(y)
 
-    def clear_region(self, x1: int, y1: int, x2: int, y2: int, style_or_ansi=None) -> None:
+    def clear_region(self, x1: int, y1: int, x2: int, y2: int, style: Style = _DEFAULT_STYLE) -> None:
         """Clear a rectangular region."""
-        style = _coerce_style(style_or_ansi)
-
         left, right = max(0, x1), min(self.width, x2 + 1)
         if right <= left:
             return
@@ -505,11 +482,9 @@ class Video:
             self.row_gen[y] = g
 
     def clear_line(
-        self, y: int, mode: int = constants.ERASE_FROM_CURSOR_TO_END, cursor_x: int = 0, style_or_ansi=None
+        self, y: int, mode: int = constants.ERASE_FROM_CURSOR_TO_END, cursor_x: int = 0, style: Style = _DEFAULT_STYLE
     ) -> None:
         """Clear line content."""
-        style = _coerce_style(style_or_ansi)
-
         self._touch_row(y)
         if mode == constants.ERASE_FROM_CURSOR_TO_END:
             if cursor_x < self.width:
@@ -518,11 +493,7 @@ class Video:
             n = min(cursor_x + 1, self.width)
             self._erase_range(self.grid[y], 0, n, style)
         elif mode == constants.ERASE_ALL:
-            # Clear entire line - use cached style if it's the default empty style
-            if style is self._empty_style:
-                self.grid[y] = self._create_empty_row()
-            else:
-                self.grid[y] = [(style, " ") for _ in range(self.width)]
+            self.grid[y] = self._blank_row(style=style)
             self.wrapped_lines[y] = False
 
     def scroll(
@@ -546,7 +517,7 @@ class Video:
         right = self.width - 1 if right is None else right
         n = min(abs(count), bottom - top + 1)
         shift = n if count > 0 else -n
-        blank = self._empty_cell if style == self._empty_style else (style, " ")
+        blank = _blank(style)
         if left == 0 and right == self.width - 1:
             _scroll_lines(self.grid, top, bottom, shift, [[blank] * self.width for _ in range(n)])
             _scroll_lines(self.line_attributes, top, bottom, shift, [constants.LINE_SINGLE] * n)
@@ -578,7 +549,7 @@ class Video:
         if len(self.grid) < height:
             # Add new rows
             for _ in range(height - len(self.grid)):
-                self.grid.append(self._create_empty_row(width))
+                self.grid.append(self._blank_row(width))
             self.line_attributes.extend([constants.LINE_SINGLE] * (height - len(self.line_attributes)))
             self.wrapped_lines.extend([False] * (height - len(self.wrapped_lines)))
             self.bands.extend([()] * (height - len(self.bands)))
@@ -594,12 +565,12 @@ class Video:
             row = self.grid[y]
             if len(row) < width:
                 # Extend row
-                row.extend([self._empty_cell] * (width - len(row)))
+                row.extend([_BLANK] * (width - len(row)))
             elif len(row) > width:
                 # If the first discarded cell is a continuation, its head
                 # would otherwise be stranded at the new right edge.
                 if width > 0 and row[width][1] == CONTINUATION:
-                    row[width - 1] = self._empty_cell
+                    row[width - 1] = _BLANK
                 # Truncate row
                 self.grid[y] = row[:width]
 
@@ -622,7 +593,7 @@ class Video:
         A line with an image on any of its rows keeps its rows as they are, cut at the new width.
         """
         cursor_x, cursor_y = cursor
-        blank = self._empty_cell
+        blank = _BLANK
         lines: list[list[Cell]] = []
         held: list[range | None] = []  # per logical line, the rows it keeps when it holds an image
         cells: list[Cell] = []
@@ -687,7 +658,7 @@ class Video:
         top = max(0, min(len(rows) - height, new_cursor[0]))
         cut = [Line(tuple(row), wrap, bands=row_bands) for row, wrap, row_bands in zip(rows[:top], wrapped, bands)]
         rows, wrapped, bands = rows[top : top + height], wrapped[top : top + height], bands[top : top + height]
-        rows += [self._create_empty_row(width) for _ in range(height - len(rows))]
+        rows += [self._blank_row(width) for _ in range(height - len(rows))]
         wrapped += [False] * (height - len(wrapped))
         bands += [()] * (height - len(bands))
         self.grid, self.wrapped_lines, self.bands = rows, wrapped, bands

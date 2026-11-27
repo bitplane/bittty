@@ -42,7 +42,7 @@ def test_capture_text_returns_trimmed_plain_text():
     page = board.blitter.current_page
     page.set(0, 0, "  hello")
     page.set(2, 2, "world")
-    page.set(0, 3, "red", "\x1b[31m")
+    page.set(0, 3, "red", parse_sgr_sequence("\x1b[31m"))
 
     assert board.capture_text() == "  hello\n\n  world\nred"
     assert "\x1b" not in board.capture_text()

@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 
 from wcwidth import iter_graphemes
 
-from .style import Style, parse_sgr_sequence
+from .style import Style
 from .video import Cell, Video
 
 if TYPE_CHECKING:
@@ -97,12 +97,10 @@ class ClusterWriter:
         self._tail = None
         self._prefix = None
 
-    def write(self, text: str, ansi_code: str = "") -> None:
-        """Write text, assembling grapheme clusters across chunk boundaries."""
+    def write(self, text: str, style: Style | None = None) -> None:
+        """Write text in `style` (the current one by default), assembling grapheme clusters across chunk boundaries."""
         board = self._blitter.board
-        code_to_use = ansi_code if ansi_code else board.style.current
-        style = code_to_use if isinstance(code_to_use, Style) else parse_sgr_sequence(code_to_use)
-        self._write_clustered_text(board.charset.translate(text), style)
+        self._write_clustered_text(board.charset.translate(text), style or board.style.current)
 
     def _tail_is_valid(self, tail: _ClusterTail) -> bool:
         blitter = self._blitter

@@ -2,7 +2,7 @@
 
 from bittty import constants
 from bittty.style import Style, parse_sgr_sequence
-from bittty.video import Video
+from bittty.video import _BLANK, Video
 
 _RED = parse_sgr_sequence("\x1b[41m")
 
@@ -20,31 +20,6 @@ def test_get_cell_out_of_bounds():
     assert default_cell == (Style(), " ")
 
 
-def test_set_cell_fallback_to_default_style():
-    """Test set_cell with invalid style_or_ansi falls back to default Style."""
-    page = Video(width=5, height=3)
-
-    # Pass an invalid type (not Style, str, or None) - hits line 53
-    page.set_cell(0, 0, "X", 123)  # Invalid type
-    style, char = page.get_cell(0, 0)
-    assert isinstance(style, Style)
-    assert char == "X"
-
-
-def test_set_fallback_to_default_style():
-    """Test set method with invalid style_or_ansi falls back to default Style."""
-    page = Video(width=5, height=3)
-
-    # Pass an invalid type (not Style, str, or None) - hits line 70
-    page.set(0, 0, "Hello", 123)  # Invalid type
-
-    # Check all characters were set with default style
-    for i in range(5):
-        style, char = page.get_cell(i, 0)
-        assert isinstance(style, Style)
-        assert char == "Hello"[i]
-
-
 def test_insert_out_of_bounds_x():
     """Test insert method with x coordinate at edge of page width."""
     page = Video(width=5, height=3)
@@ -56,19 +31,6 @@ def test_insert_out_of_bounds_x():
     for i in range(5):
         style, char = page.get_cell(i, 0)
         assert char == " "
-
-
-def test_insert_fallback_to_default_style():
-    """Test insert method with invalid style_or_ansi falls back to default Style."""
-    page = Video(width=5, height=3)
-
-    # Pass an invalid type (not Style, str, or None) - hits line 90
-    page.insert(0, 0, "Hi", 123)  # Invalid type
-
-    # Check characters were inserted with default style
-    style, char = page.get_cell(0, 0)
-    assert isinstance(style, Style)
-    assert char == "H"
 
 
 def test_insert_with_padding_needed():
@@ -86,57 +48,6 @@ def test_insert_with_padding_needed():
         style, char = page.get_cell(i, 0)
         assert isinstance(style, Style)
         assert char == " "
-
-
-def test_set_cell_ansi_string_conversion():
-    """Test set_cell with ANSI string gets converted to Style."""
-    page = Video(width=5, height=3)
-
-    # Test with actual ANSI string
-    page.set_cell(0, 0, "X", "\x1b[31m")  # Red color
-    style, char = page.get_cell(0, 0)
-    assert isinstance(style, Style)
-    assert char == "X"
-    # Style should have red foreground from ANSI parsing
-
-
-def test_set_cell_empty_ansi_string():
-    """Test set_cell with empty ANSI string."""
-    page = Video(width=5, height=3)
-
-    # Test with empty string - should use default Style
-    page.set_cell(0, 0, "X", "")
-    style, char = page.get_cell(0, 0)
-    assert isinstance(style, Style)
-    assert char == "X"
-
-
-def test_set_ansi_string_conversion():
-    """Test set method with ANSI string gets converted to Style."""
-    page = Video(width=5, height=3)
-
-    # Test with actual ANSI string
-    page.set(0, 0, "Hello", "\x1b[32m")  # Green color
-
-    for i in range(5):
-        style, char = page.get_cell(i, 0)
-        assert isinstance(style, Style)
-        assert char == "Hello"[i]
-
-
-def test_insert_ansi_string_conversion():
-    """Test insert method with ANSI string gets converted to Style."""
-    page = Video(width=10, height=3)
-
-    # Test with actual ANSI string
-    page.insert(0, 0, "Hi", "\x1b[34m")  # Blue color
-
-    style1, char1 = page.get_cell(0, 0)
-    style2, char2 = page.get_cell(1, 0)
-    assert isinstance(style1, Style)
-    assert isinstance(style2, Style)
-    assert char1 == "H"
-    assert char2 == "i"
 
 
 def test_delete_basic_functionality():
@@ -238,8 +149,8 @@ def test_resize_expansion_reuses_the_cached_empty_cell():
 
     page.resize(5, 3)
 
-    assert all(cell is page._empty_cell for cell in page.grid[0][2:])
-    assert all(cell is page._empty_cell for row in page.grid[1:] for cell in row)
+    assert all(cell is _BLANK for cell in page.grid[0][2:])
+    assert all(cell is _BLANK for row in page.grid[1:] for cell in row)
 
 
 def test_resize_shrink_width():
@@ -283,21 +194,6 @@ def test_clear_region_with_style_object():
         assert isinstance(cell_style, Style)
 
 
-def test_clear_region_with_invalid_style():
-    """Test clear_region with invalid style_or_ansi falls back to default (line 139)."""
-    page = Video(width=5, height=3)
-    page.set(0, 0, "XXXXX")
-
-    # Pass invalid type - should fall back to default Style
-    page.clear_region(1, 0, 3, 0, 123)
-
-    # Should clear with default style
-    for x in range(1, 4):
-        cell_style, char = page.get_cell(x, 0)
-        assert char == " "
-        assert isinstance(cell_style, Style)
-
-
 def test_clear_line_with_style_object():
     """Test clear_line with Style object (line 156)."""
     page = Video(width=5, height=3)
@@ -307,21 +203,6 @@ def test_clear_line_with_style_object():
     page.clear_line(0, constants.ERASE_ALL, 0, style)
 
     # Check that line was cleared with provided style
-    for x in range(5):
-        cell_style, char = page.get_cell(x, 0)
-        assert char == " "
-        assert isinstance(cell_style, Style)
-
-
-def test_clear_line_with_invalid_style():
-    """Test clear_line with invalid style_or_ansi falls back to default (line 160)."""
-    page = Video(width=5, height=3)
-    page.set(0, 0, "XXXXX")
-
-    # Pass invalid type - should fall back to default Style
-    page.clear_line(0, constants.ERASE_ALL, 0, 123)
-
-    # Should clear with default style
     for x in range(5):
         cell_style, char = page.get_cell(x, 0)
         assert char == " "

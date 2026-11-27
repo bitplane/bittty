@@ -222,7 +222,7 @@ class Blitter(Device):
         if kind != 2:
             self.select_active_display(False)
         else:
-            self.status_page.clear_line(0, constants.ERASE_ALL, 0, "")
+            self.status_page.clear_line(0, constants.ERASE_ALL)
         self.status_type = kind
         self.board.present(StatusLineChanged(_STATUS_LINE_KINDS[kind]))
 
@@ -256,15 +256,15 @@ class Blitter(Device):
             return
         self.current_page.set_line_attribute(self.board.cursor.y, attribute)
 
-    def write_text(self, text: str, ansi_code: str = "") -> None:
-        """Write printable text at the cursor, accounting for terminal columns.
+    def write_text(self, text: str, style: Style | None = None) -> None:
+        """Write printable text at the cursor in `style` (the current one by default), accounting for terminal columns.
 
         ASCII runs keep the bulk slice path. Non-ASCII code points are measured
         by the board's width policy and width-2 characters are written
         atomically.
         """
         board = self.board
-        code_to_use = ansi_code if ansi_code else board.style.current
+        style = style or board.style.current
         translated_text = board.charset.translate(text)
         cursor = board.cursor
         width = self.width
@@ -276,9 +276,9 @@ class Blitter(Device):
                 space = bounds[1] - cursor.x
                 chunk, remaining = remaining[:space], remaining[space:]
                 if board.modes.insert_mode:
-                    self.current_page.insert(cursor.x, cursor.y, chunk, code_to_use, right=bounds[1])
+                    self.current_page.insert(cursor.x, cursor.y, chunk, style, right=bounds[1])
                 else:
-                    self.current_page.set(cursor.x, cursor.y, chunk, code_to_use)
+                    self.current_page.set(cursor.x, cursor.y, chunk, style)
                 cursor.advance_after_text_write(len(chunk), bounds)
 
         if translated_text.isascii():
@@ -306,9 +306,9 @@ class Blitter(Device):
                         cursor.x = bounds[1] - char_width
 
                 if board.modes.insert_mode:
-                    self.current_page.insert(cursor.x, cursor.y, char, code_to_use, right=bounds[1])
+                    self.current_page.insert(cursor.x, cursor.y, char, style, right=bounds[1])
                 else:
-                    self.current_page.set(cursor.x, cursor.y, char, code_to_use)
+                    self.current_page.set(cursor.x, cursor.y, char, style)
                 cursor.advance_after_text_write(char_width, bounds)
                 start = index + 1
 
@@ -340,7 +340,7 @@ class Blitter(Device):
         elif self.grapheme_clustering:
             self.write_text = self._clusters.write
 
-    def _write_right_to_left(self, text: str, ansi_code: str = "") -> None:
+    def _write_right_to_left(self, text: str, style: Style | None = None) -> None:
         """DECRLM: each character goes at the cursor, which then moves left (VT510).
 
         In insert mode the characters from the cursor to the left margin shift left first. A
@@ -349,7 +349,7 @@ class Blitter(Device):
         written one by one: grapheme clustering does not apply.
         """
         board, cursor = self.board, self.board.cursor
-        style = ansi_code or board.style.current
+        style = style or board.style.current
         for char in board.charset.translate(text):
             width = self.width_policy.width(char)
             if not 0 < width <= self.width:
@@ -477,36 +477,36 @@ class Blitter(Device):
     def clear_screen(self, mode: int = constants.ERASE_FROM_CURSOR_TO_END) -> None:
         """Clear screen."""
         self.board.cursor.cancel_pending_wrap()
-        bg_ansi = self.board.style.background()
+        background = self.board.style.background()
 
         if mode == constants.ERASE_FROM_CURSOR_TO_END:
             self.current_page.clear_line(
                 self.board.cursor.y,
                 constants.ERASE_FROM_CURSOR_TO_END,
                 self.board.cursor.x,
-                bg_ansi,
+                background,
             )
             for y in range(self.board.cursor.y + 1, self.rows):
-                self.current_page.clear_line(y, constants.ERASE_ALL, 0, bg_ansi)
+                self.current_page.clear_line(y, constants.ERASE_ALL, 0, background)
         elif mode == constants.ERASE_FROM_START_TO_CURSOR:
             for y in range(self.board.cursor.y):
-                self.current_page.clear_line(y, constants.ERASE_ALL, 0, bg_ansi)
+                self.current_page.clear_line(y, constants.ERASE_ALL, 0, background)
             self.clear_line(constants.ERASE_FROM_START_TO_CURSOR)
         elif mode == constants.ERASE_ALL:
             for y in range(self.rows):
-                self.current_page.clear_line(y, constants.ERASE_ALL, 0, bg_ansi)
+                self.current_page.clear_line(y, constants.ERASE_ALL, 0, background)
         elif mode == constants.ERASE_SAVED_LINES and self.board.display.keeps_scrollback:
             self.board.present(ScrollbackCleared())
 
     def clear_line(self, mode: int = constants.ERASE_FROM_CURSOR_TO_END) -> None:
         """Clear line."""
         self.board.cursor.cancel_pending_wrap()
-        bg_ansi = self.board.style.background()
-        self.current_page.clear_line(self.board.cursor.y, mode, self.board.cursor.x, bg_ansi)
+        background = self.board.style.background()
+        self.current_page.clear_line(self.board.cursor.y, mode, self.board.cursor.x, background)
 
-    def clear_rect(self, x1: int, y1: int, x2: int, y2: int, ansi_code: str = "") -> None:
+    def clear_rect(self, x1: int, y1: int, x2: int, y2: int, style: Style = _PLAIN) -> None:
         """Clear a rectangular region."""
-        self.current_page.clear_region(x1, y1, x2, y2, ansi_code)
+        self.current_page.clear_region(x1, y1, x2, y2, style)
 
     def _selective_clear(self, x: int, y: int) -> None:
         """Clear an intersected glyph only if it is not DECSCA-protected."""
@@ -856,14 +856,14 @@ class Blitter(Device):
         self.page = self.shown_page = 0
         self.current_page = self.primary_page
         self.attr_change_extent = "stream"
-        self.status_page.clear_line(0, constants.ERASE_ALL, 0, "")  # RIS erases the status line
+        self.status_page.clear_line(0, constants.ERASE_ALL)  # RIS erases the status line
         self.select_status_type(self.board.model.status_line_type)
         for buf in self.videos:
             buf.reset_line_attributes()
             buf.reset_wrapped_lines()
             buf.reset_bands()
             for y in range(self.rows):
-                buf.clear_line(y, constants.ERASE_ALL, 0, "")
+                buf.clear_line(y, constants.ERASE_ALL)
         self.last_printed_char = ""
 
     def set_column_mode(self, columns: int) -> None:
