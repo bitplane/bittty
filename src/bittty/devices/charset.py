@@ -132,6 +132,18 @@ class CharsetDevice(Device):
         self.g3_charset = charset
         self.charset_array[3] = charset
 
+    def select_ansi_level(self, level: int) -> None:
+        """ESC SP L/M/N — ANSI conformance level 1, 2 or 3 (ISO 4873), as xterm sets it up.
+
+        Every level puts ASCII in G0 and invokes it into GL. Levels 1 and 2 have no locking
+        shifts, so they also fix ISO Latin-1 in G1 and invoke it into GR.
+        """
+        self.set_g0_charset("B")
+        self.current_charset = 0
+        if level < 3:
+            self.set_g1_charset("96A")
+            self.gr = 1
+
     def shift_in(self) -> None:
         """Shift In (SI / LS0) - invoke G0 into GL."""
         self.current_charset = 0

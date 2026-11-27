@@ -35,7 +35,7 @@ class ControlDevice(Device):
             "HTS": lambda op: self.cursor.set_tab_stop(),
             "S7C1T": lambda op: setattr(self.board, "c1_eightbit", False),
             "S8C1T": lambda op: setattr(self.board, "c1_eightbit", True),
-            "ANSI_LEVEL": lambda op: setattr(self.board, "ansi_conformance_level", op.args[0]),
+            "ANSI_LEVEL": lambda op: self.charset.select_ansi_level(op.args[0]),
             # VT52 mode's own controls (the rest reuse the ANSI operations)
             "VT52_CUP": lambda op: self.cursor.vt52_position(*op.args),
             "VT52_IDENTIFY": lambda op: self.board.host.write("\x1b/Z", flush=True),  # a VT52 emulated by a VT100

@@ -80,7 +80,6 @@ class Board:
         self.palette_overrides = palette_overrides or {}
         self.conformance_level: int = 62  # DECSCL
         self.c1_eightbit: bool = False  # S7C1T/S8C1T: transmit C1 controls as 8-bit
-        self.ansi_conformance_level: int = 1  # ESC SP L/M/N
         # Physical facts about the box the terminal lives in; a terminal (chrome) reports these.
         self.focused: bool = True
         self.host = HostPort(on_connected=self._host_connected)  # duplex jack toward the child

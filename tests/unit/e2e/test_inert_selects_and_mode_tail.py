@@ -1,5 +1,7 @@
 """Inert-select cluster: raw 8-bit C1, SPA/EPA, S7C1T/S8C1T, and ANSI level."""
 
+import pytest
+
 from bittty import Board
 
 
@@ -57,9 +59,11 @@ def test_c1_transmission_select():
     assert board.c1_eightbit is False
 
 
-def test_ansi_conformance_level():
+@pytest.mark.parametrize(("level", "text"), [("L", "ñ"), ("M", "ñ"), ("N", "─")])
+def test_ansi_conformance_level_designates_and_invokes(level, text):
+    """Every level puts ASCII in G0 and invokes it into GL; levels 1 and 2 put Latin-1 in G1, into GR."""
     board, parser = _term()
-    parser.feed("\x1b M")  # ESC SP M — ANSI conformance level 2
-    assert board.ansi_conformance_level == 2
-    parser.feed("\x1b L")  # ESC SP L — level 1
-    assert board.ansi_conformance_level == 1
+    parser.feed("\x1b(0\x1b)0\x0e")  # DEC Special Graphics in G0 and G1, G1 invoked into GL
+    parser.feed(f"\x1b {level}q\x0eq")  # the level; then G1 into GL again
+    assert board.blitter.current_page.get_line_text(0).rstrip() == "q" + text
+    assert board.charset.gr == (1 if level in "LM" else 2)
