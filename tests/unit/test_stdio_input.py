@@ -4,7 +4,7 @@ import pytest
 
 from bittty import MemoryConnection
 from bittty.terminals import StdioTerminal
-from bittty.terminals.keyboard_input import MAX_SEQUENCE
+from bittty.terminals.stdio import MAX_SEQUENCE
 
 
 def terminal(flags=31, child_flags=31):
@@ -61,7 +61,7 @@ def test_paste_is_one_streamed_transaction_and_does_not_parse_contents():
     payload = ("\x1b[200~" + text + "\x1b[201~").encode()
     for start in range(0, len(payload), 17):
         term.handle_input(payload[start : start + 17])
-        assert len(term.input_parser.pending) <= 5
+        assert len(term.input_pending) <= 5
     assert "".join(connection.data) == "\x1b[200~" + text + "\x1b[201~"
     assert term.board.focused
 
@@ -75,7 +75,7 @@ def test_paste_markers_are_removed_for_legacy_child():
 def test_oversized_unterminated_string_is_bounded_and_recovers():
     term, connection = terminal()
     term.handle_input("\x1b]" + "x" * (MAX_SEQUENCE * 20))
-    assert len(term.input_parser.pending) <= MAX_SEQUENCE
+    assert len(term.input_pending) <= MAX_SEQUENCE
     term.handle_input("\x07\x1b[97;;97u")
     assert "".join(connection.data) == "\x1b[97;;97u"
 

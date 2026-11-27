@@ -1,16 +1,19 @@
 """StdioTerminal: the reference terminal, whose venue is this process's stdio.
 
 Composes a Board (never subclasses it) and drives the real outer terminal:
-raw-mode stdin, ANSI rendering to stdout, resize handling, and mouse and Unicode-policy
-mirroring. Discrete side-effects arrive through the Terminal hooks.
+raw-mode stdin and the framing of what it sends, ANSI rendering to stdout, resize
+handling, and mouse, keyboard and Unicode-policy mirroring. Discrete side-effects
+arrive through the Terminal hooks.
 """
 
 from __future__ import annotations
 
 import asyncio
+import codecs
 import logging
 import os
 import platform
+import re
 import select
 import shutil
 import signal
@@ -19,11 +22,12 @@ from collections.abc import Sequence
 
 from ..devices.board import Board
 from ..image import Band
+from ..keyboard.keys import KeyEvent
+from ..keyboard.kitty import ALL_FLAGS, KittyFlags, decode_key
 from ..video import Cell, render_cells
 from .base import Terminal
 from .colors import REDUCED, reduce_cells
-from .keyboard_input import KeyboardInput
-from .probe import probe_caps
+from .probe import REPLIES, REPLY, probe_caps
 from .raster import HALF_BLOCKS, composite
 from .scrollback import Scrollback
 
@@ -55,6 +59,15 @@ _HOST_MOUSE_ENABLE = {
 
 # SGR wheel buttons, and the rows a notch moves the view through history.
 _WHEEL = {64: -3, 65: 3}
+
+# Framing the outer terminal's input.
+MAX_SEQUENCE = 4096  # the longest sequence held while it arrives; longer ones are discarded
+_CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_ESCAPE = re.compile(r"\x1b[ -/]*[0-~]")
+_PASTE_END = "\x1b[201~"
+_PAGE_VIEW = re.compile(r"\x1b\[([56]);2(?::([123]))?~")  # Shift+PageUp/PageDown; :3 is a release
+_TEXT_RUN = re.compile(r"[^\x00-\x1f\x7f-\x9f]+|[\x00-\x1f\x7f-\x9f]+")
+_KEYBOARD_REPLY = re.compile(REPLIES["keyboard"])
 
 
 class StdioTerminal(Terminal):
@@ -103,7 +116,10 @@ class StdioTerminal(Terminal):
         self.host_keyboard_flags: int | None = None
         self.host_keyboard_pushed = False
         self.startup_input = b""
-        self.input_parser = KeyboardInput(self)
+        self.input_pending = ""  # a sequence still arriving
+        self.input_utf8 = codecs.getincrementaldecoder("utf-8")("replace")
+        self.input_discard: str | None = None  # an oversized sequence ("csi" or "string") skipped to its end
+        self.pasting = False
         self.dirty = False  # the screen changed; the run loop repaints on its tick
         self.next_frame = 0.0  # the loop's clock when it may paint again
 
@@ -378,13 +394,164 @@ class StdioTerminal(Terminal):
         self.scroll_view(pages * max(1, self.height - 1))
         self.dirty = True
 
+    # --- input: framing what the outer terminal sends --- #
+    #
+    # Text runs and pastes stream through without being buffered whole; only a sequence
+    # still arriving is held. Unknown sequences pass through intact up to MAX_SEQUENCE,
+    # oversized control strings are discarded through their terminator, and a paste
+    # holds back only what could be the start of its end marker.
+
     def handle_input(self, data: str | bytes) -> None:
         """Decode outer input into keyboard, text, paste, mouse and focus events."""
-        self.input_parser.feed(data)
+        if isinstance(data, bytes):
+            data = self.input_utf8.decode(data)
+        # Bound work buffers even for embedders supplying a very large chunk.
+        for offset in range(0, len(data), MAX_SEQUENCE):
+            self._frame(data[offset : offset + MAX_SEQUENCE])
+
+    def _frame(self, data: str) -> None:
+        data = self.input_pending + data
+        self.input_pending = ""
+        while data:
+            if self.pasting:
+                end = data.find(_PASTE_END)
+                if end >= 0:
+                    self.port.input_paste(data[:end], phase="end")
+                    self.pasting = False
+                    data = data[end + len(_PASTE_END) :]
+                    continue
+                keep = next((n for n in range(min(5, len(data)), 0, -1) if data.endswith(_PASTE_END[:n])), 0)
+                chunk = data[:-keep] if keep else data
+                if chunk:
+                    self.port.input_paste(chunk, phase="chunk")
+                self.input_pending = data[-keep:] if keep else ""
+                return
+            if self.input_discard:
+                terminator = re.search(r"[\x07\x9c]|\x1b\\" if self.input_discard == "string" else r"[@-~]", data)
+                if terminator is None:
+                    self.input_pending = "\x1b" if data.endswith("\x1b") else ""
+                    return
+                data = data[terminator.end() :]
+                self.input_discard = None
+                continue
+            if not data.startswith("\x1b"):
+                end = data.find("\x1b")
+                if end < 0:
+                    end = len(data)
+                self._text(data[:end])
+                data = data[end:]
+                continue
+            if data.startswith("\x1b["):
+                match = _CSI.match(data)
+                end = match.end() if match else 0
+                kind = "csi"
+            elif len(data) > 1 and data[1] in "]P_^X":
+                match = re.search(r"[\x07\x9c]|\x1b\\", data[2:])
+                end = match.end() + 2 if match else 0
+                kind = "string"
+            elif data.startswith("\x1bO"):
+                end = 3 if len(data) >= 3 else 0
+                kind = "csi"
+            else:
+                match = _ESCAPE.match(data)
+                end = match.end() if match else 0
+                kind = "csi"
+            if not end:
+                # An embedded control aborts a partial CSI/ESC sequence. Keep
+                # unknown input intact, then resume framing at the new control.
+                interrupted = re.search(r"[\x00-\x1f]", data[1:]) if kind != "string" else None
+                if interrupted is not None:
+                    end = interrupted.start() + 1
+                    self.port.input(data[:end])
+                    data = data[end:]
+                    continue
+                if len(data) > MAX_SEQUENCE:
+                    self.input_discard = kind
+                else:
+                    self.input_pending = data
+                return
+            raw, data = data[:end], data[end:]
+            if len(raw) <= MAX_SEQUENCE:
+                self._sequence(raw)
+
+    def _sequence(self, raw: str) -> None:
+        """One whole sequence: a reply, a paste marker, the mouse, focus, paging, or a key."""
+        if keyboard_reply := _KEYBOARD_REPLY.fullmatch(raw):
+            if self.host_keyboard_pushed:
+                self.host_keyboard_flags = int(keyboard_reply.group(1)) & ALL_FLAGS
+        elif REPLY.fullmatch(raw):
+            return
+        elif raw == "\x1b[200~":
+            self.pasting = True
+            self.port.input_paste("", phase="start")
+        elif raw.startswith("\x1b[<") and self.handle_sgr_mouse_sequence(raw):
+            return
+        elif raw in ("\x1b[I", "\x1b[O"):
+            self.handle_focus(raw == "\x1b[I")
+        elif self.scrollback is not None and (page := _PAGE_VIEW.fullmatch(raw)):
+            if page.group(2) != "3":
+                self.page_view(-1 if page.group(1) == "5" else 1)
+        else:
+            self.scroll_to_bottom()
+            self._key(raw)
+
+    def _key(self, raw: str) -> None:
+        port = self.port
+        if raw == "\x1bO[":  # mintty's application Escape (mode 7727 on the outer terminal)
+            port.input_key_event(KeyEvent("escape"))
+        elif self.host_keyboard_flags is not None or port.kitty_flags or port.keyboard_selected:
+            event = decode_key(raw)
+            if isinstance(event, KeyEvent):
+                port.input_key_event(event)
+            elif isinstance(event, str):
+                port.input_text(event)
+            else:
+                port.input(raw)
+        else:
+            port.input(raw)
+
+    def _text(self, text: str) -> None:
+        self.scroll_to_bottom()
+        port = self.port
+        if not port.kitty_flags & KittyFlags.REPORT_ALL_KEYS:
+            port.input(text)
+            return
+        # Plain text gives no physical-key identity, even if the outer terminal
+        # supports Kitty: an IME or a legacy intermediary may have supplied it.
+        for match in _TEXT_RUN.finditer(text):
+            chunk = match.group()
+            if ord(chunk[0]) >= 32 and not 127 <= ord(chunk[0]) <= 159:
+                port.input_text(chunk)
+            else:
+                port.input(chunk)
 
     def flush_pending_input(self) -> None:
-        """Resolve a legacy lone Escape on idle; explicit reports stay pending."""
-        self.input_parser.flush_trailing()
+        """Resolve a legacy lone Escape or Alt prefix on idle; explicit reports stay pending.
+
+        A fragmented explicit keyboard or mouse report must not be broken up.
+        """
+        disambiguated = (self.host_keyboard_flags or 0) & (KittyFlags.DISAMBIGUATE | KittyFlags.REPORT_ALL_KEYS)
+        pending = self.input_pending
+        if (
+            pending.startswith("\x1b")
+            and len(pending) <= 2
+            and not (self.pasting or self.input_discard or disambiguated)
+        ):
+            self.input_pending = ""
+            if pending == "\x1b" and self.port.escape_is_key:
+                self.port.input_key_event(KeyEvent("escape"))
+            else:
+                self.port.input(pending)
+
+    def finish_input(self) -> None:
+        """The outer terminal's input ended: deliver whatever was still held."""
+        self.handle_input(self.input_utf8.decode(b"", final=True))
+        if self.pasting:
+            self.port.input_paste(self.input_pending, phase="end")
+            self.pasting = False
+        elif self.input_pending and not self.input_discard:
+            self.port.input(self.input_pending)
+        self.input_pending = ""
 
     def handle_resize(self) -> None:
         """Re-read the host size and resize the emulator (called from a SIGWINCH handler)."""
@@ -419,7 +586,7 @@ class StdioTerminal(Terminal):
             try:
                 data = read_input()
                 if data == "":
-                    self.input_parser.finish()
+                    self.finish_input()
                     self.running = False
                     break
                 if data:
