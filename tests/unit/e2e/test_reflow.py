@@ -30,18 +30,16 @@ def test_narrowing_rewraps(model):
     assert _screen(board) == (["abcd", "efgh", "xy", ""], (2, 2))
 
 
-def test_widening_joins_what_wrapped():
+@pytest.mark.parametrize(
+    ("data", "lines"),
+    [(b"abcdefghijklm\r\nxy", ["abcdefghijklm", "xy", "", ""]), (b"ab\r\ncd", ["ab", "cd", "", ""])],
+    ids=["joining-what-wrapped", "keeping-hard-line-breaks"],
+)
+def test_widening(data, lines):
     board = _board()
-    board.feed_host_data(b"abcdefghijklm\r\nxy")
+    board.feed_host_data(data)
     board.resize(20, 4)
-    assert _screen(board) == (["abcdefghijklm", "xy", "", ""], (1, 2))
-
-
-def test_hard_line_breaks_stay():
-    board = _board()
-    board.feed_host_data(b"ab\r\ncd")
-    board.resize(20, 4)
-    assert _screen(board) == (["ab", "cd", "", ""], (1, 2))
+    assert _screen(board) == (lines, (1, 2))
 
 
 def test_rows_that_no_longer_fit_leave_at_the_top():
@@ -74,17 +72,14 @@ def test_the_rewrapped_rows_still_wrap():
     assert _screen(board)[0] == ["abcdefgh", "", "", ""]
 
 
-@pytest.mark.parametrize("model", [XTERM, VT510])
-def test_terminals_that_cut(model):
+@pytest.mark.parametrize(
+    ("model", "data"),
+    [(XTERM, b"abcdefgh\r\nxy"), (VT510, b"abcdefgh\r\nxy"), (BITTTY, b"\x1b[?2028labcdefgh\r\nxy")],
+    ids=["xterm", "vt510", "mode-2028-reset"],
+)
+def test_lines_are_cut_rather_than_rewrapped(model, data):
     board = _board(model)
-    board.feed_host_data(b"abcdefgh\r\nxy")
-    board.resize(4, 4)
-    assert _screen(board)[0] == ["abcd", "xy", "", ""]
-
-
-def test_the_mode_turns_it_off():
-    board = _board()
-    board.feed_host_data(b"\x1b[?2028labcdefgh\r\nxy")
+    board.feed_host_data(data)
     board.resize(4, 4)
     assert _screen(board)[0] == ["abcd", "xy", "", ""]
 
