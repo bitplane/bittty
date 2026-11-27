@@ -1,4 +1,8 @@
-"""Resize and host output share a chunk-boundary transaction."""
+"""Resize and host output share a chunk-boundary transaction.
+
+The board calls its host cable from inside that transaction, so a cable that stalls
+holds the board there while another thread tries to get in.
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -9,74 +13,75 @@ from bittty import Board
 from bittty.connections import MemoryConnection
 
 
+class StallingCable(MemoryConnection):
+    """A cable that stalls the first time the board calls `method` on it, until released."""
+
+    def __init__(self, method):
+        super().__init__()
+        self.method = method
+        self.entered, self.release = Event(), Event()
+
+    def stall(self, method):
+        if method == self.method and not self.entered.is_set():
+            self.entered.set()
+            assert self.release.wait(2)
+
+    def write(self, data):
+        self.stall("write")
+        return super().write(data)
+
+    def resize(self, rows, cols):
+        self.stall("resize")
+        super().resize(rows, cols)
+
+
+def _contend(cable, first, second):
+    """Run first until it stalls in the cable, then second: second must wait for first to finish."""
+    attempted, completed = Event(), Event()
+
+    def contender():
+        attempted.set()
+        second()
+        completed.set()
+
+    with ThreadPoolExecutor(2) as pool:
+        holding = pool.submit(first)
+        try:
+            assert cable.entered.wait(2)
+            waiting = pool.submit(contender)
+            assert attempted.wait(2)
+            assert not completed.wait(0.05)
+        finally:
+            cable.release.set()
+        holding.result(timeout=2)
+        waiting.result(timeout=2)
+
+
 @pytest.mark.parametrize("direct", [False, True])
-def test_output_waits_for_both_pages_and_pty_resize(monkeypatch, direct):
+def test_output_waits_for_both_pages_and_pty_resize(direct):
     board = Board(width=8, height=4)
-    board.host.attach(MemoryConnection())
-    entered, release, attempted, completed = (Event() for _ in range(4))
-    reflow_page = board.blitter.primary_page.reflow  # bittty reflows the primary page
-
-    def paused_reflow(width, height, cursor):
-        entered.set()  # Board dimensions changed, but pages have not.
-        assert release.wait(2)
-        return reflow_page(width, height, cursor)
-
-    monkeypatch.setattr(board.blitter.primary_page, "reflow", paused_reflow)
+    cable = StallingCable("resize")  # the last step: both pages are already resized
+    board.host.attach(cable)
 
     def output():
-        attempted.set()
         if direct:
             board.parser.feed("\x1b[6;12HX")
         else:
             board.feed_host_data(b"\x1b[6;12HX")
-        assert board.host.connection.resizes == [(6, 12)]
-        completed.set()
+        assert cable.resizes == [(6, 12)]
 
-    with ThreadPoolExecutor(2) as pool:
-        resizing = pool.submit(board.resize, 12, 6)
-        try:
-            assert entered.wait(2)
-            writing = pool.submit(output)
-            assert attempted.wait(2)
-            assert not completed.wait(0.05)
-        finally:
-            release.set()
-        resizing.result(timeout=2)
-        writing.result(timeout=2)
+    _contend(cable, lambda: board.resize(12, 6), output)
     assert board.blitter.primary_page.get_line_text(5).endswith("X")
     assert (board.blitter.alt_page.width, board.blitter.alt_page.height) == (12, 6)
 
 
-def test_resize_waits_for_entire_output_chunk(monkeypatch):
+def test_resize_waits_for_entire_output_chunk():
     board = Board(width=8, height=4)
-    entered, release, attempted, completed = (Event() for _ in range(4))
-    print_text = board.parser._print_text
+    cable = StallingCable("write")  # the first cursor report, mid-chunk
+    board.host.attach(cable)
 
-    def paused_print(text):
-        entered.set()
-        assert release.wait(2)
-        assert (board.width, board.height) == (8, 4)
-        print_text(text)
-
-    monkeypatch.setattr(board.parser, "_print_text", paused_print)
-
-    def resize():
-        attempted.set()
-        board.display.resize(4, 2)
-        completed.set()
-
-    with ThreadPoolExecutor(2) as pool:
-        writing = pool.submit(board.feed_host_data, b"abc\r\ndef")
-        try:
-            assert entered.wait(2)
-            resizing = pool.submit(resize)
-            assert attempted.wait(2)
-            assert not completed.wait(0.05)
-        finally:
-            release.set()
-        writing.result(timeout=2)
-        resizing.result(timeout=2)
-    assert board.capture_text() == "abc\ndef"
+    _contend(cable, lambda: board.feed_host_data(b"abc\x1b[6n\r\ndefgh\x1b[6n"), lambda: board.display.resize(4, 2))
+    assert cable.data == ["\x1b[1;4R", "\x1b[2;6R"]  # the whole chunk at the old width
 
 
 def test_host_resize_inside_feed_is_reentrant():
