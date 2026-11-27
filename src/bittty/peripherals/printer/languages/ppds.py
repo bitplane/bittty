@@ -9,14 +9,13 @@ from ._bytes import (
     _IBM_SPECIAL_BYTES,
 )
 from .control import LanguageControl
-from .mechanism import PrinterMechanism
-from .state import (
+from ..mechanism import PrinterMechanism
+from ..state import (
     PrintDirection,
     PrinterDensity,
     PrinterLanguage,
     PrinterScript,
     PrinterUnderline,
-    _PrinterLayoutCommand,
 )
 
 
@@ -25,6 +24,7 @@ class PpdsParser:
 
     def __init__(self, mechanism: PrinterMechanism, control: LanguageControl) -> None:
         self._mechanism = mechanism
+        self._carriage = mechanism.carriage
         self._control = control
         self._ibm_pending = bytearray()
         self._ibm_binary = bytearray()
@@ -95,23 +95,23 @@ class PpdsParser:
                 elif byte in (0x00, 0x13):
                     pass
                 elif byte == 0x07:
-                    self._mechanism.layout(_PrinterLayoutCommand.IBM_BELL)
+                    self._carriage.bell()
                 elif byte in (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D):
                     if byte in (0x0A, 0x0B, 0x0C, 0x0D):
                         self._set_ibm_line_double_width(False)
-                    self._mechanism.control(byte)
+                    self._carriage.control(byte)
                 elif byte == 0x0E:
                     self._set_ibm_line_double_width(True)
                 elif byte == 0x0F:
-                    self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 171)
+                    self._carriage.set_character_pitch(171)
                 elif byte == 0x11:
                     self._ibm_selected = True
                 elif byte == 0x12:
-                    self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 100)
+                    self._carriage.set_character_pitch(100)
                 elif byte in (0x14, 0x18):
                     self._set_ibm_line_double_width(False)
                     if byte == 0x18:
-                        self._mechanism.layout(_PrinterLayoutCommand.IBM_CANCEL_LINE)
+                        self._carriage.cancel_line()
                 else:
                     start = offset - 1
                     next_special = size
@@ -177,7 +177,7 @@ class PpdsParser:
                     self._dispatch_ibm_fixed()
             elif self._ibm_state == "form-length":
                 self._ibm_state = "ground"
-                self._mechanism.layout(_PrinterLayoutCommand.IBM_FORM_LENGTH_INCHES, byte)
+                self._carriage.set_form_length_inches(byte)
             elif self._ibm_state == "tab-list":
                 if byte == 0 or len(self._ibm_pending) >= self._ibm_expected:
                     self._dispatch_ibm_tabs()
@@ -201,7 +201,7 @@ class PpdsParser:
                     if count == 0:
                         self._ibm_state = "ground"
                         if self._ibm_command == ord("="):
-                            self._mechanism.font_download(b"")
+                            self._mechanism.load_font(b"")
         return offset
 
     def _begin_ibm_escape(self, command: int) -> None:
@@ -219,10 +219,10 @@ class PpdsParser:
             self._set_ibm_line_double_width(True)
         elif command == 0x0F:
             self._ibm_state = "ground"
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 171)
+            self._carriage.set_character_pitch(171)
         elif command == 0x07:
             self._ibm_state = "ground"
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_BELL)
+            self._carriage.bell()
         elif command in b"AIJNPQSUW35-_^" or command == ord("C"):
             self._ibm_expected = 1
             self._ibm_state = "fixed"
@@ -247,25 +247,25 @@ class PpdsParser:
         elif command == ord("H"):
             self._mechanism.set_rendition(double_strike=False)
         elif command == ord("O"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_PERFORATION_SKIP, 0)
+            self._carriage.set_perforation_skip(0)
         elif command == ord("R"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_RESET_TABS)
+            self._carriage.reset_tabs()
         elif command == ord("T"):
             self._mechanism.set_rendition(script=PrinterScript.NORMAL)
         elif command == ord("0"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, 27)
+            self._carriage.set_line_spacing(27)
         elif command == ord("1"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, 21)
+            self._carriage.set_line_spacing(21)
         elif command == ord("2"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, self._ibm_pending_line_spacing)
+            self._carriage.set_line_spacing(self._ibm_pending_line_spacing)
         elif command == ord("4"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_SET_TOP_OF_FORM)
+            self._carriage.set_top_of_form()
         elif command == ord("6"):
             self._ibm_character_set = 2
         elif command == ord("7"):
             self._ibm_character_set = 1
         elif command == ord(":"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 120)
+            self._carriage.set_character_pitch(120)
 
     def _dispatch_ibm_fixed(self) -> None:
         command = self._ibm_command
@@ -279,19 +279,19 @@ class PpdsParser:
             if value == 0:
                 self._ibm_state = "form-length"
             else:
-                self._mechanism.layout(_PrinterLayoutCommand.IBM_FORM_LENGTH_LINES, value)
+                self._carriage.set_form_length_lines(value)
         elif command == ord("I"):
             if value <= 7:
                 density = PrinterDensity.DRAFT if value in (0, 1, 4, 5) else PrinterDensity.NEAR_LETTER_QUALITY
                 self._mechanism.set_rendition(density=density)
                 self._ibm_downloaded_font = value >= 4
                 if value in (1, 5):
-                    self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 120)
+                    self._carriage.set_character_pitch(120)
         elif command == ord("J"):
             self._set_ibm_line_double_width(False)
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_VERTICAL_MOTION, value)
+            self._carriage.feed(value)
         elif command == ord("N"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_PERFORATION_SKIP, value)
+            self._carriage.set_perforation_skip(value)
         elif command == ord("P") and (enabled := self._ibm_toggle(value)) is not None:
             self._mechanism.set(proportional_spacing=enabled)
         elif command == ord("Q") and value in (3, 22):
@@ -306,9 +306,9 @@ class PpdsParser:
             self._set_ibm_line_double_width(False)
             self._set_ibm_continuous_double_width(enabled)
         elif command == ord("X"):
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_MARGINS, *parameters)
+            self._carriage.set_horizontal_margins(*parameters)
         elif command == ord("3"):
-            self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, value)
+            self._carriage.set_line_spacing(value)
         elif command == ord("5") and (enabled := self._ibm_toggle(value)) is not None:
             self._mechanism.set(carriage_return_new_line=enabled)
         elif command == ord("-") and (enabled := self._ibm_toggle(value)) is not None:
@@ -325,12 +325,10 @@ class PpdsParser:
         parameters = tuple(self._ibm_pending)
         self._ibm_pending.clear()
         self._ibm_state = "ground"
-        self._mechanism.layout(
-            _PrinterLayoutCommand.IBM_REPLACE_VERTICAL_TABS
-            if command == ord("B")
-            else _PrinterLayoutCommand.IBM_REPLACE_HORIZONTAL_TABS,
-            *parameters,
-        )
+        if command == ord("B"):
+            self._carriage.replace_vertical_tabs(*parameters)
+        else:
+            self._carriage.replace_horizontal_tabs(*parameters)
 
     def _consume_ibm_bracket(self, byte: int) -> None:
         self._ibm_pending.append(byte)
@@ -365,7 +363,7 @@ class PpdsParser:
             spacing = modes[2] >> 4
             height = modes[2] & 0x0F
             if spacing in (1, 2):
-                self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, 36 * spacing)
+                self._carriage.set_line_spacing(36 * spacing)
             if height in (1, 2):
                 self._ibm_double_height = height == 2
         if len(modes) >= 4:
@@ -379,9 +377,9 @@ class PpdsParser:
         self._ibm_binary.clear()
         self._ibm_state = "ground"
         if command == ord("="):
-            self._mechanism.font_download(data)
+            self._mechanism.load_font(data)
             return
-        if not self._mechanism.accepts_bit_images or not data:
+        if not data:
             return
         if command == ord("g"):
             mode = data[0]
@@ -406,7 +404,7 @@ class PpdsParser:
                 ord("Z"): (240, 8, False),
             }.get(command)
         if specification is not None and payload:
-            self._mechanism.bit_image(*specification, payload)
+            self._carriage.print_bit_image(*specification, payload)
 
     @staticmethod
     def _ibm_toggle(value: int) -> bool | None:
@@ -420,16 +418,10 @@ class PpdsParser:
         if self._ibm_line_double_width == enabled:
             return
         self._ibm_line_double_width = enabled
-        self._mechanism.layout(
-            _PrinterLayoutCommand.IBM_DOUBLE_WIDTH,
-            int(self._ibm_line_double_width or self._ibm_continuous_double_width),
-        )
+        self._carriage.set_double_width(self.double_width)
 
     def _set_ibm_continuous_double_width(self, enabled: bool) -> None:
         if self._ibm_continuous_double_width == enabled:
             return
         self._ibm_continuous_double_width = enabled
-        self._mechanism.layout(
-            _PrinterLayoutCommand.IBM_DOUBLE_WIDTH,
-            int(self._ibm_line_double_width or self._ibm_continuous_double_width),
-        )
+        self._carriage.set_double_width(self.double_width)

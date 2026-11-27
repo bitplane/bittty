@@ -6,13 +6,12 @@ from collections.abc import Callable
 
 from .crm import CrmDecoder
 from .dec_ppl import DecPplParser
-from .mechanism import PrinterMechanism
+from ..mechanism import PrinterMechanism
 from .ppds import PpdsParser
-from .state import (
+from ..state import (
     PrinterLanguage,
     PrinterSettings,
     VirtualPrinterState,
-    _PrinterLayoutCommand,
     _PrinterReportCommand,
 )
 
@@ -26,35 +25,21 @@ class _PrinterLanguageEngine:
 
     def __init__(
         self,
+        mechanism: PrinterMechanism,
         initial_language: PrinterLanguage,
         *,
         supports_proprinter_switching: bool,
-        on_printable: Callable[[bytes], None] | None = None,
-        on_control: Callable[[int], None] | None = None,
-        on_crm_token: Callable[[bytes, str], None] | None = None,
-        on_layout: Callable[[_PrinterLayoutCommand, tuple[int, ...]], None] | None = None,
-        on_report: Callable[[_PrinterReportCommand], None] | None = None,
-        on_bit_image: Callable[[int, int, bool, bytes], None] | None = None,
-        on_font_download: Callable[[bytes], None] | None = None,
-        on_reset: Callable[[], None] | None = None,
+        on_report: Callable[[_PrinterReportCommand], None],
     ) -> None:
+        self._mechanism = mechanism
         self._initial_language = initial_language
         self._supports_proprinter_switching = supports_proprinter_switching
-        self._mechanism = PrinterMechanism(
-            on_printable=on_printable,
-            on_control=on_control,
-            on_crm_token=on_crm_token,
-            on_layout=on_layout,
-            on_report=on_report,
-            on_bit_image=on_bit_image,
-            on_font_download=on_font_download,
-            on_reset=on_reset,
-        )
+        self.report = on_report
         self._language = initial_language
         self._saved_settings = PrinterSettings()  # parked while the IBM language runs
-        self._dec = DecPplParser(self._mechanism, self)
-        self._crm = CrmDecoder(self._mechanism, self)
-        self._ppds = PpdsParser(self._mechanism, self)
+        self._dec = DecPplParser(mechanism, self)
+        self._crm = CrmDecoder(mechanism, self)
+        self._ppds = PpdsParser(mechanism, self)
 
     # --- LanguageControl: what a parser may ask of the engine -------------- #
 
@@ -67,19 +52,21 @@ class _PrinterLanguageEngine:
         return self._supports_proprinter_switching
 
     def enter_ibm(self) -> None:
-        """DECIPEM: park the physical settings and hand the stream to PPDS."""
-        if self._language is PrinterLanguage.IBM_PROPRINTER:
-            return
+        """DECIPEM: park the physical settings and the DEC layout, and hand the stream to PPDS.
+
+        Only the DEC parser asks, so the printer is speaking DEC PPL.
+        """
         self._saved_settings = self._mechanism.settings
         self._ppds.reset()
-        self._mechanism.layout(_PrinterLayoutCommand.IBM_LANGUAGE_ENTER)
+        self._mechanism.carriage.enter_ibm_layout()
         self._language = PrinterLanguage.IBM_PROPRINTER
 
     def leave_ibm(self) -> None:
-        """Restore the parked settings and hand the stream back to DEC PPL."""
-        if self._language is not PrinterLanguage.IBM_PROPRINTER:
-            return
-        self._mechanism.layout(_PrinterLayoutCommand.IBM_LANGUAGE_LEAVE)
+        """Restore the parked settings and layout, and hand the stream back to DEC PPL.
+
+        Only the PPDS parser asks, so the printer is speaking IBM.
+        """
+        self._mechanism.carriage.leave_ibm_layout()
         self._mechanism.settings = self._saved_settings
         self._language = PrinterLanguage.DEC_PPL
         self._dec.reset()
@@ -103,8 +90,7 @@ class _PrinterLanguageEngine:
     def reset(self) -> None:
         """Apply a power-on reset and discard any partial input sequence."""
         self._language = self._initial_language
-        self._mechanism.settings = PrinterSettings()
-        self._mechanism.power_on_reset()
+        self._mechanism.power_on(self._language)
         self._dec.reset()
         self._crm.reset()
         self._ppds.reset()

@@ -706,12 +706,12 @@ def test_hpa_hpr_vpa_and_vpr_position_in_character_cells():
     printer = VirtualPrinter(page_geometry=_cell_geometry(10, 10))
     printer.write_bytes(b"\x1b[3`A\x1b[2aB\x1b[3dC\x1b[2eD\x1b[1dE")
 
-    a, b, c, d, e = printer.current_page.items
+    a, b, c, de = printer.current_page.items
     assert (a.bounds.left, a.bounds.top) == (2 * 2160, 0)
     assert (b.bounds.left, b.bounds.top) == (5 * 2160, 0)
     assert (c.bounds.left, c.bounds.top) == (6 * 2160, 2 * 3600)
-    assert (d.bounds.left, d.bounds.top) == (7 * 2160, 4 * 3600)
-    assert e.bounds.top == 4 * 3600  # VPA cannot move backwards.
+    # VPA cannot move backwards, so E follows D on its line.
+    assert (de.data, de.bounds.left, de.bounds.top) == (b"DE", 7 * 2160, 4 * 3600)
 
 
 def test_lining_attributes_materialize_hpa_and_hpr_motion_as_page_spans():

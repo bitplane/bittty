@@ -44,7 +44,6 @@ _DEC_SPECIAL_BYTES = (
     b"\x9e",
     b"\x9f",
 )
-_NON_PRINTABLE_BYTES = bytes(range(0x20)) + b"\x7f" + bytes(range(0x80, 0xA0))
 _MAX_CSI = 128
 _IBM_BRACKET_LENGTH_COMMANDS = b"@AFKTZ\\ghim"
 _IBM_SPECIAL_BYTES = tuple(

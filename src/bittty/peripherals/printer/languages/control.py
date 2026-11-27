@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .state import PrinterLanguage
+from ..state import PrinterLanguage, _PrinterReportCommand
 
 
 class LanguageControl(Protocol):
@@ -19,3 +19,6 @@ class LanguageControl(Protocol):
     def enter_ibm(self) -> None: ...
 
     def leave_ibm(self) -> None: ...
+
+    def report(self, command: _PrinterReportCommand) -> None:
+        """Ask the printer to answer the host."""

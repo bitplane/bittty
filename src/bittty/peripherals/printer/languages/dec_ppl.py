@@ -23,8 +23,8 @@ from ._bytes import (
     _VTS,
 )
 from .control import LanguageControl
-from .mechanism import PrinterMechanism
-from .state import (
+from ..mechanism import PrinterMechanism
+from ..state import (
     _ASCII,
     _ISO_LATIN_1,
     PrintDirection,
@@ -34,9 +34,7 @@ from .state import (
     PrinterLanguage,
     PrinterRendition,
     PrinterScript,
-    PrinterSettings,
     PrinterUnderline,
-    _PrinterLayoutCommand,
     _PrinterReportCommand,
 )
 
@@ -46,6 +44,7 @@ class DecPplParser:
 
     def __init__(self, mechanism: PrinterMechanism, control: LanguageControl) -> None:
         self._mechanism = mechanism
+        self._carriage = mechanism.carriage
         self._control = control
         self._scs_gset = 0
         self._scs_size = 94
@@ -74,7 +73,7 @@ class DecPplParser:
             offset += 1
 
             if byte in _BASIC_CONTROLS:
-                self._mechanism.control(byte)
+                self._carriage.control(byte)
             elif byte == _SO:
                 self._invoke_gl(1)
             elif byte == _SI:
@@ -82,15 +81,15 @@ class DecPplParser:
             elif byte == _NEL:
                 self._csi.clear()
                 self._dec_state = "ground"
-                self._mechanism.control(byte)
-            elif byte in (_HTS, _VTS):
+                self._carriage.next_line()
+            elif byte == _HTS:
                 self._csi.clear()
                 self._dec_state = "ground"
-                self._mechanism.layout(
-                    _PrinterLayoutCommand.SET_HORIZONTAL_TAB_HERE
-                    if byte == _HTS
-                    else _PrinterLayoutCommand.SET_VERTICAL_TAB_HERE
-                )
+                self._carriage.set_horizontal_tab_here()
+            elif byte == _VTS:
+                self._csi.clear()
+                self._dec_state = "ground"
+                self._carriage.set_vertical_tab_here()
             elif byte in (_SS2, _SS3):
                 self._csi.clear()
                 self._dec_state = "ground"
@@ -127,19 +126,19 @@ class DecPplParser:
                 elif byte == ord("%"):
                     self._dec_state = "percent"
                 elif byte == ord("E"):
-                    self._mechanism.control(_NEL)
+                    self._carriage.next_line()
                     self._dec_state = "ground"
                 elif byte in (ord("H"), ord("1")):
-                    self._mechanism.layout(_PrinterLayoutCommand.SET_HORIZONTAL_TAB_HERE)
+                    self._carriage.set_horizontal_tab_here()
                     self._dec_state = "ground"
                 elif byte in (ord("J"), ord("3")):
-                    self._mechanism.layout(_PrinterLayoutCommand.SET_VERTICAL_TAB_HERE)
+                    self._carriage.set_vertical_tab_here()
                     self._dec_state = "ground"
                 elif byte == ord("2"):
-                    self._mechanism.layout(_PrinterLayoutCommand.CLEAR_HORIZONTAL_TABS)
+                    self._carriage.clear_horizontal_tabs()
                     self._dec_state = "ground"
                 elif byte == ord("4"):
-                    self._mechanism.layout(_PrinterLayoutCommand.CLEAR_VERTICAL_TABS)
+                    self._carriage.clear_vertical_tabs()
                     self._dec_state = "ground"
                 elif byte in (ord("N"), ord("O")):
                     self._single_shift(2 if byte == ord("N") else 3)
@@ -151,8 +150,7 @@ class DecPplParser:
                     self._invoke_gr({ord("~"): 1, ord("}"): 2, ord("|"): 3}[byte])
                     self._dec_state = "ground"
                 elif byte == ord("c"):
-                    self._mechanism.settings = PrinterSettings()
-                    self._mechanism.power_on_reset()
+                    self._mechanism.power_on(PrinterLanguage.DEC_PPL)
                     self._dec_state = "ground"
                 elif byte == _ESC:
                     pass
@@ -296,7 +294,7 @@ class DecPplParser:
             secondary = body.startswith(b">")
             parameters = self._numeric_parameters(body[1:] if secondary else body)
             if parameters is not None and (not parameters or parameters == [0]):
-                self._mechanism.report(
+                self._control.report(
                     _PrinterReportCommand.SECONDARY_ATTRIBUTES
                     if secondary
                     else _PrinterReportCommand.PRIMARY_ATTRIBUTES
@@ -322,7 +320,7 @@ class DecPplParser:
                     6: _PrinterReportCommand.CURSOR_POSITION,
                 }.get(parameter)
             if command is not None:
-                self._mechanism.report(command)
+                self._control.report(command)
             return
 
         if final in (ord("h"), ord("l")):
@@ -336,7 +334,6 @@ class DecPplParser:
                     self._mechanism.set(control_representation=enabled)
                 elif not private and parameter == 11:
                     self._mechanism.set(position_unit_mode=enabled)
-                    self._mechanism.layout(_PrinterLayoutCommand.POSITION_UNIT_MODE, int(enabled))
                 elif not private and parameter == 20:
                     self._mechanism.set(line_feed_new_line=enabled)
                 elif private and parameter == 7:
@@ -372,40 +369,38 @@ class DecPplParser:
         if final == ord("p") and body.endswith(b"!"):
             parameters = self._numeric_parameters(body[:-1])
             if parameters is not None:
-                self._mechanism.settings = PrinterSettings()
-                self._mechanism.power_on_reset()
+                self._mechanism.power_on(PrinterLanguage.DEC_PPL)
             return
 
         parameters = self._numeric_parameters_preserving_zeros(body)
         if parameters is None:
             return
         parameter = parameters[0] if parameters else 0
+        carriage = self._carriage
         if final == ord("w"):
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_PITCH, parameter)
+            carriage.set_horizontal_pitch(parameter)
         elif final == ord("z"):
-            self._mechanism.layout(_PrinterLayoutCommand.VERTICAL_PITCH, parameter)
+            carriage.set_vertical_pitch(parameter)
         elif final == ord("t"):
-            self._mechanism.layout(_PrinterLayoutCommand.PAGE_LENGTH, parameter)
+            carriage.set_page_length(parameter)
         elif final == ord("s"):
-            margins = (parameters + [0, 0])[:2]
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_MARGINS, *margins)
+            carriage.set_horizontal_margins(*(parameters + [0, 0])[:2])
         elif final == ord("r"):
-            margins = (parameters + [0, 0])[:2]
-            self._mechanism.layout(_PrinterLayoutCommand.VERTICAL_MARGINS, *margins)
+            carriage.set_vertical_margins(*(parameters + [0, 0])[:2])
         elif final == ord("`"):
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_ABSOLUTE, parameter)
+            carriage.horizontal_absolute(parameter)
         elif final == ord("a"):
-            self._mechanism.layout(_PrinterLayoutCommand.HORIZONTAL_RELATIVE, parameter)
+            carriage.horizontal_relative(parameter)
         elif final == ord("d"):
-            self._mechanism.layout(_PrinterLayoutCommand.VERTICAL_ABSOLUTE, parameter)
+            carriage.vertical_absolute(parameter)
         elif final == ord("e"):
-            self._mechanism.layout(_PrinterLayoutCommand.VERTICAL_RELATIVE, parameter)
+            carriage.vertical_relative(parameter)
         elif final == ord("u") and body:
-            self._mechanism.layout(_PrinterLayoutCommand.SET_HORIZONTAL_TABS, *parameters[:16])
+            carriage.set_horizontal_tabs(*parameters[:16])
         elif final == ord("v") and body:
-            self._mechanism.layout(_PrinterLayoutCommand.SET_VERTICAL_TABS, *parameters[:16])
+            carriage.set_vertical_tabs(*parameters[:16])
         elif final == ord("g"):
-            self._mechanism.layout(_PrinterLayoutCommand.CLEAR_TABS, *(parameters or [0]))
+            carriage.clear_tabs(*(parameters or [0]))
 
     def _apply_sgr(self, parameters: list[int], *, private: bool) -> None:
         rendition = self._mechanism.settings.rendition
