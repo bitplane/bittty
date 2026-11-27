@@ -234,13 +234,14 @@ def test_malformed_sgr_mouse_report_is_not_intercepted():
 @pytest.mark.parametrize(
     ("sequence", "expected"),
     [
-        ("\033[<8;2;3M", (2, 3, 0, "press", {"meta"})),
-        ("\033[<32;4;5M", (4, 5, 0, "move", set())),
+        ("\033[<8;2;3M", "\033[<8;2;3M"),  # meta press, re-encoded as it came
+        ("\033[<32;4;5M", "\033[<35;4;5M"),  # motion with no button held: a move, not a press
     ],
 )
 def test_sgr_mouse_meta_and_motion_decode(sequence, expected):
     term = StdioTerminal()
-    seen = []
-    term.board.display.input_mouse = lambda *args: seen.append(args)
+    wire = MemoryConnection()
+    term.board.host.attach(wire)
+    term.board.parser.feed("\x1b[?1003h\x1b[?1006h")  # any-motion tracking, SGR reports
     assert term.handle_sgr_mouse_sequence(sequence) is True
-    assert seen == [expected]
+    assert wire.data == [expected]

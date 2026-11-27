@@ -1,4 +1,4 @@
-"""StdioTerminal — the reference terminal, tested without a real tty.
+"""StdioTerminal — the reference terminal, tested without a real tty except where the probe needs one.
 
 Construction allocates no PTY and spawns no process (that happens in start_process),
 so these exercise the composition and the Display hooks in isolation.
@@ -6,11 +6,13 @@ so these exercise the composition and the Display hooks in isolation.
 
 import os
 import shutil
+import sys
+import tty
 
-from bittty import TerminalCaps
-from bittty.connections import MemoryConnection
+from bittty import MemoryConnection, TerminalCaps
 from bittty.parser import Parser
 from bittty.terminals import StdioTerminal, Terminal
+from bittty.terminals.probe import PROBE_QUERY
 
 
 def test_is_a_terminal_composing_a_board():
@@ -120,16 +122,28 @@ def test_grapheme_mode_is_mirrored_and_deduplicated(capsys):
     assert display.host_grapheme_clustering is False
 
 
+def wired(display):
+    """Plug a memory cable into the display's host port: its data is what the child receives."""
+    wire = MemoryConnection()
+    display.board.host.attach(wire)
+    return wire
+
+
 def test_probe_synchronizes_initially_set_grapheme_mode(monkeypatch, capsys):
-    display = StdioTerminal()
-    monkeypatch.setattr(
-        "bittty.terminals.stdio.probe_caps",
-        lambda *args, **kwargs: TerminalCaps(grapheme_mode="set"),
-    )
+    # The outer terminal is a real pty whose only answers are "2027 is set" and DA1.
+    master, slave = os.openpty()
+    try:
+        tty.setraw(slave)
+        os.write(master, b"\033[?2027;1$y\033[?62;c")
+        monkeypatch.setattr(sys, "stdin", os.fdopen(slave, "rb", buffering=0, closefd=False))
+        display = StdioTerminal()
 
-    display.probe_capabilities()
+        display.probe_capabilities()
+    finally:
+        os.close(master)
+        os.close(slave)
 
-    assert capsys.readouterr().out == "\033[?2027l"
+    assert capsys.readouterr().out == PROBE_QUERY + "\033[?2027l"
     assert display.initial_grapheme_clustering is True
     assert display.host_grapheme_clustering is False
     assert display.board.modes.mode_status(True, 2027) == 2
@@ -157,17 +171,17 @@ def test_unsupported_grapheme_mode_is_not_mirrored(capsys):
 
 def test_handle_sgr_mouse_sequence_reinjects():
     display = StdioTerminal()
-    connection = MemoryConnection()
-    display.board.host.attach(connection)
+    wire = wired(display)
     display.board.parser.feed("\x1b[?1000h\x1b[?1006h")  # the child asks for SGR mouse reports
 
     assert display.handle_sgr_mouse_sequence("\033[<0;10;5M") is True  # left press at (10,5)
-    assert connection.data[-1] == "\x1b[<0;10;5M"
+    assert wire.data == ["\033[<0;10;5M"]
 
     assert display.handle_sgr_mouse_sequence("\033[<16;3;4m") is True  # ctrl release
-    assert connection.data[-1] == "\x1b[<16;3;4m"
+    assert wire.data[1:] == ["\033[<16;3;4m"]
 
     assert display.handle_sgr_mouse_sequence("garbage") is False  # not a mouse report
+    assert len(wire.data) == 2
 
 
 def test_shell_detection_returns_something():
@@ -178,65 +192,60 @@ def test_shell_detection_returns_something():
 def test_lone_escape_keypress_is_flushed_next_tick():
     """A bare ESC held by the input parser must reach the child on the idle tick."""
     display = StdioTerminal()
-    sent = []
-    display.board.input = sent.append
+    wire = wired(display)
 
     display.handle_input("\033")  # could be the start of a sequence: held
-    assert sent == []
+    assert wire.data == []
 
     display.flush_pending_input()  # input loop found nothing more: it was a keypress
-    assert sent == ["\033"]
+    assert wire.data == ["\033"]
 
     display.flush_pending_input()  # idempotent when empty
-    assert sent == ["\033"]
+    assert wire.data == ["\033"]
 
 
 def test_control_keystrokes_pass_through():
     """Ctrl+C, Ctrl+X, Ctrl+Z (CAN/SUB) and friends reach the child intact."""
     display = StdioTerminal()
-    sent = []
-    display.board.input = sent.append
+    wire = wired(display)
 
     for ch in ("\x03", "\x18", "\x1a", "\t", "\r", "\x7f"):
         display.handle_input(ch)
-    assert sent == ["\x03", "\x18", "\x1a", "\t", "\r", "\x7f"]
+    assert wire.data == ["\x03", "\x18", "\x1a", "\t", "\r", "\x7f"]
 
 
 def test_unknown_escape_sequences_forward_verbatim():
     """Arrow keys and other host sequences we don't intercept reach the child whole."""
     display = StdioTerminal()
-    sent = []
-    display.board.input = sent.append
+    wire = wired(display)
 
     display.handle_input("\033[A")  # up arrow, one read
     for ch in "\033[1;5C":  # ctrl+right, dribbled char by char
         display.handle_input(ch)
-    assert sent == ["\033[A", "\033[1;5C"]
+    assert wire.data == ["\033[A", "\033[1;5C"]
 
 
 def test_split_mouse_report_still_reassembles():
     """A mouse report split across reads is held and re-injected whole."""
     display = StdioTerminal()
-    connection = MemoryConnection()
-    display.board.host.attach(connection)
+    wire = wired(display)
     display.board.parser.feed("\x1b[?1000h\x1b[?1006h")
 
     display.handle_input("\033[<0;3;")
-    assert connection.data == []
+    assert wire.data == []
     display.handle_input("4M")
-    assert connection.data == ["\x1b[<0;3;4M"]
+    assert wire.data == ["\033[<0;3;4M"]
 
 
 def test_host_focus_events_reach_the_board_and_child():
     """CSI I / CSI O from the host set the board's focus register."""
     display = StdioTerminal()
-    typed = []
-    display.board.input = typed.append
+    wire = wired(display)
 
     display.handle_input("ab\033[Ocd")
     assert display.board.focused is False
     assert display.dirty is True
-    assert typed == ["ab", "cd"]  # surrounding keystrokes still delivered
+    assert wire.data == ["ab", "cd"]  # surrounding keystrokes still delivered
 
     display.handle_input("\033[I")
     assert display.board.focused is True
@@ -278,9 +287,10 @@ def test_handle_resize_tracks_the_outer_terminal():
 def test_resize_keeps_a_positive_viewport(monkeypatch):
     display = StdioTerminal()
     display.reserved_rows = 2
-    monkeypatch.setattr(shutil, "get_terminal_size", lambda: os.terminal_size((0, 1)))
+    monkeypatch.setenv("COLUMNS", "10")
+    monkeypatch.setenv("LINES", "1")  # fewer lines than the chrome reserves
     display.handle_resize()
-    assert (display.board.width, display.board.height) == (1, 1)
+    assert (display.board.width, display.board.height) == (10, 1)
 
 
 def test_render_repaints_only_dirty_rows():

@@ -5,6 +5,7 @@ import pytest
 from bittty import VT220, Board, KeyEvent, MemoryConnection
 from bittty import KeyModifiers as M
 from bittty.present import Bell
+from tests.unit.helpers import Recorder
 
 
 def board_with_flags(flags=31, model=None):
@@ -92,13 +93,13 @@ def test_release_has_no_local_echo_or_margin_bell():
     board, connection = board_with_flags()
     board.parser.feed("\x1b[12l\x1b[?44h")
     before = board.capture_text()
-    events = []
-    board.present = events.append
+    recorder = Recorder()
+    board.display.attach(recorder)
     board.cursor.x = 9
     board.input_key_event(KeyEvent("a", event_type="release", text="a"))
     assert board.capture_text() == before
     assert "".join(connection.data) == "\x1b[97;1:3u"
-    assert not any(isinstance(event, Bell) for event in events)
+    assert not any(isinstance(event, Bell) for event in recorder.events)
 
 
 def test_enhanced_enter_still_performs_local_echo():

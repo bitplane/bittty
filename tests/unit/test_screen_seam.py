@@ -263,7 +263,8 @@ async def test_stopping_the_child_is_not_an_exit():
 
 
 def test_a_terminal_can_be_given_a_board_and_fits_it_to_the_venue(monkeypatch):
-    monkeypatch.setattr("shutil.get_terminal_size", lambda: os.terminal_size((30, 7)))
+    monkeypatch.setenv("COLUMNS", "30")
+    monkeypatch.setenv("LINES", "7")
     board = Board(width=10, height=3)
     terminal = StdioTerminal(board)
     assert terminal.board is board

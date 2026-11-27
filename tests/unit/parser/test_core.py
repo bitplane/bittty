@@ -180,9 +180,9 @@ def test_string_size_limit_includes_delimiters(board, split, title, accepted):
 @pytest.mark.parametrize("payload", ["R" * 40, "P0123456" * 10])
 def test_discarded_osc_payload_cannot_become_linux_palette_command(board, payload):
     parser = Parser(board, max_string_size=8)
-    operations = []
-    parser.emit = operations.append
+    colors, generation = list(board.palette.colors), board.palette.generation
     parser.feed("\x1b]2;" + "x" * 20)
     parser.feed(payload + "\x07visible")
-    assert not any(op.name.startswith("LINUX_PALETTE") for op in operations)
+    assert board.palette.generation == generation  # every palette operation bumps it
+    assert board.palette.colors == colors
     assert board.capture_text() == "visible"

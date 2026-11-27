@@ -10,6 +10,7 @@ from bittty import Board, KeyEvent, KeyModifiers
 from bittty.connections import MemoryConnection
 from bittty.model import BITTTY, KITTY, VT100, VT220, VT510, XTERM
 from bittty.terminals import StdioTerminal
+from tests.unit.helpers import Recorder
 
 
 def driver(model=BITTTY):
@@ -141,14 +142,14 @@ def test_auto_repeat_filters_only_explicit_repeats(model):
 
 def test_auto_repeat_filter_precedes_echo_bells_and_kitty_encoding():
     board, wire = driver()
-    events = []
-    board.present = events.append
+    recorder = Recorder()
+    board.display.attach(recorder)
     board.feed_host_data(b"\x1b[12l\x1b[?44h\x1b[?8l\x1b[>31u")
     board.cursor.x = board.width - 1
-    events.clear()
+    recorder.events.clear()
     board.input_key_event(KeyEvent("a", event_type="repeat", text="a"))
     assert wire.data == []
-    assert events == []
+    assert recorder.events == []
     assert board.capture_text() == ""
     board.input_key_event(KeyEvent("a", event_type="release"))
     assert wire.text == "\x1b[97;1:3u"

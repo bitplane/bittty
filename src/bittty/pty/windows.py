@@ -17,6 +17,11 @@ from .base import PTY
 logger = logging.getLogger(__name__)
 
 
+def environment_block(env: dict[str, str]) -> str:
+    """winpty takes the environment as a null-separated "KEY=VALUE" block."""
+    return "".join(f"{key}={value}\0" for key, value in env.items())
+
+
 class WinptyFileWrapper:
     """File-like wrapper for winpty.PTY to work with base PTY class."""
 
@@ -132,11 +137,8 @@ class WindowsPTY(PTY):
         if self.closed:
             raise OSError("PTY is closed")
 
-        # winpty takes the environment as a null-separated "KEY=VALUE" block
         env = self.environment() if env is None else env
-        env_string = "".join(f"{key}={value}\0" for key, value in env.items())
-
-        self._pty.spawn(command, env=env_string)
+        self._pty.spawn(command, env=environment_block(env))
 
         # Return a process-like object that provides compatibility with subprocess.Popen
         process = WinptyProcessWrapper(self._pty)

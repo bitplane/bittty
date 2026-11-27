@@ -1,105 +1,22 @@
-"""Test Windows PTY environment string formatting."""
+"""The environment block winpty is handed when spawning a child."""
 
-from unittest.mock import Mock, patch
-
-import pytest
-
-from bittty.pty.windows import WindowsPTY
+from bittty.pty.windows import environment_block
 
 
-@pytest.mark.windows
-def test_env_dict_to_string_conversion():
-    """Test that env dict is converted to correct null-separated string format."""
+def test_environment_is_null_separated_key_value_pairs():
+    env = {"PATH": "/bin", "USER": "test", "HOME": "/home/test"}
 
-    # Mock winpty to avoid actual PTY creation
-    mock_winpty = Mock()
-    mock_pty = Mock()
-    mock_winpty.PTY.return_value = mock_pty
+    block = environment_block(env)
 
-    with patch("bittty.pty.windows.winpty", mock_winpty):
-        pty = WindowsPTY(24, 80)
-
-        # Test with env dict
-        test_env = {"PATH": "/bin", "USER": "test", "HOME": "/home/test"}
-
-        # Mock the spawn method to capture the env string
-        spawn_calls = []
-
-        def capture_spawn(command, env):
-            spawn_calls.append((command, env))
-
-        mock_pty.spawn = capture_spawn
-
-        pty.spawn_process("cmd.exe", env=test_env)
-
-        # Check the call was made
-        assert len(spawn_calls) == 1
-        command, env_string = spawn_calls[0]
-
-        assert command == "cmd.exe"
-
-        # Parse the env string back to verify format
-        env_parts = env_string.rstrip("\0").split("\0")
-        reconstructed_env = {}
-        for part in env_parts:
-            key, value = part.split("=", 1)
-            reconstructed_env[key] = value
-
-        assert reconstructed_env == test_env
+    assert block == "PATH=/bin\0USER=test\0HOME=/home/test\0"
+    assert dict(part.split("=", 1) for part in block.rstrip("\0").split("\0")) == env
 
 
-@pytest.mark.windows
-def test_empty_env_string():
-    """An empty environment is an empty block."""
-
-    mock_winpty = Mock()
-    mock_pty = Mock()
-    mock_winpty.PTY.return_value = mock_pty
-
-    with patch("bittty.pty.windows.winpty", mock_winpty):
-        pty = WindowsPTY(24, 80)
-
-        spawn_calls = []
-
-        def capture_spawn(command, env):
-            spawn_calls.append((command, env))
-
-        mock_pty.spawn = capture_spawn
-
-        pty.spawn_process("cmd.exe", env={})
-
-        assert len(spawn_calls) == 1
-        command, env_string = spawn_calls[0]
-        assert command == "cmd.exe"
-        assert env_string == ""
+def test_empty_environment_is_an_empty_block():
+    assert environment_block({}) == ""
 
 
-@pytest.mark.windows
-def test_env_with_special_chars():
-    """Test env vars with special characters are handled correctly."""
+def test_values_with_special_characters_pass_through_unchanged():
+    env = {"PATH": "C:\\Program Files;C:\\Windows", "TEMP": "C:\\Temp\\with spaces"}
 
-    mock_winpty = Mock()
-    mock_pty = Mock()
-    mock_winpty.PTY.return_value = mock_pty
-
-    with patch("bittty.pty.windows.winpty", mock_winpty):
-        pty = WindowsPTY(24, 80)
-
-        spawn_calls = []
-
-        def capture_spawn(command, env):
-            spawn_calls.append((command, env))
-
-        mock_pty.spawn = capture_spawn
-
-        # Test with special chars
-        test_env = {"PATH": "C:\\Program Files;C:\\Windows", "TEMP": "C:\\Temp\\with spaces"}
-
-        pty.spawn_process("cmd.exe", env=test_env)
-
-        command, env_string = spawn_calls[0]
-
-        # Verify the string contains the expected format
-        assert "PATH=C:\\Program Files;C:\\Windows" in env_string
-        assert "TEMP=C:\\Temp\\with spaces" in env_string
-        assert env_string.endswith("\0")
+    assert environment_block(env) == "PATH=C:\\Program Files;C:\\Windows\0TEMP=C:\\Temp\\with spaces\0"

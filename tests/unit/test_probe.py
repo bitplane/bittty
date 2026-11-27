@@ -1,8 +1,11 @@
-"""Phase 4: capability probing — parsing and env fallback (tty-free)."""
+"""Phase 4: capability probing — parsing and env fallback (on a real pty pair)."""
+
+import os
+import threading
+import tty as tty_module
 
 import pytest
 
-import bittty.terminals.probe as probe_module
 from bittty.caps import TerminalCaps
 from bittty.terminals.probe import PROBE_QUERY, color_depth_from_env, parse_probe_replies, probe_caps
 
@@ -44,40 +47,53 @@ def test_probe_non_tty_returns_env_caps():
     assert written == []  # no query emitted on a non-tty
 
 
-def test_probe_reads_width_replies_until_da(monkeypatch):
-    reply = b"\x1b[1;1R\x1b[1;3R\x1b[?62;c"
-    monkeypatch.setattr(probe_module.os, "isatty", lambda fd: True)
-    monkeypatch.setattr(probe_module.select, "select", lambda *args: ([7], [], []))
-    monkeypatch.setattr(probe_module.os, "read", lambda fd, size: reply)
+@pytest.fixture
+def tty():
+    """A real pty pair in raw mode: the probe reads the slave, the test answers on the master."""
+    master, slave = os.openpty()
+    tty_module.setraw(slave)
+    yield master, slave
+    os.close(master)
+    os.close(slave)
+
+
+def test_probe_reads_width_replies_until_da(tty):
+    master, slave = tty
     written = []
 
-    caps = probe_caps(7, written.append, {}, timeout=0.1)
+    def answer(query):
+        written.append(query)
+        os.write(master, b"\x1b[1;1R\x1b[1;3R\x1b[?62;c")
+
+    caps = probe_caps(slave, answer, {}, timeout=2.0)
 
     assert caps.ambiguous_width == 2
     assert caps.grapheme_mode == "unsupported"
     assert written == [PROBE_QUERY]
 
 
-def test_probe_timeout_keeps_width_unknown(monkeypatch):
-    monkeypatch.setattr(probe_module.os, "isatty", lambda fd: True)
-    monkeypatch.setattr(probe_module.select, "select", lambda *args: ([], [], []))
+def test_probe_timeout_keeps_width_unknown(tty):
+    _, slave = tty
     written = []
 
-    caps = probe_caps(7, written.append, {}, timeout=0.1)
+    caps = probe_caps(slave, written.append, {}, timeout=0.1)
 
     assert caps.ambiguous_width is None
     assert caps.grapheme_mode == "unsupported"
     assert written == [PROBE_QUERY]
 
 
-def test_probe_does_not_consume_reply_shaped_paste_or_terminate_on_it(monkeypatch):
+def test_probe_does_not_consume_reply_shaped_paste_or_terminate_on_it(tty):
+    master, slave = tty
     pasted = b"\x1b[200~\x1b[?31u\x1b[?62;c\x1b[201~"
-    chunks = iter((pasted, b"\x1b[?5u\x1b[?62;c"))
-    monkeypatch.setattr(probe_module.os, "isatty", lambda fd: True)
-    monkeypatch.setattr(probe_module.select, "select", lambda *args: ([7], [], []))
-    monkeypatch.setattr(probe_module.os, "read", lambda fd, size: next(chunks))
+
+    def answer(query):
+        # The paste arrives first; the real replies follow in a later read.
+        os.write(master, pasted)
+        threading.Timer(0.1, os.write, (master, b"\x1b[?5u\x1b[?62;c")).start()
+
     typed = []
-    caps = probe_caps(7, lambda data: None, {}, timeout=0.1, on_input=typed.append)
+    caps = probe_caps(slave, answer, {}, timeout=2.0, on_input=typed.append)
     assert caps.kitty_keyboard_flags == 5
     assert typed == [pasted]
 

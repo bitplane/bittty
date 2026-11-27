@@ -6,8 +6,6 @@ terminal given one keeps the rows the board sends it, and can show history above
 the screen, held still while output arrives.
 """
 
-import os
-
 import pytest
 
 from bittty import Board, MemoryConnection
@@ -393,7 +391,8 @@ def test_coming_back_to_the_live_screen_damages_every_row(back):
 
 @pytest.fixture
 def stdio(monkeypatch):
-    monkeypatch.setattr("shutil.get_terminal_size", lambda: os.terminal_size((10, 3)))
+    monkeypatch.setenv("COLUMNS", "10")
+    monkeypatch.setenv("LINES", "3")
     board = Board(width=10, height=3)
     wire = MemoryConnection()
     board.host.attach(wire)
@@ -428,7 +427,8 @@ def test_typing_returns_to_the_live_screen(stdio, typed):
 
 
 def test_without_a_store_shift_page_up_goes_to_the_child(monkeypatch):
-    monkeypatch.setattr("shutil.get_terminal_size", lambda: os.terminal_size((10, 3)))
+    monkeypatch.setenv("COLUMNS", "10")
+    monkeypatch.setenv("LINES", "3")
     board = Board(width=10, height=3)
     wire = MemoryConnection()
     board.host.attach(wire)
@@ -504,7 +504,8 @@ def test_when_the_child_lets_go_of_the_mouse_the_wheel_is_kept_captured(stdio, c
 
 
 def test_without_a_scrollback_the_mouse_is_left_to_the_outer_terminal(monkeypatch, capsys):
-    monkeypatch.setattr("shutil.get_terminal_size", lambda: os.terminal_size((10, 3)))
+    monkeypatch.setenv("COLUMNS", "10")
+    monkeypatch.setenv("LINES", "3")
     terminal = StdioTerminal(Board(width=10, height=3))
     terminal.setup_terminal()
     assert "\x1b[?1000h" not in capsys.readouterr().out
