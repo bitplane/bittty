@@ -1,7 +1,7 @@
 """Capability probing for the stdio terminal.
 
 Ask the real outer terminal what it can do, then hand a TerminalCaps up to the
-backend. Uses a DA1-terminated handshake: fire all the queries plus a Primary DA
+board. Uses a DA1-terminated handshake: fire all the queries plus a Primary DA
 request, then read until the (universally answered) DA reply arrives, so optional
 queries that go unanswered never make us hang. Non-tty or timeout ⇒ env/config
 caps only.

@@ -1,4 +1,4 @@
-"""Bounded input framing and Kitty decoding for a terminal-hosted frontend."""
+"""Bounded input framing and Kitty decoding for a terminal-hosted chrome."""
 
 import codecs
 import re

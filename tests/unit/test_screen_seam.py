@@ -232,7 +232,7 @@ async def test_a_stream_reaching_its_end_is_a_child_exit_with_no_status():
     await _until(lambda: recorder.of(ChildExited))
     assert recorder.of(ChildExited) == [ChildExited(None)]
     assert board.capture_text() == "bye"
-    assert board.pty is None
+    assert board.host.connection is None
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")

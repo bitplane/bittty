@@ -8,7 +8,7 @@ def test_decbkm_default_mode():
     board = Board(width=20, height=5)
 
     connection = MemoryConnection()  # records what the board sends the host
-    board.pty = connection
+    board.host.attach(connection)
     sent_data = connection.data
 
     # Send backspace key
@@ -24,7 +24,7 @@ def test_decbkm_set_bs_mode():
     parser = board.parser
 
     connection = MemoryConnection()  # records what the board sends the host
-    board.pty = connection
+    board.host.attach(connection)
     sent_data = connection.data
 
     # Set DECBKM mode (ESC [ ? 67 h)
@@ -43,7 +43,7 @@ def test_decbkm_reset_to_del():
     parser = board.parser
 
     connection = MemoryConnection()  # records what the board sends the host
-    board.pty = connection
+    board.host.attach(connection)
     sent_data = connection.data
 
     # Set DECBKM mode first

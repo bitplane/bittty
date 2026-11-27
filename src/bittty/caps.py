@@ -1,6 +1,6 @@
 """TerminalCaps: physical facts about the real terminal, pushed *up* by the chrome.
 
-The backend answers the child's physical-fact queries (window/cell pixel size,
+The board answers the child's physical-fact queries (window/cell pixel size,
 background colour) from these and uses the destination's measured ambiguous
 character width when a terminal (chrome) has supplied it. Every field defaults
 to "unknown" (None / "unknown"), meaning "change nothing" — so a board with no
@@ -53,5 +53,5 @@ class TerminalCaps:
 
     @classmethod
     def unknown(cls) -> TerminalCaps:
-        """Caps that assert nothing — the backend keeps its current behaviour."""
+        """Caps that assert nothing — the board keeps its current behaviour."""
         return cls()

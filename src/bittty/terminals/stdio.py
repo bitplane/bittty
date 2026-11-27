@@ -239,7 +239,7 @@ class StdioTerminal(Terminal):
     # --- rendering --- #
 
     def probe_capabilities(self) -> None:
-        """Ask the outer terminal what it can do and push TerminalCaps to the backend."""
+        """Ask the outer terminal what it can do and push TerminalCaps to the board."""
 
         def write(data: str) -> None:
             sys.stdout.write(data)
@@ -366,7 +366,7 @@ class StdioTerminal(Terminal):
         return True
 
     def handle_focus(self, focused: bool) -> None:
-        """A host focus event: the backend owns the state; we just repaint."""
+        """A host focus event: the board owns the state; we just repaint."""
         if focused:
             self.port.focus_in()
         else:

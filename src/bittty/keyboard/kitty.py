@@ -241,7 +241,7 @@ def encode_key(event: KeyEvent, flags: int) -> str | None:
     elif len(key) == 1:
         code, final = ord(key), "u"
     else:
-        return ""  # this frontend's key has no protocol identity
+        return ""  # this chrome's key has no protocol identity
     key_field = str(code)
     if flags & _F.REPORT_ALTERNATES and final == "u":
         shifted = event.shifted_key if modifiers & KeyModifiers.SHIFT else None

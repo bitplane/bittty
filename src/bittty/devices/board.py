@@ -11,7 +11,6 @@ import logging
 import subprocess
 import sys
 from threading import RLock
-from typing import Any
 
 from .. import constants
 from ..caps import TerminalCaps
@@ -75,7 +74,6 @@ class Board:
         self._output_lock = RLock()
         self.stdin = stdin
         self.stdout = stdout
-        self._pty: Any | None = None
         self.process: subprocess.Popen | None = None
 
         self.model = model or DEFAULT
@@ -172,7 +170,7 @@ class Board:
             self.host.resize(height, width)
         self.present(ScreenChanged())
 
-    def resize_from_frontend(self, width: int, height: int) -> None:
+    def chrome_resized(self, width: int, height: int) -> None:
         """Apply an observed outer-terminal resize, then notify an opted-in child."""
         with self._output_lock:
             self.resize(width, height)
@@ -402,20 +400,7 @@ class Board:
 
     # --- process / PTY lifecycle --- #
 
-    @property
-    def pty(self) -> Any | None:
-        """Attached PTY connection."""
-        return self._pty
-
-    @pty.setter
-    def pty(self, value: Any | None) -> None:
-        self._pty = value
-        if value is None:
-            self.host.detach()
-        else:
-            self.host.attach(value)
-
-    def _pty_idle(self) -> bool:
+    def _host_idle(self) -> bool:
         """Nothing to read this wakeup: reap the child if it has exited."""
         if self.process and self.process.poll() is not None:
             logger.info("Process has exited, stopping terminal")
@@ -434,14 +419,12 @@ class Board:
         try:
             logger.info(f"Starting terminal process: {self.command}")
 
-            # Create PTY (will be StdioPTY if stdin/stdout are provided)
-            self.pty = Board.get_pty_handler(self.height, self.width, self.stdin, self.stdout)
-            logger.info(f"Created PTY: {self.width}x{self.height}")
-
-            # Spawn process attached to PTY (a stdio cable has none: its far end is already there)
-            self.process = self.pty.spawn_process(self.command, self.pty.environment(self.child_environment))
+            # A StdioPTY if stdin/stdout were given: its far end is already there, so it spawns nothing
+            pty = Board.get_pty_handler(self.height, self.width, self.stdin, self.stdout)
+            self.host.attach(pty)  # plugged in before the spawn, so a failed spawn still unplugs it
+            self.process = pty.spawn_process(self.command, pty.environment(self.child_environment))
             logger.info("Spawned process: %s", self.process)
-            self.connect(self.pty)
+            self.connect(pty)
 
         except BaseException:
             self.stop_process()  # unplug whatever was made before it failed
@@ -454,20 +437,19 @@ class Board:
         implements Connection (a socket, a replayed recording) plugs in here.
         The cable ending is presented as ChildExited.
         """
-        self.pty = connection
-        self.host.connect(connection, self.feed_host_data, on_idle=self._pty_idle, on_closed=self._hang_up)
+        self.host.connect(connection, self.feed_host_data, on_idle=self._host_idle, on_closed=self._hang_up)
 
     def stop_process(self) -> None:
         """Stop the child process and clean up."""
-        if self.pty is None and self.process is None:
+        connection = self.host.connection
+        if connection is None and self.process is None:
             return
 
         self.host.disconnect()
 
-        # Close PTY - let it handle platform-specific process cleanup
-        if self.pty is not None:
-            logger.info("Closing PTY")
-            self.pty.close()
-            self.pty = None
+        # The cable handles its own platform-specific process cleanup
+        if connection is not None:
+            logger.info("Closing host connection")
+            connection.close()
 
         self.process = None

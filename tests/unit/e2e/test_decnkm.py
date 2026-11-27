@@ -45,7 +45,7 @@ def test_decnkm_affects_numpad_keys():
     parser = board.parser
 
     connection = MemoryConnection()  # records what the board sends the host
-    board.pty = connection
+    board.host.attach(connection)
     sent_data = connection.data
 
     # Test numeric mode (default)
@@ -68,7 +68,7 @@ def test_decnkm_all_numpad_keys():
     parser = board.parser
 
     connection = MemoryConnection()  # records what the board sends the host
-    board.pty = connection
+    board.host.attach(connection)
     sent_data = connection.data
 
     # Test in numeric mode

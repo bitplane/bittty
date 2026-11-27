@@ -18,7 +18,7 @@ def test_is_a_terminal_composing_a_board():
     assert isinstance(display, Terminal)
     assert display.board is not None
     assert display.board.display.connected is True  # attached itself
-    assert display.board.pty is None  # no PTY until start_process
+    assert display.board.host.connection is None  # no PTY until start_process
 
 
 def test_on_mouse_capture_mirrors_onto_the_host(capsys):

@@ -459,7 +459,7 @@ KITTY = Model(
 DEFAULT = BITTTY
 
 # Resolve a $TERM name to a model (see get_model).
-PERSONALITIES: dict[str, Model] = {
+MODELS: dict[str, Model] = {
     "bittty": BITTTY,
     "xterm": XTERM,
     "xterm-256color": XTERM,
@@ -494,8 +494,8 @@ def get_model(term_name: str | None, default: Model = DEFAULT) -> Model:
     """
     name = term_name or ""
     while name:
-        if name in PERSONALITIES:
-            return PERSONALITIES[name]
+        if name in MODELS:
+            return MODELS[name]
         if "-" in name:
             name = name.rsplit("-", 1)[0]
         else:

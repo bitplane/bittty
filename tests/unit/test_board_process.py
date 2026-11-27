@@ -42,5 +42,5 @@ async def test_a_child_that_cannot_start_raises_and_leaves_nothing_plugged_in():
     board = Board(command="/nonexistent/program")
     with pytest.raises(FileNotFoundError):
         await board.start_process()
-    assert board.pty is None
+    assert board.host.connection is None
     assert board.process is None

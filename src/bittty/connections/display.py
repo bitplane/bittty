@@ -136,11 +136,11 @@ class DisplayPort:
     # --- receive side: events from the terminal (chrome) --- #
 
     def input_key_event(self, event: KeyEvent) -> None:
-        """A key event supplied by the frontend."""
+        """A key event supplied by the chrome."""
         self.board.input_key_event(event)
 
     def input_text(self, text: str) -> None:
-        """Committed text supplied by the frontend."""
+        """Committed text supplied by the chrome."""
         self.board.input_text(text)
 
     def input(self, data: str) -> None:
@@ -189,4 +189,4 @@ class DisplayPort:
 
     def resize(self, width: int, height: int) -> None:
         """Report a completed outer-terminal resize to the board."""
-        self.board.resize_from_frontend(width, height)
+        self.board.chrome_resized(width, height)

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 
 class ModeEffect(Enum):
-    """Derived frontend state that may need reconciliation after a mode change."""
+    """Derived chrome state that may need reconciliation after a mode change."""
 
     MOUSE_CAPTURE = "mouse-capture"
     CURSOR = "cursor"
@@ -555,7 +555,7 @@ MODE_SPECS: tuple[ModeSpec, ...] = (
         status_fn=_alt_screen_status,
         effects=_MOUSE_EFFECT,
     ),
-    # Extended modes with implemented board or frontend behaviour.
+    # Extended modes with implemented board or chrome behaviour.
     ModeSpec(mp.XTERM_ALLOW_COLUMN, 40, True, "allow_column_mode", queryable=True),
     ModeSpec(mp.XTERM_EXTENDED_REVERSE_WRAP, 1045, True, "extended_reverse_wraparound", queryable=True),
     ModeSpec(
@@ -797,7 +797,7 @@ class ModeDevice(Device):
         self._apply_values(private, ((param, value) for param in params))
 
     def reconcile(self, *effects: ModeEffect, force: bool = False) -> None:
-        """Reconcile typed derived frontend state, batching during mode lists."""
+        """Reconcile typed derived chrome state, batching during mode lists."""
         if self._batch_depth:
             self._pending_effects.update(effects)
             return
@@ -807,7 +807,7 @@ class ModeDevice(Device):
                 self._emit_effect(effect, force=force)
 
     def reconcile_all(self, *, force: bool = False) -> None:
-        """Reconcile every frontend-facing mode effect."""
+        """Reconcile every chrome-facing mode effect."""
         self.reconcile(*ModeEffect, force=force)
 
     def _emit_effect(self, effect: ModeEffect, *, force: bool = False) -> None:
@@ -944,7 +944,7 @@ def _indicator_state(device: ModeDevice) -> tuple[bool, bool, bool] | None:
     return keyboard.indicator_lights()
 
 
-# Each frontend-facing effect: the state it reports (None: nothing to report) and its event.
+# Each chrome-facing effect: the state it reports (None: nothing to report) and its event.
 _EFFECT_EVENTS: dict[ModeEffect, tuple[Callable[[ModeDevice], object], Callable[[object], PresentEvent]]] = {
     ModeEffect.MOUSE_CAPTURE: (lambda device: device.board.mouse.capture(), MouseCaptureChanged),
     ModeEffect.CURSOR: (attrgetter("cursor_visible"), CursorVisibilityChanged),

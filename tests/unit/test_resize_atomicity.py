@@ -12,7 +12,7 @@ from bittty.connections import MemoryConnection
 @pytest.mark.parametrize("direct", [False, True])
 def test_output_waits_for_both_pages_and_pty_resize(monkeypatch, direct):
     board = Board(width=8, height=4)
-    board.pty = MemoryConnection()
+    board.host.attach(MemoryConnection())
     entered, release, attempted, completed = (Event() for _ in range(4))
     reflow_page = board.blitter.primary_page.reflow  # bittty reflows the primary page
 
@@ -29,7 +29,7 @@ def test_output_waits_for_both_pages_and_pty_resize(monkeypatch, direct):
             board.parser.feed("\x1b[6;12HX")
         else:
             board.feed_host_data(b"\x1b[6;12HX")
-        assert board.pty.resizes == [(6, 12)]
+        assert board.host.connection.resizes == [(6, 12)]
         completed.set()
 
     with ThreadPoolExecutor(2) as pool:

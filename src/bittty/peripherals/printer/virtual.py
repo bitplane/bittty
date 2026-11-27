@@ -53,7 +53,7 @@ class PrinterMechanicalAction(Enum):
 
 @dataclass(frozen=True)
 class PrinterMechanicalEvent:
-    """One untimed mechanical action for a frontend or hardware bridge.
+    """One untimed mechanical action for a chrome or hardware bridge.
 
     These never reach the board. A real printer's bell rings at the printer, and
     a serial cable carries no signal for it — so they go to whoever plugged the

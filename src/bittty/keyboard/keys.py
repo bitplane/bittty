@@ -1,4 +1,4 @@
-"""Frontend key facts, independent of terminal models and wire encodings."""
+"""Key facts the chrome reports, independent of terminal models and wire encodings."""
 
 from dataclasses import dataclass
 from enum import IntFlag
@@ -19,7 +19,7 @@ class KeyModifiers(IntFlag):
 
 @dataclass(frozen=True, slots=True)
 class KeyEvent:
-    """An unshifted character or named key and facts supplied by the frontend.
+    """An unshifted character or named key and facts supplied by the chrome.
 
     Names use lower case: ``up``, ``f1``, ``kp_0``, ``left_shift``. ``text``
     is the produced text, not a character inferred from the key or layout.

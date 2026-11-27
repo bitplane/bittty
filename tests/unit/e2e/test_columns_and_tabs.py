@@ -115,8 +115,8 @@ def test_decscpp_ignores_unsupported_column_counts():
 
 def test_decscpp_reports_changed_dimensions_to_the_pty():
     board = Board(width=80, height=3)
-    board.pty = MemoryConnection()
+    board.host.attach(MemoryConnection())
 
     board.parser.feed("\x1b[132$|")
 
-    assert board.pty.resizes == [(3, 132)]
+    assert board.host.connection.resizes == [(3, 132)]
