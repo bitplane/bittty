@@ -48,17 +48,17 @@ class DecPplParser:
         self._control = control
         self._scs_gset = 0
         self._scs_size = 94
-        self._dec_string = bytearray()
+        self._string = bytearray()
         self._scs_designator = bytearray()
         self._csi = bytearray()
         self.reset()
 
     def reset(self) -> None:
         """Return to ground, discarding any partial sequence."""
-        self._dec_state = "ground"
-        self._dec_string_is_osc = False
-        self._dec_string_kind = 0
-        self._dec_string.clear()
+        self._state = "ground"
+        self._string_is_osc = False
+        self._string_kind = 0
+        self._string.clear()
         self._scs_designator.clear()
         self._csi.clear()
 
@@ -80,23 +80,23 @@ class DecPplParser:
                 self._invoke_gl(0)
             elif byte == _NEL:
                 self._csi.clear()
-                self._dec_state = "ground"
+                self._state = "ground"
                 self._carriage.next_line()
             elif byte == _HTS:
                 self._csi.clear()
-                self._dec_state = "ground"
+                self._state = "ground"
                 self._carriage.set_horizontal_tab_here()
             elif byte == _VTS:
                 self._csi.clear()
-                self._dec_state = "ground"
+                self._state = "ground"
                 self._carriage.set_vertical_tab_here()
             elif byte in (_SS2, _SS3):
                 self._csi.clear()
-                self._dec_state = "ground"
+                self._state = "ground"
                 self._single_shift(2 if byte == _SS2 else 3)
-            elif self._dec_state == "ground":
+            elif self._state == "ground":
                 if byte == _ESC:
-                    self._dec_state = "escape"
+                    self._state = "escape"
                 elif byte == _C1_CSI:
                     self._begin_csi()
                 elif byte in _C1_STRINGS:
@@ -112,7 +112,7 @@ class DecPplParser:
                             next_special = found
                     self._mechanism.print(data[start:next_special])
                     offset = next_special
-            elif self._dec_state == "escape":
+            elif self._state == "escape":
                 if byte == ord("["):
                     self._begin_csi()
                 elif byte in (ord("P"), ord("X"), ord("]"), ord("^"), ord("_")):
@@ -122,110 +122,110 @@ class DecPplParser:
                 elif byte in (ord("-"), ord("."), ord("/")):
                     self._begin_scs(byte - ord("-") + 1, size=96)
                 elif byte == ord(" "):
-                    self._dec_state = "escape_space"
+                    self._state = "escape_space"
                 elif byte == ord("%"):
-                    self._dec_state = "percent"
+                    self._state = "percent"
                 elif byte == ord("E"):
                     self._carriage.next_line()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte in (ord("H"), ord("1")):
                     self._carriage.set_horizontal_tab_here()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte in (ord("J"), ord("3")):
                     self._carriage.set_vertical_tab_here()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == ord("2"):
                     self._carriage.clear_horizontal_tabs()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == ord("4"):
                     self._carriage.clear_vertical_tabs()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte in (ord("N"), ord("O")):
                     self._single_shift(2 if byte == ord("N") else 3)
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte in (ord("n"), ord("o")):
                     self._invoke_gl(2 if byte == ord("n") else 3)
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte in (ord("~"), ord("}"), ord("|")):
                     self._invoke_gr({ord("~"): 1, ord("}"): 2, ord("|"): 3}[byte])
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == ord("c"):
                     self._mechanism.power_on(PrinterLanguage.DEC_PPL)
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == _ESC:
                     pass
                 else:
-                    self._dec_state = "ground"
-            elif self._dec_state == "escape_space":
+                    self._state = "ground"
+            elif self._state == "escape_space":
                 if byte in (ord("L"), ord("M"), ord("N")):
                     self._announce_code_extension(byte - ord("K"))
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == _ESC:
-                    self._dec_state = "escape"
+                    self._state = "escape"
                 else:
-                    self._dec_state = "ground"
-            elif self._dec_state == "scs":
+                    self._state = "ground"
+            elif self._state == "scs":
                 if 0x20 <= byte <= 0x2F and len(self._scs_designator) < 8:
                     self._scs_designator.append(byte)
                 elif 0x30 <= byte <= 0x7E:
                     self._scs_designator.append(byte)
                     self._designate_character_set()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == _ESC:
                     self._scs_designator.clear()
-                    self._dec_state = "escape"
+                    self._state = "escape"
                 elif byte in (_CAN, _SUB):
                     self._scs_designator.clear()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 else:
                     self._scs_designator.clear()
-                    self._dec_state = "ground"
-            elif self._dec_state == "percent":
+                    self._state = "ground"
+            elif self._state == "percent":
                 if byte == ord("=") and self._control.supports_proprinter_switching:
                     self._control.enter_ibm()
-                    self._dec_state = "ground"
+                    self._state = "ground"
                 elif byte == _ESC:
-                    self._dec_state = "escape"
+                    self._state = "escape"
                 else:
-                    self._dec_state = "ground"
-            elif self._dec_state == "csi":
+                    self._state = "ground"
+            elif self._state == "csi":
                 self._consume_csi(byte)
-            elif self._dec_state == "string":
-                if byte == _C1_ST or byte in (_CAN, _SUB) or (byte == 0x07 and self._dec_string_is_osc):
+            elif self._state == "string":
+                if byte == _C1_ST or byte in (_CAN, _SUB) or (byte == 0x07 and self._string_is_osc):
                     self._end_string(dispatch=byte not in (_CAN, _SUB))
                 elif byte == _ESC:
-                    self._dec_state = "string_escape"
-                elif self._dec_string_kind == 0x90 and len(self._dec_string) < _MAX_CSI:
-                    self._dec_string.append(byte)
+                    self._state = "string_escape"
+                elif self._string_kind == 0x90 and len(self._string) < _MAX_CSI:
+                    self._string.append(byte)
             else:  # string_escape
-                if byte in (ord("\\"), _C1_ST, _CAN, _SUB) or byte == 0x07 and self._dec_string_is_osc:
+                if byte in (ord("\\"), _C1_ST, _CAN, _SUB) or byte == 0x07 and self._string_is_osc:
                     self._end_string(dispatch=byte not in (_CAN, _SUB))
                 elif byte != _ESC:
-                    self._dec_state = "string"
+                    self._state = "string"
         return offset
 
     def _begin_csi(self) -> None:
         self._csi.clear()
-        self._dec_state = "csi"
+        self._state = "csi"
 
     def _begin_string(self, kind: int) -> None:
-        self._dec_string_kind = kind
-        self._dec_string_is_osc = kind == 0x9D
-        self._dec_string.clear()
-        self._dec_state = "string"
+        self._string_kind = kind
+        self._string_is_osc = kind == 0x9D
+        self._string.clear()
+        self._state = "string"
 
     def _end_string(self, *, dispatch: bool) -> None:
-        if dispatch and self._dec_string_kind == 0x90:
-            self._dispatch_dcs(bytes(self._dec_string))
-        self._dec_string.clear()
-        self._dec_string_kind = 0
-        self._dec_state = "ground"
+        if dispatch and self._string_kind == 0x90:
+            self._dispatch_dcs(bytes(self._string))
+        self._string.clear()
+        self._string_kind = 0
+        self._state = "ground"
 
     def _begin_scs(self, gset: int, *, size: int) -> None:
         self._scs_gset = gset
         self._scs_size = size
         self._scs_designator.clear()
-        self._dec_state = "scs"
+        self._state = "scs"
 
     def _designate_character_set(self) -> None:
         designator = self._scs_designator.decode("ascii")
@@ -257,7 +257,7 @@ class DecPplParser:
         marker = data.find(b"!u")
         if marker == -1:
             return
-        parameters = self._numeric_parameters(data[:marker])
+        parameters = self._parameters(data[:marker])
         designator = data[marker + 2 :]
         if parameters is None or len(parameters) > 1 or not designator or not designator.isascii():
             return
@@ -271,28 +271,28 @@ class DecPplParser:
     def _consume_csi(self, byte: int) -> None:
         if byte in (_CAN, _SUB):
             self._csi.clear()
-            self._dec_state = "ground"
+            self._state = "ground"
             return
         if byte == _ESC:
             self._csi.clear()
-            self._dec_state = "escape"
+            self._state = "escape"
             return
         if 0x40 <= byte <= 0x7E:
             body = bytes(self._csi)
             self._csi.clear()
-            self._dec_state = "ground"
-            self._dispatch_dec_csi(body, byte)
+            self._state = "ground"
+            self._dispatch_csi(body, byte)
             return
         if len(self._csi) >= _MAX_CSI:
             self._csi.clear()
-            self._dec_state = "ground"
+            self._state = "ground"
             return
         self._csi.append(byte)
 
-    def _dispatch_dec_csi(self, body: bytes, final: int) -> None:
+    def _dispatch_csi(self, body: bytes, final: int) -> None:
         if final == ord("c"):
             secondary = body.startswith(b">")
-            parameters = self._numeric_parameters(body[1:] if secondary else body)
+            parameters = self._parameters(body[1:] if secondary else body)
             if parameters is not None and (not parameters or parameters == [0]):
                 self._control.report(
                     _PrinterReportCommand.SECONDARY_ATTRIBUTES
@@ -303,7 +303,7 @@ class DecPplParser:
 
         if final == ord("n"):
             private = body.startswith(b"?")
-            parameters = self._numeric_parameters(body[1:] if private else body)
+            parameters = self._parameters(body[1:] if private else body)
             if parameters is None or len(parameters) > 1:
                 return
             parameter = parameters[0] if parameters else 0
@@ -325,7 +325,7 @@ class DecPplParser:
 
         if final in (ord("h"), ord("l")):
             private = body.startswith(b"?")
-            parameters = self._numeric_parameters(body[1:] if private else body)
+            parameters = self._parameters(body[1:] if private else body)
             if parameters is None:
                 return
             enabled = final == ord("h")
@@ -355,24 +355,24 @@ class DecPplParser:
 
         if final == ord("m"):
             private = body.startswith(b"?")
-            parameters = self._numeric_parameters_preserving_zeros(body[1:] if private else body)
+            parameters = self._parameters(body[1:] if private else body)
             if parameters is not None:
                 self._apply_sgr(parameters or [0], private=private)
             return
 
         if final == ord("z") and body.endswith(b'"'):
-            parameters = self._numeric_parameters(body[:-1])
+            parameters = self._parameters(body[:-1])
             if parameters is not None:
                 self._apply_density(parameters[0] if parameters else 0)
             return
 
         if final == ord("p") and body.endswith(b"!"):
-            parameters = self._numeric_parameters(body[:-1])
+            parameters = self._parameters(body[:-1])
             if parameters is not None:
                 self._mechanism.power_on(PrinterLanguage.DEC_PPL)
             return
 
-        parameters = self._numeric_parameters_preserving_zeros(body)
+        parameters = self._parameters(body)
         if parameters is None:
             return
         parameter = parameters[0] if parameters else 0
@@ -472,15 +472,8 @@ class DecPplParser:
             self._mechanism.set_rendition(density=density)
 
     @staticmethod
-    def _numeric_parameters(data: bytes) -> list[int] | None:
-        if any(byte not in b"0123456789;" for byte in data):
-            return None
-        if not data:
-            return []
-        return [int(part) for part in data.split(b";") if part]
-
-    @staticmethod
-    def _numeric_parameters_preserving_zeros(data: bytes) -> list[int] | None:
+    def _parameters(data: bytes) -> list[int] | None:
+        """Numeric parameters, an empty one meaning 0 as ECMA-48 has it; None if any byte is not a digit or ';'."""
         if any(byte not in b"0123456789;" for byte in data):
             return None
         if not data:
