@@ -37,18 +37,25 @@ class UnixPTY(PTY):
         flags = fcntl.fcntl(self.master_fd, fcntl.F_GETFL)
         fcntl.fcntl(self.master_fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
 
-        # Create a single file object for both reading and writing
+        # One unbuffered file object for both directions; closing it closes master_fd.
         self.master_file = os.fdopen(self.master_fd, "rb+", buffering=0)
-
-        # Initialize base class with file object
-        super().__init__(self.master_file, self.master_file, rows, cols)
-
+        self._process: subprocess.Popen | None = None
         self.resize(rows, cols)
+
+    @property
+    def closed(self) -> bool:
+        return self.master_file.closed
+
+    def read_bytes(self, size: int) -> bytes:
+        """What the child has written, up to size; empty when it has written nothing (non-blocking)."""
+        return self.master_file.read(size) or b""
+
+    def write_bytes(self, data: bytes) -> int:
+        """Send bytes to the child; a full PTY buffer takes none of them (non-blocking)."""
+        return self.master_file.write(data) or 0
 
     def resize(self, rows: int, cols: int) -> None:
         """Resize the terminal using TIOCSWINSZ ioctl."""
-        super().resize(rows, cols)  # Update dimensions
-
         if self.closed:
             return
 
@@ -56,43 +63,32 @@ class UnixPTY(PTY):
         fcntl.ioctl(self.master_fd, termios.TIOCSWINSZ, winsize)
 
     def close(self) -> None:
-        """Close the PTY file descriptors."""
-        if not self.closed:
-            logger.info(f"Closing PTY: master_fd={self.master_fd}, slave_fd={self.slave_fd}")
+        """Hang up: SIGHUP the child's process group, as a terminal going away does, then close both ends."""
+        if self.closed:
+            return
+        logger.info(f"Closing PTY: master_fd={self.master_fd}, slave_fd={self.slave_fd}")
 
-            # Send SIGHUP to process group (like a shell would)
-            if self._process is not None:
-                try:
-                    os.killpg(os.getpgid(self._process.pid), signal.SIGHUP)
-                    logger.info(f"Sent SIGHUP to process group {os.getpgid(self._process.pid)}")
-                except (OSError, AttributeError) as e:
-                    logger.info(f"Could not send SIGHUP to process group: {e}")
-
-            # Remove from asyncio event loop first
+        if self._process is not None:
             try:
-                loop = asyncio.get_running_loop()
-                if self.master_fd and isinstance(self.master_fd, int):
-                    loop.remove_reader(self.master_fd)
-                    logger.info(f"Removed master_fd {self.master_fd} from event loop")
-            except (RuntimeError, ValueError, OSError):
-                # Event loop not running or fd not registered
-                pass
+                os.killpg(os.getpgid(self._process.pid), signal.SIGHUP)
+            except OSError as e:  # the child, and its group, may be gone already
+                logger.info(f"Could not send SIGHUP to process group: {e}")
 
-            # Close slave fd manually
-            try:
-                if self.slave_fd and isinstance(self.slave_fd, int):
-                    os.close(self.slave_fd)
-            except OSError:
-                pass
+        try:
+            asyncio.get_running_loop().remove_reader(self.master_fd)
+        except RuntimeError:
+            pass  # closed outside the event loop, so nothing there waits on it
 
-            # Let base class close master_fd
-            super().close()
+        if self.slave_fd is not None:
+            os.close(self.slave_fd)
+            self.slave_fd = None
+        self.master_file.close()
 
     def environment(self, owned: dict[str, str] | None = None) -> dict[str, str]:
         """The base environment, in a UTF-8 locale unless the caller chose one."""
         return super().environment(owned) | {"LC_ALL": os.environ.get("LC_ALL", "en_US.UTF-8")}
 
-    def spawn_process(self, command: str | list[str], env: dict[str, str] | None = None) -> subprocess.Popen:
+    def spawn_process(self, command: str | list[str], env: dict[str, str]) -> subprocess.Popen:
         """Spawn a process attached to this PTY; a string command is split like a shell would."""
 
         def preexec_fn():
@@ -110,7 +106,7 @@ class UnixPTY(PTY):
             stdout=self.slave_fd,
             stderr=self.slave_fd,
             preexec_fn=preexec_fn,
-            env=self.environment() if env is None else env,
+            env=env,
         )
 
         # Close slave fd in parent (child has its own copy)
@@ -121,15 +117,6 @@ class UnixPTY(PTY):
         self._process = process
 
         return process
-
-    def flush(self) -> None:
-        """
-        PTY master file descriptors don't support fsync - data flows immediately.
-
-        For Unix PTYs, data written to the master side appears immediately
-        on the slave side, so no explicit flushing is needed.
-        """
-        pass
 
     async def read_bytes_async(self, size: int = constants.DEFAULT_PTY_BUFFER_SIZE) -> bytes:
         """

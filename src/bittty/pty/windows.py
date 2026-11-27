@@ -2,9 +2,8 @@
 Windows PTY implementation using pywinpty.
 """
 
+import asyncio
 import logging
-import subprocess
-import time
 
 try:
     import winpty
@@ -22,72 +21,18 @@ def environment_block(env: dict[str, str]) -> str:
     return "".join(f"{key}={value}\0" for key, value in env.items())
 
 
-class WinptyFileWrapper:
-    """File-like wrapper for winpty.PTY to work with base PTY class."""
-
-    def __init__(self, winpty_pty):
-        self.pty = winpty_pty
-
-    def read(self, size: int = -1) -> str:
-        """Read data as strings."""
-        data = self.pty.read(size)
-        return data or ""
-
-    def write(self, data: str) -> int:
-        """Write string data."""
-        return self.pty.write(data)
-
-    def close(self) -> None:
-        """Close the PTY."""
-        # winpty doesn't have explicit close, process death handles it
-        pass
-
-    @property
-    def closed(self) -> bool:
-        """Check if closed."""
-        try:
-            return not self.pty.isalive()
-        except Exception:
-            # If we can't check, assume it's not closed yet
-            return False
-
-    def flush(self) -> None:
-        """Flush - no-op for winpty."""
-        pass
-
-
-class WinptyProcessWrapper:
-    """Wrapper to provide subprocess.Popen-like interface for winpty PTY."""
+class WinptyProcess:
+    """The child on a winpty PTY, offering the Popen method the board uses: poll()."""
 
     def __init__(self, pty):
         self.pty = pty
-        self._returncode = None
-        self._pid = None
+        self.returncode: int | None = None
 
-    def poll(self):
+    def poll(self) -> int | None:
         """The exit status, or None while the process runs."""
-        if self._returncode is None and not self.pty.isalive():
-            self._returncode = self.pty.get_exitstatus()
-        return self._returncode
-
-    def wait(self):
-        """Wait for process to complete."""
-
-        while self.pty.isalive():
-            time.sleep(constants.PTY_POLL_INTERVAL)
-        return self.poll()
-
-    @property
-    def returncode(self):
-        """Get the return code."""
-        return self.poll()
-
-    @property
-    def pid(self):
-        """Get the process ID."""
-        if self._pid is None and hasattr(self.pty, "pid"):
-            self._pid = self.pty.pid
-        return self._pid
+        if self.returncode is None and not self.pty.isalive():
+            self.returncode = self.pty.get_exitstatus()
+        return self.returncode
 
 
 class WindowsPTY(PTY):
@@ -102,22 +47,33 @@ class WindowsPTY(PTY):
             raise OSError("pywinpty not installed. Install with: pip install pywinpty")
 
         self._pty = winpty.PTY(cols, rows)
+        self._process: WinptyProcess | None = None
+        self._unplugged = False
 
-        # Wrap winpty in file-like interface for base class
-        wrapper = WinptyFileWrapper(self._pty)
-        super().__init__(wrapper, wrapper, rows, cols)
+    @property
+    def closed(self) -> bool:
+        """Unplugged, or its child has exited. Before the spawn there is no child to ask."""
+        return self._unplugged or (self._process is not None and not self._pty.isalive())
+
+    def close(self) -> None:
+        """Unplug; winpty has no explicit close, and the child's death ends the PTY."""
+        self._unplugged = True
 
     def write(self, data: str) -> int:
         """Write string data directly to winpty (text mode)."""
         if self.closed:
             return 0
-        return self.to_process.write(data)
+        return self._pty.write(data)
 
     def read_bytes(self, size: int) -> bytes:
         """pywinpty exposes decoded text: re-encode it so the host line is bytes on every platform."""
         if self.closed:
             return b""
-        return self.from_process.read(size).encode()
+        return self._pty.read(size).encode()
+
+    async def read_bytes_async(self, size: int = constants.DEFAULT_PTY_BUFFER_SIZE) -> bytes:
+        """Read on a worker thread, winpty having no descriptor to wait on; a failure unplugs the cable."""
+        return await asyncio.get_running_loop().run_in_executor(None, self.read_bytes, size)
 
     def write_bytes(self, data: bytes) -> int:
         """Pass protocol bytes through winpty's text-only input, one character per byte.
@@ -129,19 +85,10 @@ class WindowsPTY(PTY):
 
     def resize(self, rows: int, cols: int) -> None:
         """Resize the terminal."""
-        super().resize(rows, cols)
         self._pty.set_size(cols, rows)
 
-    def spawn_process(self, command: str, env: dict[str, str] | None = None) -> subprocess.Popen:
+    def spawn_process(self, command: str, env: dict[str, str]) -> WinptyProcess:
         """Spawn a process attached to this PTY."""
-        if self.closed:
-            raise OSError("PTY is closed")
-
-        env = self.environment() if env is None else env
         self._pty.spawn(command, env=environment_block(env))
-
-        # Return a process-like object that provides compatibility with subprocess.Popen
-        process = WinptyProcessWrapper(self._pty)
-        # Store process reference for cleanup
-        self._process = process
-        return process
+        self._process = WinptyProcess(self._pty)
+        return self._process

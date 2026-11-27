@@ -14,7 +14,7 @@ auxiliary cable.
 - serial_line, printer_config: the settings a port offers its cable
 """
 
-from .cables import InboundLine, MemoryConnection, MemoryPrinter, StreamPrinter
+from .cables import InboundLine, MemoryConnection, MemoryPrinter, StreamConnection, StreamPrinter
 from .display import DisplayPort, Presentable, Screen
 from .host import Connection, HostPort, LineTap
 from .printer import PrinterConnection, PrinterPort, PrinterStatus
@@ -36,5 +36,6 @@ __all__ = [
     "PrinterPort",
     "PrinterStatus",
     "Screen",
+    "StreamConnection",
     "StreamPrinter",
 ]

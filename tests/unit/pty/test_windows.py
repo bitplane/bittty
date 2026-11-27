@@ -28,7 +28,7 @@ def test_windows_pty_basic_io(real_pty):
         pytest.skip("Not Windows PTY")
 
     try:
-        process = real_pty.spawn_process("cmd.exe")
+        process = real_pty.spawn_process("cmd.exe", real_pty.environment())
         assert process is not None
 
         real_pty.write("echo hello\r\n")
@@ -51,7 +51,7 @@ def test_windows_pty_process_spawn(real_pty):
         pytest.skip("Not Windows PTY")
 
     try:
-        process = real_pty.spawn_process("cmd.exe")
+        process = real_pty.spawn_process("cmd.exe", real_pty.environment())
         assert process is not None
 
         real_pty.write("echo test123\r\n")
@@ -75,7 +75,7 @@ def test_windows_pty_utf8_handling(real_pty):
         pytest.skip("Not Windows PTY")
 
     try:
-        process = real_pty.spawn_process("cmd.exe")
+        process = real_pty.spawn_process("cmd.exe", real_pty.environment())
         assert process is not None
 
         utf8_test = "echo 🚽🪠💩 世界"

@@ -2,7 +2,7 @@ import io
 
 from bittty import Board, MemoryConnection, constants
 from bittty.model import XTERM
-from bittty.pty import PTY
+from bittty.connections import StreamConnection
 
 
 def board_with_pty():
@@ -71,7 +71,7 @@ def test_meta_sets_the_eighth_bit_as_a_utf8_character():
     """xterm 407 in a UTF-8 locale: Meta-x is U+00F8, not a lone 0xF8 byte."""
     output = io.BytesIO()
     board = Board(model=XTERM)
-    board.host.attach(PTY(to_process=output))
+    board.host.attach(StreamConnection(io.BytesIO(), output))
 
     board.keyboard.input_key("x", constants.KEY_MOD_META)
 
@@ -303,7 +303,7 @@ def test_mouse_device_legacy_encoding_without_sgr():
 def test_legacy_mouse_uses_raw_bytes_on_a_real_pty_connection():
     output = io.BytesIO()
     board = Board(width=300, height=20)
-    board.host.attach(PTY(to_process=output))
+    board.host.attach(StreamConnection(io.BytesIO(), output))
     board.parser.feed("\x1b[?1000h")
 
     board.mouse.input_mouse(200, 5, 0, "press", set())

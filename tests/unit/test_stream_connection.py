@@ -1,4 +1,4 @@
-"""StdioPTY: a host cable whose far end is a pair of streams, not a child process."""
+"""StreamConnection: a host cable whose far end is a pair of streams, not a child process."""
 
 import asyncio
 import io
@@ -7,7 +7,7 @@ import os
 import pytest
 
 from bittty import Board
-from bittty.pty import StdioPTY
+from bittty.connections import StreamConnection
 
 pytestmark = pytest.mark.asyncio
 
@@ -23,7 +23,7 @@ async def _until(condition) -> None:
 async def test_a_board_on_stdio_spawns_nothing():
     board = Board(stdin=io.BytesIO(b""), stdout=io.BytesIO())
     await board.start_process()
-    assert isinstance(board.host.connection, StdioPTY)
+    assert isinstance(board.host.connection, StreamConnection)
     assert board.process is None
 
 

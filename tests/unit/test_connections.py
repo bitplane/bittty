@@ -5,7 +5,7 @@ import pytest
 
 from bittty import Board, Connection, HostPort, MemoryConnection, MemoryPrinter, PrinterConnection, StreamPrinter
 from bittty.peripherals.printer import VirtualPrinter
-from bittty.pty import PTY, StdioPTY
+from bittty.connections import StreamConnection
 
 
 def test_host_port_ignores_writes_until_connection_is_attached():
@@ -40,8 +40,12 @@ def test_host_port_can_detach_connection():
 
 def test_every_host_cable_implements_the_whole_connection_protocol():
     """The ports call these methods directly, so no cable may leave one out."""
-    cables = [MemoryConnection(), StdioPTY(io.BytesIO(), io.BytesIO()), PTY()]
+    cables = [MemoryConnection(), StreamConnection(io.BytesIO(), io.BytesIO())]
     assert all(isinstance(cable, Connection) for cable in cables)
+
+
+def test_the_platform_pty_implements_the_whole_connection_protocol(real_pty):
+    assert isinstance(real_pty, Connection)
 
 
 def test_every_printer_cable_implements_the_whole_printer_protocol():

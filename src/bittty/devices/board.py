@@ -14,13 +14,13 @@ from threading import RLock
 
 from .. import constants
 from ..caps import TerminalCaps
-from ..connections import Connection, DisplayPort, HostPort
+from ..connections import Connection, DisplayPort, HostPort, StreamConnection
 from ..keyboard.keys import KeyEvent
 from ..model import DEFAULT, Model
 from ..operations import Operation
 from ..parser import Parser
 from ..present import ChildExited, PresentEvent, ScreenChanged
-from ..pty import StdioPTY, UnixPTY, WindowsPTY
+from ..pty import UnixPTY, WindowsPTY
 from ..width import WidthPolicy
 from .blitter import Blitter
 from .charset import CharsetDevice
@@ -53,7 +53,7 @@ class Board:
     ):
         """Create the host cable: the given streams, else a platform-appropriate PTY."""
         if stdin is not None and stdout is not None:
-            return StdioPTY(stdin, stdout, rows, cols)
+            return StreamConnection(stdin, stdout)
         if sys.platform == "win32":
             return WindowsPTY(rows, cols)
         return UnixPTY(rows, cols)
@@ -419,7 +419,7 @@ class Board:
         try:
             logger.info(f"Starting terminal process: {self.command}")
 
-            # A StdioPTY if stdin/stdout were given: its far end is already there, so it spawns nothing
+            # A StreamConnection if stdin/stdout were given: its far end is already there, so it spawns nothing
             pty = Board.get_pty_handler(self.height, self.width, self.stdin, self.stdout)
             self.host.attach(pty)  # plugged in before the spawn, so a failed spawn still unplugs it
             self.process = pty.spawn_process(self.command, pty.environment(self.child_environment))

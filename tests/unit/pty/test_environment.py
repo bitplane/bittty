@@ -1,13 +1,11 @@
 """The child's environment: the caller's, less whatever says which terminal the caller runs in."""
 
-import io
-
 from bittty import VT220, XTERM, Board, TerminalCaps
-from bittty.pty import StdioPTY
+from bittty.pty import PTY
 
 
 def _pty():
-    return StdioPTY(io.BytesIO(), io.BytesIO(), 24, 80)
+    return PTY()
 
 
 def test_the_child_is_not_told_it_runs_in_the_callers_terminal(monkeypatch):

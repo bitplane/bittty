@@ -1,6 +1,7 @@
 """Cables whose far end is memory or a stream, rather than a process or a device.
 
-MemoryConnection is the host-side test cable. MemoryPrinter and StreamPrinter are
+MemoryConnection is the host-side test cable; StreamConnection puts the host on a pair of
+streams. MemoryPrinter and StreamPrinter are
 printer cables, not printers: the thing that simulates a printer is
 bittty.peripherals.printer.VirtualPrinter.
 """
@@ -67,6 +68,59 @@ class MemoryConnection:
 
     def close(self) -> None:
         self.closed = True
+
+
+class StreamConnection:
+    """A host cable whose far end is a pair of binary streams (sys.stdin.buffer, sys.stdout.buffer).
+
+    There is no child process: the input stream carries the host's output into the board,
+    and the board's replies and keystrokes go out on the output stream — a terminal on the
+    end of a pipe, the way one sits on the end of a serial line.
+    """
+
+    def __init__(self, input: BinaryIO, output: BinaryIO) -> None:
+        self.input = input
+        self.output = output
+        self._ended = False
+
+    @property
+    def closed(self) -> bool:
+        return self._ended or self.input.closed
+
+    def write(self, data: str) -> int:
+        return self.write_bytes(data.encode("utf-8"))
+
+    def write_bytes(self, data: bytes) -> int:
+        return self.output.write(data)
+
+    def flush(self) -> None:
+        self.output.flush()
+
+    async def read_bytes_async(self, size: int = 65536) -> bytes:
+        """Whatever has arrived (read1 never waits for a full buffer); end of input unplugs the receive side."""
+        data = await asyncio.to_thread(self.input.read1, size)
+        self._ended = not data
+        return data
+
+    def configure_line(self, line: SerialLine) -> None:
+        """A bare stream has no modem to set."""
+
+    def resize(self, rows: int, cols: int) -> None:
+        """A stream has no window size to tell."""
+
+    def close(self) -> None:
+        """Unplug the cable; the streams belong to whoever passed them in, so they stay open."""
+        self._ended = True
+        self.output.flush()
+
+    # The board makes its host cable and then spawns a child on it; on a stream the far end
+    # is already there.
+    def environment(self, owned: dict[str, str] | None = None) -> dict[str, str]:
+        """No child is started, so none is given an environment."""
+        return {}
+
+    def spawn_process(self, command: str, env: dict[str, str]) -> None:
+        """The far end is already there: nothing to spawn."""
 
 
 class InboundLine:

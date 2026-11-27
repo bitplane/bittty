@@ -17,7 +17,7 @@ def test_unix_pty_basic_io(real_pty):
         pytest.skip("Not Unix PTY")
 
     try:
-        process = real_pty.spawn_process("/bin/bash")
+        process = real_pty.spawn_process("/bin/bash", real_pty.environment())
         assert process is not None
         assert process.poll() is None
 
@@ -45,7 +45,7 @@ def test_unix_pty_process_spawn(real_pty):
         pytest.skip("Not Unix PTY")
 
     try:
-        process = real_pty.spawn_process("/bin/bash")
+        process = real_pty.spawn_process("/bin/bash", real_pty.environment())
         assert process is not None
         assert process.poll() is None
 
@@ -74,7 +74,7 @@ def test_unix_pty_utf8_handling(real_pty):
         pytest.skip("Not Unix PTY")
 
     try:
-        process = real_pty.spawn_process("/bin/bash")
+        process = real_pty.spawn_process("/bin/bash", real_pty.environment())
         assert process is not None
 
         utf8_test = "echo '🚽🪠💩 世界'"
@@ -148,3 +148,23 @@ async def test_cancelling_closed_pty_read_preserves_reused_descriptor_reader(rea
     finally:
         old_reader.cancel()
         replacement.close()
+
+
+@pytest.mark.unix
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix-only test")
+@pytest.mark.asyncio
+async def test_closing_a_pty_on_descriptor_zero_unregisters_its_reader():
+    """A process with stdin closed hands its next PTY descriptor 0, which is still a descriptor."""
+    stdin = os.dup(0)
+    os.close(0)
+    try:
+        pty = UnixPTY()
+        assert pty.master_fd == 0
+        reader = asyncio.create_task(pty.read_bytes_async())
+        await asyncio.sleep(0)
+        pty.close()
+        reader.cancel()
+        assert asyncio.get_running_loop().remove_reader(0) is False  # close() already did
+    finally:
+        os.dup2(stdin, 0)
+        os.close(stdin)
