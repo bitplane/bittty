@@ -19,9 +19,9 @@ from .width import DEFAULT_WIDTH_POLICY, WidthPolicy
 # continuation column of a width-2 character stored in the preceding cell.
 Cell = tuple[Style, str]
 CONTINUATION = ""
-_DEFAULT_STYLE = Style()
+PLAIN = Style()  # the default style, which writes and erasures take unless given another
 # The blank cell, shared: cells are immutable tuples, replaced and never mutated.
-_BLANK: Cell = (_DEFAULT_STYLE, " ")
+_BLANK: Cell = (PLAIN, " ")
 
 
 class WideHead(str):
@@ -39,8 +39,8 @@ class Line:
 
 
 def _blank(style: Style) -> Cell:
-    """A blank cell in `style`; the shared one when the style is the default."""
-    return _BLANK if style == _DEFAULT_STYLE else (style, " ")
+    """A blank cell in `style`: the shared one for PLAIN itself (an identity test, as scrolling is hot)."""
+    return _BLANK if style is PLAIN else (style, " ")
 
 
 class Video:
@@ -138,7 +138,7 @@ class Video:
             return list(range(self.height))
         return [y for y, g in enumerate(self.row_gen) if g >= seen]
 
-    def _blank_row(self, width: int | None = None, style: Style = _DEFAULT_STYLE) -> list[Cell]:
+    def _blank_row(self, width: int | None = None, style: Style = PLAIN) -> list[Cell]:
         """A row of blank cells, the page's width unless given another."""
         return [_blank(style)] * (self.width if width is None else width)
 
@@ -200,7 +200,7 @@ class Video:
         if 0 < right < len(row) and row[right][1] == CONTINUATION:
             self._clear_glyph(row, right, style)
 
-    def normalize_row(self, y: int, style: Style = _DEFAULT_STYLE) -> None:
+    def normalize_row(self, y: int, style: Style = PLAIN) -> None:
         """Repair orphaned heads/continuations after a bulk cell movement, blanking them in `style`."""
         row = self.grid[y]
         x = 0
@@ -219,7 +219,7 @@ class Video:
                 row[x] = (style, " ")
             x += 1
 
-    def replace_cells(self, x: int, y: int, cells: list[Cell], style: Style = _DEFAULT_STYLE) -> None:
+    def replace_cells(self, x: int, y: int, cells: list[Cell], style: Style = PLAIN) -> None:
         """Paste raw cells at x, erase split destination glyphs, then normalize."""
         if not cells:  # pasting nothing changes nothing
             return
@@ -298,13 +298,13 @@ class Video:
             return self.grid[y][x]
         return _BLANK
 
-    def set_cell(self, x: int, y: int, char: str, style: Style = _DEFAULT_STYLE) -> None:
+    def set_cell(self, x: int, y: int, char: str, style: Style = PLAIN) -> None:
         """Set the cell at (x, y) to the first character of `char`."""
         if not char:  # writing nothing writes nothing
             return
         self.set(x, y, char[0], style)
 
-    def set(self, x: int, y: int, text: str, style: Style = _DEFAULT_STYLE) -> None:
+    def set(self, x: int, y: int, text: str, style: Style = PLAIN) -> None:
         """Set text at position, overwriting existing content."""
         if not text:  # writing nothing writes nothing
             return
@@ -330,24 +330,14 @@ class Video:
         y: int,
         text: str,
         cell_width: int,
-        style: Style = _DEFAULT_STYLE,
+        style: Style = PLAIN,
         *,
         insert: bool = False,
         right: int | None = None,
     ) -> None:
-        """Write one already-segmented glyph as an atomic one/two-cell unit."""
+        """Write one already-segmented glyph, one or two cells wide, as a unit that fits left of `right`."""
         limit = self.width if right is None else min(right, self.width)
-        if not text or cell_width not in (1, 2):  # a glyph is one or two cells
-            return
-        if x + cell_width > limit:
-            return
-
-        cells: list[Cell]
-        if cell_width == 2:
-            cells = [(style, WideHead(text)), (style, CONTINUATION)]
-        else:
-            cells = [(style, text)]
-
+        cells = [(style, WideHead(text)), (style, CONTINUATION)] if cell_width == 2 else [(style, text)]
         row = self.grid[y]
         if insert:
             if row[x][1] == CONTINUATION:
@@ -355,58 +345,10 @@ class Video:
             row[x:limit] = (cells + row[x:limit])[: limit - x]
             self.normalize_row(y, style)
         else:
-            right = x + cell_width
-            self._prepare_overwrite(row, x, right, style)
-            row[x:right] = cells
+            end = x + cell_width
+            self._prepare_overwrite(row, x, end, style)
+            row[x:end] = cells
         self._touch_row(y)
-
-    def resize_glyph(
-        self,
-        x: int,
-        y: int,
-        text: str,
-        old_width: int,
-        new_width: int,
-        style: Style,
-        *,
-        insert: bool = False,
-        right: int | None = None,
-        restore_start: int = 0,
-        restore_cells: tuple[Cell, ...] = (),
-        insert_restore: tuple[Cell, ...] = (),
-    ) -> None:
-        """Replace the last glyph and adjust its occupied columns atomically."""
-        limit = self.width if right is None else min(right, self.width)
-        if (
-            not text
-            or old_width not in (1, 2)
-            or new_width not in (1, 2)
-            or x + old_width > limit
-            or x + new_width > limit
-        ):
-            return
-
-        row = self.grid[y]
-        if old_width == new_width:
-            row[x] = (style, WideHead(text) if new_width == 2 else text)
-            if new_width == 2:
-                row[x + 1] = (style, CONTINUATION)
-            self._touch_row(y)
-            return
-
-        if insert:
-            segment = row[x:limit]
-            del segment[:old_width]
-            segment.extend(insert_restore[-old_width:])
-            segment.extend([_BLANK] * (limit - x - len(segment)))
-            row[x:limit] = segment[: limit - x]
-            self.normalize_row(y, style)
-        elif restore_cells:
-            row[restore_start : restore_start + len(restore_cells)] = restore_cells
-            self.normalize_row(y, style)
-        else:
-            self._erase_range(row, x, x + old_width, style)
-        self.write_glyph(x, y, text, new_width, style, insert=insert, right=limit)
 
     def remove_glyph(
         self,
@@ -421,9 +363,12 @@ class Video:
         restore_cells: tuple[Cell, ...] = (),
         insert_restore: tuple[Cell, ...] = (),
     ) -> None:
-        """Remove a speculative glyph before relocating a changed-width cluster."""
-        if cell_width not in (1, 2):  # a glyph is one or two cells
-            return
+        """Take back a glyph written speculatively, leaving the row as it was before.
+
+        An inserted glyph closes its gap and gets back the cells it pushed past `right`
+        (`insert_restore`); an overwriting one puts back the cells it displaced
+        (`restore_cells`, from `restore_start`), or failing those leaves a blank.
+        """
         limit = self.width if right is None else min(right, self.width)
         row = self.grid[y]
         if inserted:
@@ -435,11 +380,12 @@ class Video:
             self.normalize_row(y, style)
         elif restore_cells:
             row[restore_start : restore_start + len(restore_cells)] = restore_cells
+            self.normalize_row(y, style)
         else:
             self._erase_range(row, x, x + cell_width, style)
         self._touch_row(y)
 
-    def insert(self, x: int, y: int, text: str, style: Style = _DEFAULT_STYLE, *, right: int | None = None) -> None:
+    def insert(self, x: int, y: int, text: str, style: Style = PLAIN, *, right: int | None = None) -> None:
         """Insert text at position, shifting existing content right."""
         limit = self.width if right is None else min(right, self.width)
         if x >= limit or not text:  # nothing to insert, or nowhere to insert it
@@ -460,7 +406,7 @@ class Video:
             return
         row = self.grid[y]
         end_pos = min(x + count, len(row))
-        style = _DEFAULT_STYLE
+        style = PLAIN
         if row[x][1] == CONTINUATION:
             self._clear_glyph(row, x, style)
         if end_pos < len(row) and row[end_pos][1] == CONTINUATION:
@@ -471,7 +417,7 @@ class Video:
         self.normalize_row(y)
         self._touch_row(y)
 
-    def clear_region(self, x1: int, y1: int, x2: int, y2: int, style: Style = _DEFAULT_STYLE) -> None:
+    def clear_region(self, x1: int, y1: int, x2: int, y2: int, style: Style = PLAIN) -> None:
         """Clear a rectangular region."""
         left, right = max(0, x1), min(self.width, x2 + 1)
         if right <= left:
@@ -482,7 +428,7 @@ class Video:
             self.row_gen[y] = g
 
     def clear_line(
-        self, y: int, mode: int = constants.ERASE_FROM_CURSOR_TO_END, cursor_x: int = 0, style: Style = _DEFAULT_STYLE
+        self, y: int, mode: int = constants.ERASE_FROM_CURSOR_TO_END, cursor_x: int = 0, style: Style = PLAIN
     ) -> None:
         """Clear line content."""
         self._touch_row(y)
@@ -504,7 +450,7 @@ class Video:
         *,
         left: int = 0,
         right: int | None = None,
-        style: Style = _DEFAULT_STYLE,
+        style: Style = PLAIN,
     ) -> None:
         """Scroll the rectangle of rows top..bottom, columns left..right, by `count` rows.
 
@@ -714,9 +660,11 @@ class Video:
 def _scroll_lines(lines: list, top: int, bottom: int, count: int, fresh: list) -> None:
     """Move lines[top..bottom] by `count` (up when positive), the vacated end taking `fresh`."""
     if count > 0:
-        lines[top : bottom + 1] = lines[top + count : bottom + 1] + fresh
+        del lines[top : top + count]
+        lines[bottom + 1 - count : bottom + 1 - count] = fresh
     else:
-        lines[top : bottom + 1] = fresh + lines[top : bottom + 1 + count]
+        del lines[bottom + 1 + count : bottom + 1]
+        lines[top:top] = fresh
 
 
 def render_cells(row: Sequence[Cell], width: int) -> str:
@@ -731,15 +679,15 @@ def render_cells(row: Sequence[Cell], width: int) -> str:
     if width < len(row) and row[width][1] == CONTINUATION:
         cells = [*cells[:-1], (cells[-1][0], " ")]
     parts = []
-    current = _DEFAULT_STYLE
+    current = PLAIN
     for style, run in groupby(cells, itemgetter(0)):
         parts.append(current.diff(style))
         parts.append("".join(map(itemgetter(1), run)))
         current = style
     if len(cells) < width:
-        parts.append(current.diff(_DEFAULT_STYLE))
+        parts.append(current.diff(PLAIN))
         parts.append(" " * (width - len(cells)))
-        current = _DEFAULT_STYLE
+        current = PLAIN
     # Always end with a reset to prevent bleeding to next line
-    parts.append(current.diff(_DEFAULT_STYLE))
+    parts.append(current.diff(PLAIN))
     return "".join(parts)

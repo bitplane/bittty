@@ -11,14 +11,13 @@ from ..operations import Operation
 from ..options import DEC_CHARACTER_EDITING, DEC_LINE_EDITING, DEC_STATUS_LINE
 from ..present import RowsScrolledOff, ScrollbackCleared, StatusLineChanged
 from ..style import Style, parse_sgr_sequence
-from ..video import Line, Video
+from ..video import PLAIN, Line, Video
 from ..width import DEFAULT_WIDTH_POLICY, WidthPolicy
 from .base import Device
 from .modes import ModeEffect
 
 _REVERSE_ATTRS = {1: "bold", 4: "underline", 5: "blink", 7: "reverse"}
 _STATUS_LINE_KINDS = ("none", "indicator", "host-writable")  # DECSSDT 0-2
-_PLAIN = Style()
 
 if TYPE_CHECKING:
     from .board import Board
@@ -362,7 +361,7 @@ class Blitter(Device):
             left = self.left_margin if cursor.x >= self.left_margin else 0
             x = max(cursor.x - width + 1, left)
             if board.modes.insert_mode:
-                self._shift_line_segment(cursor.y, left, cursor.x, width, _PLAIN)
+                self._shift_line_segment(cursor.y, left, cursor.x, width, PLAIN)
             self.current_page.set(x, cursor.y, char, style)
             if x == left:
                 cursor.x = left
@@ -504,7 +503,7 @@ class Blitter(Device):
         background = self.board.style.background()
         self.current_page.clear_line(self.board.cursor.y, mode, self.board.cursor.x, background)
 
-    def clear_rect(self, x1: int, y1: int, x2: int, y2: int, style: Style = _PLAIN) -> None:
+    def clear_rect(self, x1: int, y1: int, x2: int, y2: int, style: Style = PLAIN) -> None:
         """Clear a rectangular region."""
         self.current_page.clear_region(x1, y1, x2, y2, style)
 
@@ -730,7 +729,7 @@ class Blitter(Device):
             self.board.cursor.x = self.left_margin
             self._scroll_rows(self.board.cursor.y, count)
 
-    def insert_characters(self, count: int, style: Style = _PLAIN) -> None:
+    def insert_characters(self, count: int, style: Style = PLAIN) -> None:
         """ICH — insert blank characters at the cursor, pushing the rest of the line right."""
         if self._cursor_in_margins():
             self._shift_line_segment(self.board.cursor.y, self.board.cursor.x, self.right_margin, -count, style)
@@ -738,7 +737,7 @@ class Blitter(Device):
     def delete_characters(self, count: int) -> None:
         """DCH — delete characters at the cursor, pulling the rest of the line left."""
         if self._cursor_in_margins():
-            self._shift_line_segment(self.board.cursor.y, self.board.cursor.x, self.right_margin, count, _PLAIN)
+            self._shift_line_segment(self.board.cursor.y, self.board.cursor.x, self.right_margin, count, PLAIN)
 
     def _scrolls_into_history(self) -> bool:
         """Whether rows scrolled off the top are kept: a full-width region at the top of the
@@ -769,13 +768,11 @@ class Blitter(Device):
 
     def _scroll_rows(self, top: int, lines: int) -> None:
         """Scroll the margins' rows from `top` to the bottom of the region up `lines` (down if negative)."""
+        style = self.board.style
+        # A line feed scrolls, so it is hot: without a background colour, build no Style.
+        background = PLAIN if style.current.bg is None else style.background()
         self.current_page.scroll(
-            top,
-            self.scroll_bottom,
-            lines,
-            left=self.left_margin,
-            right=self.right_margin,
-            style=self.board.style.background(),
+            top, self.scroll_bottom, lines, left=self.left_margin, right=self.right_margin, style=background
         )
 
     def _shift_line_segment(self, y: int, x0: int, right: int, columns: int, style: Style) -> None:
@@ -798,7 +795,7 @@ class Blitter(Device):
         DECFI/DECBI pan every row of the page, and fill with the default style.
         """
         if full_page:
-            self._shift_rows(self.left_margin, columns, 0, self.rows - 1, _PLAIN)
+            self._shift_rows(self.left_margin, columns, 0, self.rows - 1, PLAIN)
         else:
             self._shift_rows(
                 self.left_margin, columns, self.scroll_top, self.scroll_bottom, self.board.style.background()
