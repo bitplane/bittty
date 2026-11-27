@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..charsets import CHARSETS, NATIONAL_CHARSET_DESIGNATORS, SUPPLEMENTAL_SETS, get_charset
+from ..charsets import CHARSETS, NATIONAL_SETS, SUPPLEMENTAL_SETS, get_charset
 from ..operations import Operation
 from ..options import DEC_UPSS
 from .base import Device
@@ -68,7 +68,7 @@ class CharsetDevice(Device):
         if not self._recognizes(designator):
             return
         if (
-            designator in NATIONAL_CHARSET_DESIGNATORS
+            designator in NATIONAL_SETS
             and self.board.modes.recognizes(True, 42)
             and not self.board.modes.national_charset_mode
         ):
