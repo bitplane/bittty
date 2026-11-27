@@ -9,10 +9,10 @@ identities stay `None`; the board does not infer a keyboard layout.
 from bittty import Board, KeyEvent, KeyModifiers
 
 board = Board()
-board.input_key_event(KeyEvent("a", KeyModifiers.SHIFT, text="A", shifted_key="A"))
-board.input_key_event(KeyEvent("a", event_type="release"))
-board.input_text("é")       # committed text, no physical key
-board.input_paste("hello")  # paste, independent of keyboard encoding
+board.display.input_key_event(KeyEvent("a", KeyModifiers.SHIFT, text="A", shifted_key="A"))
+board.display.input_key_event(KeyEvent("a", event_type="release"))
+board.display.input_text("é")       # committed text, no physical key
+board.display.input_paste("hello")  # paste, independent of keyboard encoding
 ```
 
 Key names include `up`, `f1`–`f35`, `kp_0`, `kp_enter`, and `left_shift`.

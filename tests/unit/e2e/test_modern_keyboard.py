@@ -19,7 +19,7 @@ def test_modify_other_keys_encodes_ctrl_letter():
     board, parser, transport = _term()
     parser.feed("\x1b[>4;2m")  # modifyOtherKeys level 2
     assert board.keyboard.modify_other_keys == 2
-    board.input_key("a", constants.KEY_MOD_CTRL)
+    board.display.input_key("a", constants.KEY_MOD_CTRL)
     assert _sent(transport) == "\x1b[27;5;97~"  # CSI 27 ; mod ; code ~
 
 
@@ -28,7 +28,7 @@ def test_modify_other_keys_reset_restores_legacy_control_code():
     parser.feed("\x1b[>4;2m")
     parser.feed("\x1b[>4m")  # Pv omitted -> level 0 (off)
     assert board.keyboard.modify_other_keys == 0
-    board.input_key("a", constants.KEY_MOD_CTRL)
+    board.display.input_key("a", constants.KEY_MOD_CTRL)
     assert _sent(transport) == "\x01"  # legacy Ctrl-A
 
 
@@ -36,7 +36,7 @@ def test_kitty_push_sets_flags_and_encodes_csi_u():
     board, parser, transport = _term()
     parser.feed("\x1b[>1u")  # push flags = 1 (disambiguate)
     assert board.keyboard.kitty_flags == 1
-    board.input_key("a", constants.KEY_MOD_CTRL)
+    board.display.input_key("a", constants.KEY_MOD_CTRL)
     assert _sent(transport) == "\x1b[97;5u"  # CSI code ; mod u
 
 
@@ -134,10 +134,10 @@ def test_ris_clears_kitty_state_on_both_screens():
 def test_flag1_escape_key_becomes_csi_27():
     board, parser, transport = _term()
     parser.feed("\x1b[>1u")
-    board.input_key(constants.ESC)
+    board.display.input_key(constants.ESC)
     assert _sent(transport) == "\x1b[27u"
     transport.data.clear()
-    board.input_key(constants.ESC, constants.KEY_MOD_ALT)
+    board.display.input_key(constants.ESC, constants.KEY_MOD_ALT)
     assert _sent(transport) == "\x1b[27;3u"
 
 
@@ -145,9 +145,9 @@ def test_flag1_unmodified_enter_tab_backspace_keep_legacy_bytes():
     """The spec keeps them raw so `reset` stays typeable after a crash."""
     board, parser, transport = _term()
     parser.feed("\x1b[>1u")
-    board.input_key("\r")
-    board.input_key("\t")
-    board.input_key(constants.BS)
+    board.display.input_key("\r")
+    board.display.input_key("\t")
+    board.display.input_key(constants.BS)
     assert transport.data == ["\r", "\t", constants.DEL]  # DECBKM default: BS key sends DEL
 
 
@@ -155,16 +155,16 @@ def test_flag1_modified_enter_and_ctrl_i_disambiguate():
     """Telling ctrl+i from Tab is a stated goal of the protocol."""
     board, parser, transport = _term()
     parser.feed("\x1b[>1u")
-    board.input_key("\r", constants.KEY_MOD_CTRL)
-    board.input_key("i", constants.KEY_MOD_CTRL)
+    board.display.input_key("\r", constants.KEY_MOD_CTRL)
+    board.display.input_key("i", constants.KEY_MOD_CTRL)
     assert transport.data == ["\x1b[13;5u", "\x1b[105;5u"]
 
 
 def test_flag1_plain_and_shifted_printables_stay_text():
     board, parser, transport = _term()
     parser.feed("\x1b[>1u")
-    board.input_key("a")
-    board.input_key("A", constants.KEY_MOD_SHIFT)
+    board.display.input_key("a")
+    board.display.input_key("A", constants.KEY_MOD_SHIFT)
     assert transport.data == ["a", "A"]
 
 
@@ -173,18 +173,18 @@ def test_flag1_alt_key_has_no_escape_prefix():
     board, parser, transport = _term()
     parser.feed("\x1b[?1036h")  # legacy altSendsEscape on
     parser.feed("\x1b[>1u")
-    board.input_key("x", constants.KEY_MOD_ALT)
+    board.display.input_key("x", constants.KEY_MOD_ALT)
     assert transport.data == ["\x1b[120;3u"]
 
     transport.data.clear()
-    board.input_key("up", constants.KEY_MOD_ALT)
+    board.display.input_key("up", constants.KEY_MOD_ALT)
     assert transport.data == ["\x1b[1;3A"]  # folded modifier, no ESC prefix
 
 
 def test_flag1_ctrl_shift_uses_the_unshifted_codepoint():
     board, parser, transport = _term()
     parser.feed("\x1b[>1u")
-    board.input_key("A", constants.KEY_MOD_SHIFT_CTRL)
+    board.display.input_key("A", constants.KEY_MOD_SHIFT_CTRL)
     assert transport.data == ["\x1b[97;6u"]  # 97, never 65
 
 
@@ -193,7 +193,7 @@ def test_flag1_delete_key_ignores_mode_1037():
     board, parser, transport = _term()
     parser.feed("\x1b[?1037h")  # deleteSendsDEL
     parser.feed("\x1b[>1u")
-    board.input_key("delete")
+    board.display.input_key("delete")
     assert transport.data == ["\x1b[3~"]
 
 
@@ -202,7 +202,7 @@ def test_flag1_arrows_ignore_application_cursor_mode():
     board, parser, transport = _term()
     parser.feed("\x1b[?1h")  # DECCKM on
     parser.feed("\x1b[>1u")
-    board.input_key("up")
+    board.display.input_key("up")
     assert transport.data == ["\x1b[A"]  # not ESC O A
 
 
@@ -212,18 +212,18 @@ def test_flag1_arrows_ignore_application_cursor_mode():
 def test_flag8_plain_keys_become_escape_codes():
     board, parser, transport = _term()
     parser.feed("\x1b[>8u")
-    board.input_key("a")
-    board.input_key("\r")
-    board.input_key("\t")
-    board.input_key(constants.BS)
+    board.display.input_key("a")
+    board.display.input_key("\r")
+    board.display.input_key("\t")
+    board.display.input_key(constants.BS)
     assert transport.data == ["\x1b[97u", "\x1b[13u", "\x1b[9u", "\x1b[127u"]
 
 
 def test_flag8_numpad_keys_get_functional_codes():
     board, parser, transport = _term()
     parser.feed("\x1b[>8u")
-    board.input_numpad_key("5")
-    board.input_numpad_key("Enter")
+    board.display.input_numpad_key("5")
+    board.display.input_numpad_key("Enter")
     assert transport.data == ["\x1b[57404u", "\x1b[57414u"]
 
 
@@ -233,8 +233,8 @@ def test_flag8_numpad_keys_get_functional_codes():
 def test_flag16_appends_the_text_codepoints():
     board, parser, transport = _term()
     parser.feed("\x1b[>25u")  # 1 | 8 | 16
-    board.input_key("a")
-    board.input_key("A", constants.KEY_MOD_SHIFT)
+    board.display.input_key("a")
+    board.display.input_key("A", constants.KEY_MOD_SHIFT)
     assert transport.data == ["\x1b[97;;97u", "\x1b[97;2;65u"]
 
 
@@ -242,7 +242,7 @@ def test_flag16_without_flag8_behaves_as_zero():
     """The spec calls 16-without-8 undefined; bittty sends plain text."""
     board, parser, transport = _term()
     parser.feed("\x1b[>16u")
-    board.input_key("a")
+    board.display.input_key("a")
     assert transport.data == ["a"]
 
 

@@ -81,14 +81,14 @@ async def test_a_character_split_across_two_reads_is_recorded_whole():
 def test_keys_sent_to_the_child_are_not_recorded_by_default():
     board, stream = _tapped()
     board.host.attach(MemoryConnection())
-    board.input_text("secret")
+    board.display.input_text("secret")
     assert _cast(stream)[1] == []
 
 
 def test_keys_sent_to_the_child_are_recorded_when_asked():
     board, stream = _tapped(record_input=True)
     board.host.attach(MemoryConnection())
-    board.input_text("ls")
+    board.display.input_text("ls")
     board.host.write_bytes(b"\x1b[A")
     assert [event[1:] for event in _cast(stream)[1]] == [["i", "ls"], ["i", "\x1b[A"]]
 

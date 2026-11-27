@@ -14,10 +14,10 @@ def board_with_pty():
 def test_keyboard_device_encodes_keys_and_application_cursor_mode():
     board = board_with_pty()
 
-    board.keyboard.input_key("up")
+    board.display.input_key("up")
     board.modes.cursor_application_mode = True
-    board.keyboard.input_key("down")
-    board.keyboard.input_key("a", constants.KEY_MOD_CTRL)
+    board.display.input_key("down")
+    board.display.input_key("a", constants.KEY_MOD_CTRL)
 
     assert board.host.connection.data == ["\x1b[A", "\x1bOB", "\x01"]
     assert board.host.connection is board.host.connection
@@ -26,11 +26,11 @@ def test_keyboard_device_encodes_keys_and_application_cursor_mode():
 def test_keyboard_device_encodes_function_and_numpad_keys():
     board = board_with_pty()
 
-    board.keyboard.input_fkey(1)
-    board.keyboard.input_fkey(5, constants.KEY_MOD_CTRL)
-    board.keyboard.input_numpad_key("5")
+    board.display.input_fkey(1)
+    board.display.input_fkey(5, constants.KEY_MOD_CTRL)
+    board.display.input_numpad_key("5")
     board.modes.numeric_keypad = False
-    board.keyboard.input_numpad_key("Enter")
+    board.display.input_numpad_key("Enter")
 
     assert board.host.connection.data == ["\x1bOP", "\x1b[15;5~", "5", "\x1bOM"]
 
@@ -38,9 +38,9 @@ def test_keyboard_device_encodes_function_and_numpad_keys():
 def test_keyboard_device_backarrow_mode():
     board = board_with_pty()
 
-    board.keyboard.input_key(constants.BS)
+    board.display.input_key(constants.BS)
     board.modes.backarrow_key_sends_bs = True
-    board.keyboard.input_key(constants.BS)
+    board.display.input_key(constants.BS)
 
     assert board.host.connection.data == [constants.DEL, constants.BS]
 
@@ -49,8 +49,8 @@ def test_alt_sends_escape_for_plain_and_control_characters():
     board = board_with_pty()
     board.modes.alt_sends_escape = True
 
-    board.keyboard.input_key("x", constants.KEY_MOD_ALT)
-    board.keyboard.input_key("c", constants.KEY_MOD_ALT_CTRL)
+    board.display.input_key("x", constants.KEY_MOD_ALT)
+    board.display.input_key("c", constants.KEY_MOD_ALT_CTRL)
 
     assert board.host.connection.data == ["\x1bx", "\x1b\x03"]
 
@@ -60,9 +60,9 @@ def test_alt_sends_escape_beats_modify_other_keys_level_one():
     board = board_with_pty()
     board.modes.alt_sends_escape = True
     board.feed_host_data(b"\x1b[>4;1m")
-    board.keyboard.input_key("x", constants.KEY_MOD_ALT)
+    board.display.input_key("x", constants.KEY_MOD_ALT)
     board.feed_host_data(b"\x1b[>4;2m")
-    board.keyboard.input_key("x", constants.KEY_MOD_ALT)
+    board.display.input_key("x", constants.KEY_MOD_ALT)
 
     assert board.host.connection.data == ["\x1bx", "\x1b[27;3;120~"]
 
@@ -73,7 +73,7 @@ def test_meta_sets_the_eighth_bit_as_a_utf8_character():
     board = Board(model=XTERM)
     board.host.attach(PTY(to_process=output))
 
-    board.keyboard.input_key("x", constants.KEY_MOD_META)
+    board.display.input_key("x", constants.KEY_MOD_META)
 
     assert output.getvalue() == b"\xc3\xb8"
 
@@ -83,7 +83,7 @@ def test_meta_sends_escape_takes_precedence_over_eight_bit_input():
     board.modes.eight_bit_input = True
     board.modes.meta_sends_escape = True
 
-    board.keyboard.input_key("x", constants.KEY_MOD_META)
+    board.display.input_key("x", constants.KEY_MOD_META)
 
     assert board.host.connection.data == ["\x1bx"]
 
@@ -93,9 +93,9 @@ def test_meta_policy_beats_modify_other_keys_level_one():
     board.modes.eight_bit_input = True
     board.modes.meta_sends_escape = True
     board.feed_host_data(b"\x1b[>4;1m")
-    board.keyboard.input_key("x", constants.KEY_MOD_META)
+    board.display.input_key("x", constants.KEY_MOD_META)
     board.feed_host_data(b"\x1b[>4;2m")
-    board.keyboard.input_key("x", constants.KEY_MOD_META)
+    board.display.input_key("x", constants.KEY_MOD_META)
 
     assert board.host.connection.data == ["\x1bx", "\x1b[27;9;120~"]
 
@@ -104,11 +104,11 @@ def test_alt_on_cursor_keys_stays_a_modifier_parameter():
     """xterm 407: neither mode 1035 nor 1039 turns Alt-Up into an ESC prefix."""
     board = board_with_pty()
 
-    board.keyboard.input_key("up", constants.KEY_MOD_ALT)
+    board.display.input_key("up", constants.KEY_MOD_ALT)
     board.modes.special_modifiers = False
-    board.keyboard.input_key("up", constants.KEY_MOD_ALT)
+    board.display.input_key("up", constants.KEY_MOD_ALT)
     board.modes.alt_sends_escape = True
-    board.keyboard.input_key("up", constants.KEY_MOD_ALT)
+    board.display.input_key("up", constants.KEY_MOD_ALT)
 
     assert board.host.connection.data == ["\x1b[1;3A"] * 3
 
@@ -133,11 +133,11 @@ def test_mouse_device_move_requires_any_tracking():
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1006h")
 
-    board.mouse.input_mouse(1, 2, 0, "move", set())
+    board.display.input_mouse(1, 2, 0, "move", set())
     assert board.host.connection.data == []
 
     board.parser.feed("\x1b[?1003h")
-    board.mouse.input_mouse(1, 2, 0, "move", set())
+    board.display.input_mouse(1, 2, 0, "move", set())
     assert board.host.connection.data == ["\x1b[<35;1;2M"]
 
 
@@ -162,7 +162,7 @@ def test_input_mouse_basic():
     board.parser.feed("\x1b[?1000h")
 
     # Test mouse press
-    board.input_mouse(10, 5, 1, "press", set())
+    board.display.input_mouse(10, 5, 1, "press", set())
 
     # Mouse position should be cached
     assert board.mouse.x == 10
@@ -179,7 +179,7 @@ def test_input_mouse_sgr_mode():
 
     # Test mouse press with modifiers
     modifiers = {"shift", "ctrl"}
-    board.input_mouse(15, 8, 1, "press", modifiers)
+    board.display.input_mouse(15, 8, 1, "press", modifiers)
 
     # Should handle the input without errors
     assert board.mouse.x == 15
@@ -194,9 +194,9 @@ def test_input_numpad_key_numeric_mode():
     board.modes.numeric_keypad = True
 
     # Test numpad keys
-    board.input_numpad_key("5")
-    board.input_numpad_key(".")
-    board.input_numpad_key("Enter")
+    board.display.input_numpad_key("5")
+    board.display.input_numpad_key(".")
+    board.display.input_numpad_key("Enter")
 
     # Should complete without errors
 
@@ -209,9 +209,9 @@ def test_input_numpad_key_application_mode():
     board.modes.numeric_keypad = False
 
     # Test numpad keys in application mode
-    board.input_numpad_key("0")
-    board.input_numpad_key("+")
-    board.input_numpad_key("Enter")
+    board.display.input_numpad_key("0")
+    board.display.input_numpad_key("+")
+    board.display.input_numpad_key("Enter")
 
     # Should complete without errors
 
@@ -221,17 +221,17 @@ def test_input_fkey():
     board = Board(width=80, height=24)
 
     # Test F1-F4 keys
-    board.input_fkey(1)  # F1
-    board.input_fkey(2)  # F2
+    board.display.input_fkey(1)  # F1
+    board.display.input_fkey(2)  # F2
 
     # Test F5-F12 keys
-    board.input_fkey(5)  # F5
-    board.input_fkey(12)  # F12
+    board.display.input_fkey(5)  # F5
+    board.display.input_fkey(12)  # F12
 
     # Test with modifiers
     from bittty.constants import KEY_MOD_CTRL
 
-    board.input_fkey(1, KEY_MOD_CTRL)
+    board.display.input_fkey(1, KEY_MOD_CTRL)
 
     # Should complete without errors
 
@@ -241,15 +241,15 @@ def test_input_key_cursor_keys():
     board = Board(width=80, height=24)
 
     # Test basic cursor keys
-    board.input_key("UP")
-    board.input_key("DOWN")
-    board.input_key("LEFT")
-    board.input_key("RIGHT")
+    board.display.input_key("UP")
+    board.display.input_key("DOWN")
+    board.display.input_key("LEFT")
+    board.display.input_key("RIGHT")
 
     # Test with modifiers
     from bittty.constants import KEY_MOD_SHIFT
 
-    board.input_key("UP", KEY_MOD_SHIFT)
+    board.display.input_key("UP", KEY_MOD_SHIFT)
 
     # Should complete without errors
 
@@ -259,8 +259,8 @@ def test_input_key_navigation():
     board = Board(width=80, height=24)
 
     # Test home/end keys
-    board.input_key("HOME")
-    board.input_key("END")
+    board.display.input_key("HOME")
+    board.display.input_key("END")
 
     # Should complete without errors
 
@@ -271,11 +271,11 @@ def test_input_key_backspace():
 
     # Test default mode (sends DEL)
     board.modes.backarrow_key_sends_bs = False
-    board.input_key("\x08")  # BS character
+    board.display.input_key("\x08")  # BS character
 
     # Test DECBKM mode (sends BS)
     board.modes.backarrow_key_sends_bs = True
-    board.input_key("\x08")  # BS character
+    board.display.input_key("\x08")  # BS character
 
     # Should complete without errors
 
@@ -291,11 +291,11 @@ def test_mouse_device_legacy_encoding_without_sgr():
     board = board_with_pty()
     board.parser.feed("\x1b[?1000h")
 
-    board.mouse.input_mouse(10, 5, 0, "press", set())
+    board.display.input_mouse(10, 5, 0, "press", set())
     assert board.host.connection.data == [b"\x1b[M" + bytes((32 + 0, 32 + 10, 32 + 5))]
 
     board.host.connection.data.clear()
-    board.mouse.input_mouse(10, 5, 0, "release", set())
+    board.display.input_mouse(10, 5, 0, "release", set())
     # A legacy release cannot name its button: low bits are 3.
     assert board.host.connection.data == [b"\x1b[M" + bytes((32 + 3, 32 + 10, 32 + 5))]
 
@@ -306,7 +306,7 @@ def test_legacy_mouse_uses_raw_bytes_on_a_real_pty_connection():
     board.host.attach(PTY(to_process=output))
     board.parser.feed("\x1b[?1000h")
 
-    board.mouse.input_mouse(200, 5, 0, "press", set())
+    board.display.input_mouse(200, 5, 0, "press", set())
 
     assert output.getvalue() == b"\x1b[M " + bytes((232, 37))
 
@@ -316,7 +316,7 @@ def test_utf8_mouse_encoding_extends_coordinates():
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1005h")
 
-    board.mouse.input_mouse(200, 300, 0, "press", set())
+    board.display.input_mouse(200, 300, 0, "press", set())
 
     expected = "\x1b[M" + chr(32) + chr(232) + chr(332)
     assert board.host.connection.data == [expected]
@@ -328,8 +328,8 @@ def test_urxvt_mouse_uses_decimal_parameters_and_x10_button_offset():
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1015h")
 
-    board.mouse.input_mouse(300, 400, 0, "press", set())
-    board.mouse.input_mouse(300, 400, 0, "release", set())
+    board.display.input_mouse(300, 400, 0, "press", set())
+    board.display.input_mouse(300, 400, 0, "release", set())
 
     assert board.host.connection.data == ["\x1b[32;300;400M", "\x1b[35;300;400M"]
 
@@ -341,7 +341,7 @@ def test_sgr_mouse_takes_precedence_over_other_coordinate_encodings():
     board.parser.feed("\x1b[?1015h")
     board.parser.feed("\x1b[?1006h")
 
-    board.mouse.input_mouse(300, 400, 0, "press", set())
+    board.display.input_mouse(300, 400, 0, "press", set())
 
     assert board.host.connection.data == ["\x1b[<0;300;400M"]
 
@@ -350,10 +350,10 @@ def test_alternate_scroll_sends_cursor_keys_only_on_the_alternate_screen():
     board = board_with_pty()
     board.modes.alternate_scroll_mode = True
 
-    board.mouse.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
+    board.display.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
     board.blitter.switch_screen(True)
-    board.mouse.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
-    board.mouse.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_DOWN, "press", set())
+    board.display.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
+    board.display.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_DOWN, "press", set())
 
     assert board.host.connection.data == ["\x1b[A", "\x1b[B"]
 
@@ -365,7 +365,7 @@ def test_mouse_tracking_takes_precedence_over_alternate_scroll():
     board.parser.feed("\x1b[?1000h")
     board.parser.feed("\x1b[?1006h")
 
-    board.mouse.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
+    board.display.input_mouse(5, 5, constants.MOUSE_BUTTON_WHEEL_UP, "press", set())
 
     assert board.host.connection.data == ["\x1b[<64;5;5M"]
 
@@ -375,28 +375,28 @@ def test_mouse_device_button_tracking_reports_drag_motion():
     board = board_with_pty()
     board.modes.set_private_modes((1002, 1006), True)
 
-    board.mouse.input_mouse(3, 3, 0, "move", set())
+    board.display.input_mouse(3, 3, 0, "move", set())
     assert board.host.connection.data == []  # no button held: no report
 
-    board.mouse.input_mouse(3, 3, 0, "press", set())
+    board.display.input_mouse(3, 3, 0, "press", set())
     board.host.connection.data.clear()
-    board.mouse.input_mouse(4, 3, 0, "move", set())
+    board.display.input_mouse(4, 3, 0, "move", set())
     assert board.host.connection.data == ["\x1b[<32;4;3M"]  # motion flag + dragged button 0
 
-    board.mouse.input_mouse(4, 3, 0, "release", set())
+    board.display.input_mouse(4, 3, 0, "release", set())
     board.host.connection.data.clear()
-    board.mouse.input_mouse(5, 3, 0, "move", set())
+    board.display.input_mouse(5, 3, 0, "move", set())
     assert board.host.connection.data == []  # button up again: silence
 
 
 def test_input_key_modified_tilde_nav_keys():
     """Ctrl+PageUp must encode as ESC[5;5~, not ESC[1;55~."""
     board = board_with_pty()
-    board.input_key("pageup", constants.KEY_MOD_CTRL)
+    board.display.input_key("pageup", constants.KEY_MOD_CTRL)
     assert board.host.connection.data == ["\x1b[5;5~"]
 
     board.host.connection.data.clear()
-    board.input_key("up", constants.KEY_MOD_CTRL)
+    board.display.input_key("up", constants.KEY_MOD_CTRL)
     assert board.host.connection.data == ["\x1b[1;5A"]  # letter-final keys keep the 1;mod form
 
 
@@ -405,7 +405,7 @@ def test_wheel_events_do_not_stick_as_held_buttons():
     board = board_with_pty()
     board.modes.set_private_modes((1002, 1006), True)
 
-    board.mouse.input_mouse(5, 5, 64, "press", set())  # wheel up
+    board.display.input_mouse(5, 5, 64, "press", set())  # wheel up
     board.host.connection.data.clear()
-    board.mouse.input_mouse(6, 5, 0, "move", set())
+    board.display.input_mouse(6, 5, 0, "move", set())
     assert board.host.connection.data == []  # no button held: still no motion report

@@ -16,7 +16,7 @@ def _mouse(setup, *args, model=XTERM, cell_px=None, **kwargs):
     if cell_px:
         board.set_caps(TerminalCaps(cell_px=cell_px))
     board.feed_host_data(setup.encode())
-    board.input_mouse(*args, **kwargs)
+    board.display.input_mouse(*args, **kwargs)
     return wire.text
 
 

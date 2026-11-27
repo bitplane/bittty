@@ -474,7 +474,7 @@ class KeyboardDevice(Device):
 
         other_key = self._modify_other_keys(char, mods)
         if other_key is not None:
-            self.input(other_key, local_text=char, margin_key=char.isprintable())
+            self._input(other_key, local_text=char, margin_key=char.isprintable())
             return
 
         local_text = char
@@ -491,7 +491,7 @@ class KeyboardDevice(Device):
 
         if char == constants.ESC:
             if self.board.modes.application_escape:
-                self.input("\x1bO[")
+                self._input("\x1bO[")
                 return
             char = local_text = "\x1c" if self.board.modes.escape_sends_fs else constants.ESC
 
@@ -505,7 +505,7 @@ class KeyboardDevice(Device):
             char = constants.ESC + char
         elif mods & (M.ALT | M.META) and self.board.modes.eight_bit_input and ord(char) < 128:
             char = chr(ord(char) | 0x80)  # xterm in a UTF-8 locale sends the shifted code as a character
-        self.input(char, local_text=local_text, margin_key=local_text.isprintable())
+        self._input(char, local_text=local_text, margin_key=local_text.isprintable())
 
     def input_fkey(self, num: int, modifier: int = constants.KEY_MOD_NONE) -> None:
         """Encode a function key using any user-defined string, else the keymap."""
@@ -649,7 +649,16 @@ class KeyboardDevice(Device):
         quoted = b"".join(b"\x16" + bytes([byte]) for byte in pasted.encode())
         self.transmit(prefix.encode() + quoted + suffix.encode(), local_text=text)
 
-    def input(self, data: str, *, local_text: str | None = None, margin_key: bool = False) -> None:
+    def input(self, data: str) -> None:
+        """Raw keystrokes from the chrome's venue, already encoded: translated per DECCKM and sent.
+
+        Only plain text and C0 controls are echoed locally (SRM); an encoded key sequence
+        is not. Typed entry points (input_key_event, input_text) carry richer facts.
+        """
+        local_text = None if constants.ESC in data or any(0x80 <= ord(c) <= 0x9F for c in data) else data
+        self._input(data, local_text=local_text, margin_key=bool(data) and data.isprintable())
+
+    def _input(self, data: str, *, local_text: str | None = None, margin_key: bool = False) -> None:
         """Translate control codes based on terminal modes and send to the host."""
         # DECCKM's SS3 forms are legacy encodings; Kitty ignores the mode.
         if self.board.modes.cursor_application_mode and not self.kitty_flags and f"{constants.ESC}[" in data:

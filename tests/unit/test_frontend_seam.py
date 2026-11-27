@@ -3,7 +3,7 @@
 import pytest
 
 from bittty import Board, TerminalCaps
-from bittty.connections import DisplayPort, HostPort, MemoryConnection
+from bittty.connections import HostPort, MemoryConnection
 from bittty.present import (
     Bell,
     GraphemeClusteringChanged,
@@ -49,7 +49,7 @@ def _term():
 
 
 def test_display_port_forwards_and_is_null_safe():
-    port = DisplayPort()
+    port = Board(width=20, height=3).display
     seen = []
     port.present(Bell())  # unattached -> no-op, no error
     assert seen == []
@@ -171,9 +171,9 @@ def test_display_port_receive_side_reaches_the_devices():
     board.display.input("x")
     assert connection.data[-1] == "x"
 
-    board.display.focus_out()
+    board.display.set_focus(False)
     assert board.focused is False
-    board.display.focus_in()
+    board.display.set_focus(True)
     assert board.focused is True
 
 

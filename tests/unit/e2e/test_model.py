@@ -88,7 +88,7 @@ def _fkey(model, num, modifier=constants.KEY_MOD_NONE):
     board = Board(**kwargs)
     transport = MemoryConnection()
     board.host.attach(transport)
-    board.input_fkey(num, modifier)
+    board.display.input_fkey(num, modifier)
     return transport.data
 
 
@@ -99,7 +99,7 @@ def _key(model, char, modifier=constants.KEY_MOD_NONE):
     board = Board(**kwargs)
     transport = MemoryConnection()
     board.host.attach(transport)
-    board.input_key(char, modifier)
+    board.display.input_key(char, modifier)
     return transport.data
 
 
@@ -166,12 +166,12 @@ def test_numpad_uses_the_keymap():
     transport = MemoryConnection()
     board.host.attach(transport)
 
-    board.input_numpad_key("5")  # numeric keypad (default) sends the digit
+    board.display.input_numpad_key("5")  # numeric keypad (default) sends the digit
     assert transport.data == ["5"]
 
     board.parser.feed("\x1b=")  # DECKPAM -> application keypad
     transport.data.clear()
-    board.input_numpad_key("5")
+    board.display.input_numpad_key("5")
     assert transport.data == ["\x1bOu"]
 
 

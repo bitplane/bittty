@@ -49,7 +49,7 @@ def test_decnkm_affects_numpad_keys():
     sent_data = connection.data
 
     # Test numeric mode (default)
-    board.input_numpad_key("0")
+    board.display.input_numpad_key("0")
     assert sent_data == ["0"]
 
     sent_data.clear()
@@ -58,7 +58,7 @@ def test_decnkm_affects_numpad_keys():
     parser.feed("\x1b[?66h")
 
     # Same key should now send application sequence
-    board.input_numpad_key("0")
+    board.display.input_numpad_key("0")
     assert sent_data == ["\x1bOp"]  # Application mode for 0
 
 
@@ -93,7 +93,7 @@ def test_decnkm_all_numpad_keys():
 
     for key, expected in numeric_keys.items():
         sent_data.clear()
-        board.input_numpad_key(key)
+        board.display.input_numpad_key(key)
         assert sent_data == [expected], f"Numeric mode: {key} should send {expected!r}"
 
     # Switch to application mode
@@ -121,7 +121,7 @@ def test_decnkm_all_numpad_keys():
 
     for key, expected in app_keys.items():
         sent_data.clear()
-        board.input_numpad_key(key)
+        board.display.input_numpad_key(key)
         assert sent_data == [expected], f"Application mode: {key} should send {expected!r}"
 
 

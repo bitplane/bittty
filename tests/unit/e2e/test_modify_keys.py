@@ -101,7 +101,7 @@ UP, END, F1, F5, F13 = "up", "end", "f1", "f5", "f13"
 )
 def test_modifier_resources_shape_special_keys(setup, key, mods, sent):
     board, wire = driver(setup)
-    board.input_key_event(KeyEvent(key, mods))
+    board.display.input_key_event(KeyEvent(key, mods))
     assert "".join(wire.data) == sent
 
 
@@ -117,7 +117,7 @@ def test_modifier_resources_shape_special_keys(setup, key, mods, sent):
 )
 def test_format_other_keys(setup, sent):
     board, wire = driver(setup)
-    board.input_key_event(KeyEvent("a", M.CTRL))
+    board.display.input_key_event(KeyEvent("a", M.CTRL))
     assert "".join(wire.data) == sent
 
 
@@ -132,5 +132,5 @@ def test_format_other_keys(setup, sent):
 )
 def test_format_other_keys_uses_csi_u(event, sent):
     board, wire = driver("\x1b[>4;2m\x1b[>4;1f")
-    board.input_key_event(event)
+    board.display.input_key_event(event)
     assert "".join(wire.data) == sent

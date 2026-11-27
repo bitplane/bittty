@@ -42,5 +42,5 @@ def test_decudk_redefines_a_function_key():
     parser.feed(f"\x1bP0;0|17/{hexstr}\x1b\\")
     assert board.keyboard.user_keys.keys[6] == b"HELLO"
 
-    board.input_fkey(6, 2)  # Shift-F6 sends the user string; plain F6 is unchanged.
+    board.display.input_fkey(6, 2)  # Shift-F6 sends the user string; plain F6 is unchanged.
     assert transport.data == [b"HELLO"]

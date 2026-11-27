@@ -40,7 +40,7 @@ async def test_keystrokes_go_to_stdout():
     stdout = io.BytesIO()
     board = Board(stdin=io.BytesIO(b""), stdout=stdout)
     await board.start_process()
-    board.input("ls\r")
+    board.display.input("ls\r")
     assert stdout.getvalue() == b"ls\r"
 
 

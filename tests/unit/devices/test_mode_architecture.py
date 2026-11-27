@@ -202,9 +202,9 @@ def test_x10_reports_presses_only_and_ignores_modifiers():
     board, parser, transport = _board()
     parser.feed("\x1b[?9h")
 
-    board.input_mouse(10, 5, 0, "press", {"shift", "ctrl"})
-    board.input_mouse(10, 5, 0, "release", {"shift", "ctrl"})
-    board.input_mouse(11, 5, 0, "move", {"shift", "ctrl"})
+    board.display.input_mouse(10, 5, 0, "press", {"shift", "ctrl"})
+    board.display.input_mouse(10, 5, 0, "release", {"shift", "ctrl"})
+    board.display.input_mouse(11, 5, 0, "move", {"shift", "ctrl"})
 
     # X10 reports are bytes: a real connection takes them through write_bytes.
     assert transport.data == [b"\x1b[M" + bytes((32, 42, 37))]

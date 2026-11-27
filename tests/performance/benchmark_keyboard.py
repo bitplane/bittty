@@ -13,9 +13,9 @@ def main(*, baseline=False):
     connection = MemoryConnection()
     terminal.board.host.attach(connection)
     cases = {
-        "typed ASCII": lambda: terminal.board.input_key("a"),
+        "typed ASCII": lambda: terminal.board.display.input_key("a"),
         "stdio ASCII 4K": lambda: terminal.handle_input("a" * 4096),
-        "paste 64K": lambda: terminal.board.input_paste("a" * 65536),
+        "paste 64K": lambda: terminal.board.display.input_paste("a" * 65536),
         "stdio CSI burst": lambda: terminal.handle_input("\x1b[97;5u" * 100),
     }
     for name, operation in cases.items():

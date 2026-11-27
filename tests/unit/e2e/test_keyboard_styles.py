@@ -71,13 +71,13 @@ def driver(mode, model=BITTTY):
 )
 def test_selected_key_encodings(mode, key, expected):
     board, wire = driver(mode)
-    board.input_key_event(KeyEvent(key))
+    board.display.input_key_event(KeyEvent(key))
     assert wire.text == expected
     wire.data.clear()
     if key.startswith("f") and key[1:].isdigit():
-        board.input_fkey(int(key[1:]))
+        board.display.input_fkey(int(key[1:]))
     else:
-        board.input_key(key)
+        board.display.input_key(key)
     assert wire.text == expected
 
 
@@ -87,7 +87,7 @@ def test_selected_key_encodings(mode, key, expected):
 )
 def test_shift_function_key(mode, expected):
     board, wire = driver(mode)
-    board.input_key_event(KeyEvent("f1", KeyModifiers.SHIFT))
+    board.display.input_key_event(KeyEvent("f1", KeyModifiers.SHIFT))
     assert wire.text == expected
 
 
@@ -107,7 +107,7 @@ def test_modify_other_keys_unlocks_legacy_modifiers(mode, event, expected):
     """xterm 407: with modifyOtherKeys the legacy/VT220 keyboards fold modifiers in (after the Ctrl-Fn bank)."""
     board, wire = driver(mode)
     board.feed_host_data(b"\x1b[>4;1m")
-    board.input_key_event(event)
+    board.display.input_key_event(event)
     assert wire.text == expected
 
 
@@ -115,7 +115,7 @@ def test_modify_other_keys_unlocks_legacy_modifiers(mode, event, expected):
 def test_legacy_keypad_modifiers_with_modify_other_keys(mode):
     board, wire = driver(mode)
     board.feed_host_data(b"\x1b[>4;2m\x1b=")
-    board.input_key_event(KeyEvent("kp_enter", KeyModifiers.CTRL))
+    board.display.input_key_event(KeyEvent("kp_enter", KeyModifiers.CTRL))
     assert wire.text == "\x1bO5M"
 
 
@@ -124,13 +124,13 @@ def test_control_function_bank_and_shift_udk(mode):
     """xterm 407: ctrlFKeys is 10, so Ctrl-F1 is F11 and Ctrl-F10 is F20."""
     board, wire = driver(mode)
     board.feed_host_data(b"\x1bP0;1|23/4142\x1b\\")
-    board.input_key_event(KeyEvent("f1", KeyModifiers.CTRL))
+    board.display.input_key_event(KeyEvent("f1", KeyModifiers.CTRL))
     assert wire.text == "\x1b[23~"
     wire.data.clear()
-    board.input_key_event(KeyEvent("f10", KeyModifiers.CTRL))
+    board.display.input_key_event(KeyEvent("f10", KeyModifiers.CTRL))
     assert wire.text == "\x1b[34~"
     wire.data.clear()
-    board.input_key_event(KeyEvent("f1", KeyModifiers.CTRL | KeyModifiers.SHIFT))
+    board.display.input_key_event(KeyEvent("f1", KeyModifiers.CTRL | KeyModifiers.SHIFT))
     assert wire.text == ("AB" if mode == 1061 else "\x1b[23~")
 
 
@@ -138,7 +138,7 @@ def test_control_function_bank_and_shift_udk(mode):
 def test_other_styles_do_not_apply_udk(mode):
     board, wire = driver(mode)
     board.feed_host_data(b"\x1bP0;1|17/4142\x1b\\")
-    board.input_key_event(KeyEvent("f6", KeyModifiers.SHIFT))
+    board.display.input_key_event(KeyEvent("f6", KeyModifiers.SHIFT))
     assert "AB" not in wire.text
 
 
@@ -148,7 +148,7 @@ def test_other_styles_do_not_apply_udk(mode):
 def test_cursor_application_interaction(mode, expected):
     board, wire = driver(mode)
     board.feed_host_data(b"\x1b[?1h")
-    board.input_key_event(KeyEvent("up"))
+    board.display.input_key_event(KeyEvent("up"))
     assert wire.text == expected
 
 
@@ -178,23 +178,23 @@ def test_shared_save_last_writer_and_batched_order():
 def test_legacy_delete_explicit_override_and_save_restore():
     board, wire = driver(1060)
     board.feed_host_data(b"\x1b[?1037s\x1b[?1037l")
-    board.input_key_event(KeyEvent("delete"))
+    board.display.input_key_event(KeyEvent("delete"))
     assert wire.text == "\x1b[3~"
     wire.data.clear()
     board.feed_host_data(b"\x1b[?1037r")
-    board.input_key_event(KeyEvent("delete"))
+    board.display.input_key_event(KeyEvent("delete"))
     assert wire.text == "\x7f"
 
 
 def test_vt220_keypad_identity_and_arithmetic():
     board, wire = driver(1061)
     for key, mods in [("kp_up", 0), ("kp_add", 0), ("kp_add", 4), ("kp_add", 1)]:
-        board.input_key_event(KeyEvent(key, KeyModifiers(mods)))
+        board.display.input_key_event(KeyEvent(key, KeyModifiers(mods)))
     assert wire.text == "8,-+"
     wire.data.clear()
     board.feed_host_data(b"\x1b=\x1b[?1h")
     for key, mods in [("kp_up", 0), ("kp_add", 0), ("kp_add", 4), ("kp_add", 1)]:
-        board.input_key_event(KeyEvent(key, KeyModifiers(mods)))
+        board.display.input_key_event(KeyEvent(key, KeyModifiers(mods)))
     assert wire.text == "\x1bOx\x1bOl\x1bOm\x1bOk"
 
 
@@ -202,29 +202,29 @@ def test_vt220_keypad_identity_and_arithmetic():
 def test_keypad_modifier_framing_and_numlock(mode):
     board, wire = driver(mode)
     board.feed_host_data(b"\x1b=")
-    board.input_key_event(KeyEvent("kp_1", KeyModifiers.CTRL))
+    board.display.input_key_event(KeyEvent("kp_1", KeyModifiers.CTRL))
     assert wire.text == ("\x1bOq" if mode in (1060, 1061) else "\x1bO5q")
     wire.data.clear()
-    board.input_key_event(KeyEvent("kp_1", KeyModifiers.NUM_LOCK, text="1"))
+    board.display.input_key_event(KeyEvent("kp_1", KeyModifiers.NUM_LOCK, text="1"))
     assert wire.text == "1"
     wire.data.clear()
     board.feed_host_data(b"\x1b[?1035l")
-    board.input_key_event(KeyEvent("kp_1", KeyModifiers.NUM_LOCK, text="1"))
+    board.display.input_key_event(KeyEvent("kp_1", KeyModifiers.NUM_LOCK, text="1"))
     assert wire.text == "\x1bOq"
 
 
 @pytest.mark.parametrize("mode", MODES)
 def test_kitty_precedence_and_release_suppression(mode):
     board, wire = driver(mode)
-    board.input_key_event(KeyEvent("f1", event_type="release"))
+    board.display.input_key_event(KeyEvent("f1", event_type="release"))
     assert not wire.data
     board.feed_host_data(b"\x1b[>31u")
-    board.input_key_event(KeyEvent("f1", KeyModifiers.SHIFT))
-    board.input_key_event(KeyEvent("kp_add"))
+    board.display.input_key_event(KeyEvent("f1", KeyModifiers.SHIFT))
+    board.display.input_key_event(KeyEvent("kp_add"))
     assert wire.text == "\x1b[1;2P\x1b[57413u"
     wire.data.clear()
     board.feed_host_data(b"\x1b[<u")
-    board.input_key_event(KeyEvent("f1"))
+    board.display.input_key_event(KeyEvent("f1"))
     assert wire.text != "\x1b[1;2P"
 
 
@@ -293,5 +293,5 @@ def test_stdio_translates_known_outer_keys_without_changing_outer_protocol():
 )
 def test_xterm_reports_the_same_key_strings(mode, key, mods, expected):
     board, wire = driver(mode, XTERM)
-    board.input_key_event(KeyEvent(key, mods))
+    board.display.input_key_event(KeyEvent(key, mods))
     assert wire.text == expected

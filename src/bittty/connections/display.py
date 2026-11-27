@@ -67,7 +67,7 @@ class DisplayPort:
     present() is a no-op, so the board runs headless exactly as before.
     """
 
-    def __init__(self, board: Board | None = None, terminal: Presentable | None = None) -> None:
+    def __init__(self, board: Board, terminal: Presentable | None = None) -> None:
         self.board = board
         self.terminal = terminal
 
@@ -133,35 +133,35 @@ class DisplayPort:
         modes = self.board.modes
         return modes.application_escape or modes.escape_sends_fs
 
-    # --- receive side: events from the terminal (chrome) --- #
+    # --- receive side: events from the terminal (chrome), straight to the devices --- #
 
     def input_key_event(self, event: KeyEvent) -> None:
         """A key event supplied by the chrome."""
-        self.board.input_key_event(event)
+        self.board.keyboard.input_key_event(event)
 
     def input_text(self, text: str) -> None:
         """Committed text supplied by the chrome."""
-        self.board.input_text(text)
+        self.board.keyboard.input_text(text)
 
     def input(self, data: str) -> None:
         """Keystrokes from the terminal, translated per keyboard modes."""
-        self.board.input(data)
+        self.board.keyboard.input(data)
 
     def input_key(self, char: str, modifier: int = constants.KEY_MOD_NONE) -> None:
         """A key + modifier from the terminal."""
-        self.board.input_key(char, modifier)
+        self.board.keyboard.input_key(char, modifier)
 
     def input_fkey(self, num: int, modifier: int = constants.KEY_MOD_NONE) -> None:
         """A function key + modifier from the terminal."""
-        self.board.input_fkey(num, modifier)
+        self.board.keyboard.input_fkey(num, modifier)
 
     def input_numpad_key(self, key: str) -> None:
         """A numpad key from the terminal."""
-        self.board.input_numpad_key(key)
+        self.board.keyboard.input_numpad_key(key)
 
     def input_paste(self, text: str, *, phase: str = "complete") -> None:
         """Pasted text from the terminal, bracketed per mode 2004."""
-        self.board.input_paste(text, phase=phase)
+        self.board.keyboard.input_paste(text, phase)
 
     def input_mouse(
         self,
@@ -173,15 +173,11 @@ class DisplayPort:
         pixel: tuple[int, int] | None = None,
     ) -> None:
         """A mouse event from the terminal, with the pointer's pixel position if the chrome knows it."""
-        self.board.input_mouse(x, y, button, event_type, modifiers, pixel)
+        self.board.mouse.input_mouse(x, y, button, event_type, modifiers, pixel)
 
-    def focus_in(self) -> None:
-        """The box gained focus."""
-        self.board.focus_in()
-
-    def focus_out(self) -> None:
-        """The box lost focus."""
-        self.board.focus_out()
+    def set_focus(self, focused: bool) -> None:
+        """The box gained or lost focus."""
+        self.board.set_focus(focused)
 
     def set_caps(self, caps: TerminalCaps) -> None:
         """The terminal reports what its venue can do."""

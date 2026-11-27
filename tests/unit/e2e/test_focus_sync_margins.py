@@ -24,11 +24,11 @@ def _line(board, y=0):
 
 def test_focus_events_only_report_when_enabled():
     board, parser, transport = _term()
-    board.focus_in()  # disabled by default -> nothing
+    board.display.set_focus(True)  # disabled by default -> nothing
     assert _sent(transport) == ""
     parser.feed("\x1b[?1004h")  # enable focus reporting
-    board.focus_in()
-    board.focus_out()
+    board.display.set_focus(True)
+    board.display.set_focus(False)
     assert _sent(transport) == "\x1b[I\x1b[O"
 
 

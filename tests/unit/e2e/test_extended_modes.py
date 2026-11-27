@@ -134,11 +134,11 @@ def test_delete_key_mode_reports_and_changes_structured_input():
     assert transport.data[-1] == "\x1b[?1037;2$y"
 
     parser.feed("\x1b[?1037h")
-    board.input_key("delete")
+    board.display.input_key("delete")
     assert transport.data[-1] == "\x7f"
 
     parser.feed("\x1b[?1037l")
-    board.input_key("delete")
+    board.display.input_key("delete")
     assert transport.data[-1] == "\x1b[3~"
 
 

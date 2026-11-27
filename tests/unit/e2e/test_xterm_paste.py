@@ -18,7 +18,7 @@ def _paste(setup, text=TEXT, model=XTERM):
     wire = MemoryConnection()
     board.host.attach(wire)
     board.feed_host_data(setup.encode())
-    board.input_paste(text)
+    board.display.input_paste(text)
     return wire.text
 
 

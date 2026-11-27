@@ -367,10 +367,7 @@ class StdioTerminal(Terminal):
 
     def handle_focus(self, focused: bool) -> None:
         """A host focus event: the board owns the state; we just repaint."""
-        if focused:
-            self.port.focus_in()
-        else:
-            self.port.focus_out()
+        self.port.set_focus(focused)
         self.dirty = True
 
     def page_view(self, pages: int) -> None:
