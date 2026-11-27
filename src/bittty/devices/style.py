@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
-from ..style import Style, get_background, parse_sgr_sequence, style_to_ansi
+from ..style import Style
 from .base import Device
 
 if TYPE_CHECKING:
@@ -43,15 +43,6 @@ class StyleDevice(Device):
         """XTPOPSGR — restore the SGR attributes saved by the matching XTPUSHSGR."""
         if self.stack:
             self.current = self.stack.pop()
-
-    @property
-    def current_ansi_code(self) -> str:
-        """The active style as an ANSI SGR string (boundary/compat accessor)."""
-        return style_to_ansi(self.current)
-
-    @current_ansi_code.setter
-    def current_ansi_code(self, value: str) -> None:
-        self.current = parse_sgr_sequence(value) if value else Style()
 
     def apply_sgr(self, style: Style | None, reset: bool = False) -> None:
         """Apply an SGR style update (API/testing surface over the hot handler)."""
@@ -107,6 +98,7 @@ class StyleDevice(Device):
         self.default = Style()
         self.stack = []
 
-    def background_ansi(self) -> str:
-        """Return the active background style as ANSI."""
-        return get_background(self.current_ansi_code)
+    def background(self) -> Style:
+        """What erasing paints: the active background colour and nothing else."""
+        bg = self.current.bg
+        return Style(bg=bg) if bg is not None and bg.mode != "default" else Style()

@@ -22,7 +22,7 @@ def test_screen_device_owns_pages_and_switches_the_active_one():
 
 def test_screen_device_write_text_uses_style_charset_and_insert_mode():
     board = Board(width=8, height=3)
-    board.style.current_ansi_code = "\x1b[31m"
+    board.parser.feed("\x1b[31m")
     board.modes.insert_mode = True
     board.blitter.current_page.set(0, 0, "abcd")
     board.cursor.set_position(2, 0)
@@ -37,7 +37,7 @@ def test_screen_device_write_text_uses_style_charset_and_insert_mode():
 
 def test_screen_device_clear_uses_active_background_style():
     board = Board(width=6, height=2)
-    board.style.current_ansi_code = "\x1b[42m"
+    board.parser.feed("\x1b[42m")
     board.blitter.current_page.set(0, 0, "hello")
     board.cursor.set_position(1, 0)
 

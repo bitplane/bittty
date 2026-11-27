@@ -1,6 +1,6 @@
 """Tests for Style.diff method and color functionality."""
 
-from bittty.style import Color, Style, get_background
+from bittty.style import Color, Style
 
 
 def test_diff_identical_styles_returns_empty():
@@ -196,48 +196,6 @@ def test_rgb_color_ansi():
     """Test RGB color returns proper format."""
     color = Color("rgb", (255, 128, 64))
     assert color.ansi == "2;255;128;64"
-
-
-def test_invalid_mode_returns_empty():
-    """Test invalid color mode returns empty string."""
-    # This hits the fallback return "" in Color.ansi
-    color = Color("invalid_mode")
-    assert color.ansi == ""
-
-
-def test_get_background_default():
-    """Test get_background with default background."""
-    ansi = "\x1b[31m"  # Only foreground red
-    result = get_background(ansi)
-    assert result == ""
-
-
-def test_get_background_indexed_low():
-    """Test get_background with low indexed background (0-7)."""
-    ansi = "\x1b[41m"  # Red background (index 1)
-    result = get_background(ansi)
-    assert result == "\x1b[41m"
-
-
-def test_get_background_indexed_high():
-    """Test get_background with high indexed background (8-15)."""
-    ansi = "\x1b[101m"  # Bright red background (index 9)
-    result = get_background(ansi)
-    assert result == "\x1b[101m"
-
-
-def test_get_background_indexed_256():
-    """Test get_background with 256-color indexed background."""
-    ansi = "\x1b[48;5;196m"  # 256-color red background
-    result = get_background(ansi)
-    assert result == "\x1b[48;5;196m"
-
-
-def test_get_background_rgb():
-    """Test get_background with RGB background."""
-    ansi = "\x1b[48;2;255;128;64m"  # RGB background
-    result = get_background(ansi)
-    assert result == "\x1b[48;2;255;128;64m"
 
 
 def test_color_str():

@@ -1,6 +1,6 @@
 from bittty import Board
 from bittty.operations import Operation
-from bittty.style import Color, Style, parse_sgr_sequence
+from bittty.style import Color, Style, parse_sgr_sequence, style_to_ansi
 
 
 def test_charset_device_translates_active_and_single_shift_charsets():
@@ -40,20 +40,22 @@ def test_style_device_applies_reset_and_merge():
     style.apply_sgr(Style(bold=True))
     style.apply_sgr(Style(fg=Color("indexed", 1)))
 
-    parsed = parse_sgr_sequence(style.current_ansi_code)
+    parsed = parse_sgr_sequence(style_to_ansi(style.current))
     assert parsed.bold is True
     assert parsed.fg == Color("indexed", 1)
 
     style.apply_sgr(Style(), reset=True)
-    assert style.current_ansi_code == ""
+    assert style_to_ansi(style.current) == ""
 
 
-def test_style_device_reports_background_ansi():
+def test_style_device_erases_with_the_background_alone():
     board = Board(width=10, height=3)
 
-    board.style.current_ansi_code = "\x1b[48;5;21m"
+    board.parser.feed("\x1b[1;31;48;5;21m")
+    assert board.style.background() == Style(bg=Color("indexed", 21))
 
-    assert board.style.background_ansi() == "\x1b[48;5;21m"
+    board.parser.feed("\x1b[49m")
+    assert board.style.background() == Style()
 
 
 """Tests for charset translation functionality in terminal."""

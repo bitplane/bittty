@@ -4,12 +4,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
 
-# --- Constants --- #
-
-CURSOR_CODE = "\033[7m"  # Reverse video for cursor display
-RESET_CODE = "\033[0m"  # Reset all formatting
-
-
 # --- Color Model --- #
 
 
@@ -24,21 +18,11 @@ class Color:
             return ""
         elif self.mode == "indexed":
             return f"5;{self.value}"
-        elif self.mode == "rgb":
-            r, g, b = self.value
-            return f"2;{r};{g};{b}"
-        return ""
+        r, g, b = self.value
+        return f"2;{r};{g};{b}"
 
     def __str__(self) -> str:
         return self.ansi
-
-    def __hash__(self) -> int:
-        return hash((self.mode, self.value))
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Color):
-            return NotImplemented
-        return (self.mode, self.value) == (other.mode, other.value)
 
 
 # --- Style Model --- #
@@ -471,58 +455,7 @@ def interpret(tokens: tuple[str, ...]) -> Style:
 
 
 @lru_cache(maxsize=10000)
-def get_background(ansi: str) -> str:
-    """Extract just the background color as an ANSI sequence.
-
-    Args:
-        ansi: ANSI escape sequence
-
-    Returns:
-        ANSI sequence with just the background color, or empty string
-    """
-    style = parse_sgr_sequence(ansi)
-    if style.bg is None or style.bg.mode == "default":
-        return ""
-    elif style.bg.mode == "indexed":
-        if style.bg.value < 8:
-            return f"\x1b[{40 + style.bg.value}m"
-        elif style.bg.value < 16:
-            return f"\x1b[{100 + style.bg.value - 8}m"
-        else:
-            return f"\x1b[48;5;{style.bg.value}m"
-    elif style.bg.mode == "rgb":
-        r, g, b = style.bg.value
-        return f"\x1b[48;2;{r};{g};{b}m"
-    return ""
-
-
 @lru_cache(maxsize=10000)
-def merge_ansi_styles(base: str, new: str) -> str:
-    """Merge two ANSI style sequences, returning a new ANSI sequence.
-
-    Args:
-        base: Base ANSI sequence
-        new: New ANSI sequence to merge
-
-    Returns:
-        Merged ANSI sequence
-    """
-    # Check for reset sequence first
-    if new and ("\x1b[0m" in new or "\x1b[00m" in new or "\x1b[m" in new):
-        # Reset overwrites everything
-        return style_to_ansi(parse_sgr_sequence(new))
-
-    # Parse both sequences to Style objects
-    base_style = parse_sgr_sequence(base) if base else Style()
-    new_style = parse_sgr_sequence(new) if new else Style()
-
-    # Merge the styles
-    merged = base_style.merge(new_style)
-
-    # Convert back to ANSI
-    return style_to_ansi(merged)
-
-
 @lru_cache(maxsize=10000)
 def style_to_ansi(style: Style) -> str:
     """Convert a Style object back to an ANSI escape sequence.

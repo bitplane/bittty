@@ -32,10 +32,6 @@ from .model import BITTTY, LINUX, VT100, VT102, VT220, VT320, VT420, VT510, XTER
 from .operations import Operation, OperationSink
 from .options import Option, PrinterCapabilities
 from .parser import Parser
-from .style import (
-    CURSOR_CODE,
-    RESET_CODE,
-)
 from .video import Video
 from .width import WidthPolicy
 
@@ -43,9 +39,7 @@ __version__ = constants.VERSION
 
 __all__ = [
     "BITTTY",
-    "CURSOR_CODE",
     "LINUX",
-    "RESET_CODE",
     "VT100",
     "VT102",
     "VT220",

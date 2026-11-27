@@ -476,7 +476,7 @@ class Blitter(Device):
     def clear_screen(self, mode: int = constants.ERASE_FROM_CURSOR_TO_END) -> None:
         """Clear screen."""
         self.board.cursor.cancel_pending_wrap()
-        bg_ansi = self.board.style.background_ansi()
+        bg_ansi = self.board.style.background()
 
         if mode == constants.ERASE_FROM_CURSOR_TO_END:
             self.current_page.clear_line(
@@ -500,7 +500,7 @@ class Blitter(Device):
     def clear_line(self, mode: int = constants.ERASE_FROM_CURSOR_TO_END) -> None:
         """Clear line."""
         self.board.cursor.cancel_pending_wrap()
-        bg_ansi = self.board.style.background_ansi()
+        bg_ansi = self.board.style.background()
         self.current_page.clear_line(self.board.cursor.y, mode, self.board.cursor.x, bg_ansi)
 
     def clear_rect(self, x1: int, y1: int, x2: int, y2: int, ansi_code: str = "") -> None:
@@ -511,7 +511,7 @@ class Blitter(Device):
         """Clear an intersected glyph only if it is not DECSCA-protected."""
         owner = self.current_page.owner_x(x, y)
         if not self.current_page.get_cell(owner, y)[0].protected:
-            self.current_page.set_cell(owner, y, " ", self.board.style.background_ansi())
+            self.current_page.set_cell(owner, y, " ", self.board.style.background())
 
     def selective_erase_display(self, mode: int) -> None:
         """DECSED — erase in display, leaving DECSCA-protected characters."""
@@ -589,7 +589,7 @@ class Blitter(Device):
     def erase_rectangle(self, params) -> None:
         """DECERA — erase a rectangle (Pt;Pl;Pb;Pr)."""
         t, left, b, r = self._rectangle(*self._four(params))
-        bg = self.board.style.background_ansi()
+        bg = self.board.style.background()
         for y in range(t, b + 1):
             for x in range(left, r + 1):
                 self.current_page.set_cell(x, y, " ", bg)
@@ -730,7 +730,7 @@ class Blitter(Device):
                 count,
                 left=self.left_margin,
                 right=self.right_margin,
-                style_or_ansi=self.board.style.background_ansi(),
+                style_or_ansi=self.board.style.background(),
             )
 
     def delete_lines(self, count: int) -> None:
@@ -752,7 +752,7 @@ class Blitter(Device):
                 count,
                 left=self.left_margin,
                 right=self.right_margin,
-                style_or_ansi=self.board.style.background_ansi(),
+                style_or_ansi=self.board.style.background(),
             )
 
     def insert_characters(self, count: int, ansi_code: str = "") -> None:
@@ -808,7 +808,7 @@ class Blitter(Device):
             else:
                 self.current_page.scroll_region_down(self.scroll_top, self.scroll_bottom, abs_lines)
         else:
-            background = self.board.style.background_ansi()
+            background = self.board.style.background()
             if lines > 0:
                 self.current_page.scroll_rectangle_up(
                     self.scroll_top,
@@ -859,7 +859,7 @@ class Blitter(Device):
             return
         right = self.right_margin
         if style_or_ansi is None:
-            style_or_ansi = self.board.style.background_ansi()
+            style_or_ansi = self.board.style.background()
         first = self.scroll_top if top is None else top
         last = self.scroll_bottom if bottom is None else bottom
         for y in range(first, last + 1):

@@ -1,6 +1,7 @@
 from bittty.constants import (
     ESC,
 )
+from bittty.style import style_to_ansi
 
 
 def test_sgr_reset_all_attributes(parser, board):
@@ -8,14 +9,14 @@ def test_sgr_reset_all_attributes(parser, board):
     # Set some styling first
     parser.feed(f"{ESC}[1;3;4m")  # Bold, italic, underline
     # Check that bold, italic, underline parameters are in the ANSI code
-    assert "1" in board.style.current_ansi_code  # Bold parameter
-    assert "3" in board.style.current_ansi_code  # Italic parameter
-    assert "4" in board.style.current_ansi_code  # Underline parameter
-    assert board.style.current_ansi_code == "\x1b[1;3;4m"  # Expected format
+    assert "1" in style_to_ansi(board.style.current)  # Bold parameter
+    assert "3" in style_to_ansi(board.style.current)  # Italic parameter
+    assert "4" in style_to_ansi(board.style.current)  # Underline parameter
+    assert style_to_ansi(board.style.current) == "\x1b[1;3;4m"  # Expected format
 
     # Reset should clear everything
     parser.feed(f"{ESC}[0m")
-    assert board.style.current_ansi_code == ""
+    assert style_to_ansi(board.style.current) == ""
 
 
 def test_sgr_bold_styling(parser, board):
@@ -25,13 +26,13 @@ def test_sgr_bold_styling(parser, board):
     parser.feed("Bold text")
 
     # Verify bold is active and text was written
-    assert "1" in board.style.current_ansi_code  # Bold parameter
+    assert "1" in style_to_ansi(board.style.current)  # Bold parameter
     line_text = board.blitter.current_page.get_line_text(0).strip()
     assert "Bold text" in line_text
 
     # Remove bold
     parser.feed(f"{ESC}[22m")
-    assert "1" not in board.style.current_ansi_code  # Bold should be removed
+    assert "1" not in style_to_ansi(board.style.current)  # Bold should be removed
 
     # Write more text
     parser.feed(" Normal text")
@@ -45,10 +46,10 @@ def test_sgr_multiple_attributes(parser, board):
     parser.feed(f"{ESC}[1;3;4;5m")  # Bold, italic, underline, blink
 
     # All should be present
-    assert "1" in board.style.current_ansi_code  # Bold
-    assert "3" in board.style.current_ansi_code  # Italic
-    assert "4" in board.style.current_ansi_code  # Underline
-    assert "5" in board.style.current_ansi_code  # Blink
+    assert "1" in style_to_ansi(board.style.current)  # Bold
+    assert "3" in style_to_ansi(board.style.current)  # Italic
+    assert "4" in style_to_ansi(board.style.current)  # Underline
+    assert "5" in style_to_ansi(board.style.current)  # Blink
 
     # Write styled text
     parser.feed("Styled text")
@@ -61,8 +62,8 @@ def test_sgr_color_codes(parser, board):
     # Set red foreground and blue background
     parser.feed(f"{ESC}[31;44m")
 
-    assert "31" in board.style.current_ansi_code  # Red foreground
-    assert "44" in board.style.current_ansi_code  # Blue background
+    assert "31" in style_to_ansi(board.style.current)  # Red foreground
+    assert "44" in style_to_ansi(board.style.current)  # Blue background
 
     parser.feed("Colored text")
     line_text = board.blitter.current_page.get_line_text(0).strip()
@@ -71,7 +72,7 @@ def test_sgr_color_codes(parser, board):
     # Reset colors
     parser.feed(f"{ESC}[39;49m")  # Default fg/bg
     # After reset, colors should be gone (default colors don't appear in ANSI)
-    assert board.style.current_ansi_code == ""
+    assert style_to_ansi(board.style.current) == ""
 
 
 def test_sgr_256_color_support(parser, board):
@@ -80,8 +81,8 @@ def test_sgr_256_color_support(parser, board):
     parser.feed(f"{ESC}[38;5;196;48;5;21m")  # Bright red fg, bright blue bg
 
     # Should contain the 256-color sequences
-    assert "38;5;196" in board.style.current_ansi_code  # 256-color foreground
-    assert "48;5;21" in board.style.current_ansi_code  # 256-color background
+    assert "38;5;196" in style_to_ansi(board.style.current)  # 256-color foreground
+    assert "48;5;21" in style_to_ansi(board.style.current)  # 256-color background
 
     parser.feed("256-color text")
     line_text = board.blitter.current_page.get_line_text(0).strip()
@@ -94,8 +95,8 @@ def test_sgr_rgb_color_support(parser, board):
     parser.feed(f"{ESC}[38;2;255;0;0;48;2;0;0;255m")  # Red fg, blue bg
 
     # Should contain the RGB sequences
-    assert "38;2;255;0;0" in board.style.current_ansi_code  # RGB foreground
-    assert "48;2;0;0;255" in board.style.current_ansi_code  # RGB background
+    assert "38;2;255;0;0" in style_to_ansi(board.style.current)  # RGB foreground
+    assert "48;2;0;0;255" in style_to_ansi(board.style.current)  # RGB background
 
     parser.feed("RGB text")
     line_text = board.blitter.current_page.get_line_text(0).strip()
@@ -113,9 +114,9 @@ def test_sgr_style_inheritance(parser, board):
     parser.feed(" underlined")
 
     # Should still have bold + red + underline
-    assert "1" in board.style.current_ansi_code  # Bold
-    assert "31" in board.style.current_ansi_code  # Red
-    assert "4" in board.style.current_ansi_code  # Underline
+    assert "1" in style_to_ansi(board.style.current)  # Bold
+    assert "31" in style_to_ansi(board.style.current)  # Red
+    assert "4" in style_to_ansi(board.style.current)  # Underline
 
     line_text = board.blitter.current_page.get_line_text(0).strip()
     assert "Red bold underlined" in line_text
@@ -131,7 +132,7 @@ def test_sgr_selective_reset(parser, board):
 
     # Should still have bold, underline, red (but not italic)
     expected = "\x1b[1;4;31m"  # Bold, underline, red (no italic)
-    assert board.style.current_ansi_code == expected
+    assert style_to_ansi(board.style.current) == expected
 
 
 def test_sgr_reset_mid_sequence_clears_prior_attributes(parser, board):

@@ -1,5 +1,6 @@
 from bittty import Board
 from bittty.constants import DEFAULT_TERMINAL_HEIGHT, DEFAULT_TERMINAL_WIDTH
+from bittty.style import style_to_ansi
 
 
 def test_set_cursor():
@@ -88,15 +89,15 @@ def test_cursor_device_owns_position_and_save_restore():
     cursor = board.cursor
 
     cursor.set_position(4, 2)
-    board.style.current_ansi_code = "\x1b[31m"
+    board.parser.feed("\x1b[31m")
     cursor.save()
 
     cursor.set_position(9, 4)
-    board.style.current_ansi_code = "\x1b[32m"
+    board.parser.feed("\x1b[32m")
     cursor.restore()
 
     assert (cursor.x, cursor.y) == (4, 2)
-    assert board.style.current_ansi_code == "\x1b[31m"
+    assert style_to_ansi(board.style.current) == "\x1b[31m"
 
 
 def test_cursor_device_tabs_and_basic_movement():
