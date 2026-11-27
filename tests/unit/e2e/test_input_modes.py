@@ -118,3 +118,20 @@ def test_unhandled_keys_fallback():
     # Any other unrecognized character should pass through
     board.display.input_key(KeyEvent("\x1b"))  # ESC character
     assert board.host.connection.data[-1] == "\x1b"
+
+
+def test_paste_is_raw_without_bracketed_mode():
+    board = Board()
+    transport = MemoryConnection()
+    board.host.attach(transport)
+    board.display.input_paste("hello\nworld")
+    assert transport.data == ["hello\nworld"]
+
+
+def test_paste_is_bracketed_when_2004_is_on():
+    board = Board()
+    transport = MemoryConnection()
+    board.host.attach(transport)
+    board.modes.bracketed_paste = True
+    board.display.input_paste("hello")
+    assert transport.data == ["\x1b[200~hello\x1b[201~"]
