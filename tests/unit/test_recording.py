@@ -16,16 +16,7 @@ import pytest
 from bittty import Board, MemoryConnection
 from bittty.connections import Cast, CastRecorder, CastReplay
 from bittty.present import ChildExited
-
-
-class Recorder:
-    keeps_scrollback = False
-
-    def __init__(self):
-        self.events = []
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _ticks():

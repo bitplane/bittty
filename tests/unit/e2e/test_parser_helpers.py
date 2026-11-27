@@ -1,4 +1,4 @@
-from bittty.parser import Parser, parse_string_sequence
+from bittty.parser import parse_string_sequence
 from bittty.parser.csi import parse_csi_params as parse_csi_sequence
 
 
@@ -56,7 +56,7 @@ def test_parse_dcs_sequences():
 
 def test_mixed_escape_and_text_parsing(board):
     """Test parsing mixed escape sequences and text."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Mix of text, CSI, and text
     parser.feed("Hello \x1b[31mRed\x1b[0m World")
@@ -70,7 +70,7 @@ def test_mixed_escape_and_text_parsing(board):
 
 def test_complete_sequence_processing(board):
     """Test that complete sequences are processed correctly."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Feed complete sequences
     parser.feed("\x1b[10;20H")  # Complete cursor position sequence (row;col format)

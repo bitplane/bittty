@@ -1,12 +1,11 @@
 """Media Copy (MC): the printer device and the cable plugged into its port."""
 
 from bittty import Board, MemoryConnection, MemoryPrinter, PrinterStatus
-from bittty.parser import Parser
 
 
 def _term(width=6, height=3):
     board = Board(width=width, height=height)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def _line(board, y=0):

@@ -1,12 +1,11 @@
 """Regression tests for the Tier-0 correctness bugs."""
 
-from bittty.parser import Parser
 from bittty import Board
 
 
 def _term():
     board = Board(width=20, height=10)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def test_origin_mode_makes_cup_relative_to_the_scroll_region():

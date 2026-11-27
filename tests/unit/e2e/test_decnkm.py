@@ -1,7 +1,6 @@
 """Test DECNKM (Numeric-Keypad Mode) implementation."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 
 
 def test_decnkm_default_numeric_mode():
@@ -15,7 +14,7 @@ def test_decnkm_default_numeric_mode():
 def test_decnkm_set_application_mode():
     """Test setting DECNKM to application keypad mode."""
     board = Board(width=20, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     # Set DECNKM application mode (ESC [ ? 66 h)
     parser.feed("\x1b[?66h")
@@ -27,7 +26,7 @@ def test_decnkm_set_application_mode():
 def test_decnkm_reset_to_numeric():
     """Test resetting DECNKM back to numeric mode."""
     board = Board(width=20, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     # Set application mode first
     parser.feed("\x1b[?66h")
@@ -43,7 +42,7 @@ def test_decnkm_reset_to_numeric():
 def test_decnkm_affects_numpad_keys():
     """Test that DECNKM affects how numpad keys are sent."""
     board = Board(width=20, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     connection = MemoryConnection()  # records what the board sends the host
     board.pty = connection
@@ -66,7 +65,7 @@ def test_decnkm_affects_numpad_keys():
 def test_decnkm_all_numpad_keys():
     """Test all numpad keys in both modes."""
     board = Board(width=20, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     connection = MemoryConnection()  # records what the board sends the host
     board.pty = connection
@@ -129,7 +128,7 @@ def test_decnkm_all_numpad_keys():
 def test_decnkm_escape_sequences():
     """Test that DECNKM responds to both ESC = and ESC > sequences."""
     board = Board(width=20, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     # ESC = should set application mode (same as CSI ? 66 h)
     parser.feed("\x1b=")

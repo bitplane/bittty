@@ -1,13 +1,12 @@
 """Test DEC Special Graphics character set switching."""
 
 from bittty import Board
-from bittty.parser import Parser
 
 
 def test_dec_special_graphics_box_drawing():
     """Test that ESC(0 switches to graphics mode and ESC(B switches back."""
     board = Board(width=10, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     # Draw a simple box using DEC Special Graphics
     # In graphics mode: l=┌, q=─, k=┐, x=│, m=└, j=┘
@@ -26,7 +25,7 @@ def test_dec_special_graphics_box_drawing():
 def test_dec_special_graphics_full_mapping():
     """Test all DEC Special Graphics characters."""
     board = Board(width=20, height=10)
-    parser = Parser(board)
+    parser = board.parser
 
     # Test various special characters
     # See: https://vt100.net/docs/vt100-ug/table3-9.html
@@ -54,7 +53,7 @@ def test_dec_special_graphics_full_mapping():
 def test_dec_graphics_mode_persists():
     """Test that graphics mode persists until explicitly changed."""
     board = Board(width=10, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     parser.feed("\x1b(0")  # Switch to graphics mode
     parser.feed("q")  # Should be ─
@@ -72,7 +71,7 @@ def test_dec_graphics_mode_persists():
 def test_switch_between_modes():
     """Test switching between ASCII and graphics modes."""
     board = Board(width=15, height=3)
-    parser = Parser(board)
+    parser = board.parser
 
     parser.feed("ABC")  # Normal ASCII
     parser.feed("\x1b(0")  # Switch to graphics
@@ -86,7 +85,7 @@ def test_switch_between_modes():
 def test_graphics_mode_with_colors():
     """Test that colors work correctly with graphics mode."""
     board = Board(width=10, height=3)
-    parser = Parser(board)
+    parser = board.parser
 
     parser.feed("\x1b[31m")  # Red
     parser.feed("\x1b(0")  # Graphics mode
@@ -106,7 +105,7 @@ def test_graphics_mode_with_colors():
 def test_other_character_sets():
     """Test that other character set designators are handled."""
     board = Board(width=10, height=3)
-    parser = Parser(board)
+    parser = board.parser
 
     # These should all switch back to normal ASCII/US
     parser.feed("\x1b(B")  # US ASCII

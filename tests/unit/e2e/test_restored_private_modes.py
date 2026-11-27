@@ -1,12 +1,11 @@
 """Behaviour restored behind DEC/xterm private modes 42, 45/1045, and 95."""
 
 from bittty import Board
-from bittty.parser import Parser
 
 
 def _term(width=5, height=3):
     board = Board(width=width, height=height)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def test_decnrcm_gates_national_charset_designation():
@@ -111,7 +110,7 @@ def test_auto_wrap_metadata_moves_with_scrolling_lines():
 
 def test_decncsm_preserves_content_during_column_switches():
     board = Board(width=80, height=5)
-    parser = Parser(board)
+    parser = board.parser
     parser.feed("\x1b[?40h\x1b[?95hhello\x1b[?3h")
 
     assert board.width == 132

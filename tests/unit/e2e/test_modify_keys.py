@@ -53,7 +53,7 @@ def test_xtqmodkeys_ignores_resources_xterm_does_not_have():
 
 def test_query_is_not_sgr_on_a_terminal_without_modifier_resources():
     board, wire = driver(model=LINUX)
-    board.feed_host_data("\x1b[?4mX".encode())
+    board.feed_host_data(b"\x1b[?4mX")
     assert wire.data == []
     assert board.blitter.current_page.get_cell(0, 0)[0].underline is None
 

@@ -12,18 +12,9 @@ from bittty import Board, MemoryConnection
 from bittty.caps import TerminalCaps
 from bittty.model import VT510, XTERM
 from bittty.present import StatusLineChanged
+from tests.unit.helpers import Recorder
 
 WRITABLE = "\x1b[2$~\x1b[1$}"
-
-
-class Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
 
 
 def _run(sequence, model=VT510):

@@ -1,13 +1,12 @@
 """Correctness fixes: ESC % coding-system escapes, and RIS resetting the palette."""
 
-from bittty.parser import Parser
-from bittty.style import Color
 from bittty import Board
+from bittty.style import Color
 
 
 def _term():
     board = Board(width=20, height=3)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def test_esc_percent_is_consumed_not_leaked():

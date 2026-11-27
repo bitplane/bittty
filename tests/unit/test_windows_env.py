@@ -1,7 +1,9 @@
 """Test Windows PTY environment string formatting."""
 
-import pytest
 from unittest.mock import Mock, patch
+
+import pytest
+
 from bittty.pty.windows import WindowsPTY
 
 

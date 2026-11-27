@@ -8,6 +8,7 @@ import os
 import shutil
 
 from bittty import TerminalCaps
+from bittty.connections import MemoryConnection
 from bittty.parser import Parser
 from bittty.terminals import StdioTerminal, Terminal
 
@@ -154,18 +155,17 @@ def test_unsupported_grapheme_mode_is_not_mirrored(capsys):
     assert display.board.modes.mode_status(True, 2027) == 0
 
 
-def test_handle_sgr_mouse_sequence_reinjects(monkeypatch):
+def test_handle_sgr_mouse_sequence_reinjects():
     display = StdioTerminal()
-    calls = []
-    monkeypatch.setattr(display.board, "input_mouse", lambda *a, **k: calls.append((a, k)))
+    connection = MemoryConnection()
+    display.board.host.attach(connection)
+    display.board.parser.feed("\x1b[?1000h\x1b[?1006h")  # the child asks for SGR mouse reports
 
     assert display.handle_sgr_mouse_sequence("\033[<0;10;5M") is True  # left press at (10,5)
-    assert calls == [((10, 5, 0, "press", set()), {})]
+    assert connection.data[-1] == "\x1b[<0;10;5M"
 
-    calls.clear()
     assert display.handle_sgr_mouse_sequence("\033[<16;3;4m") is True  # ctrl release
-    (x, y, button, event, mods), _ = calls[0]
-    assert (x, y, button, event) == (3, 4, 0, "release") and mods == {"ctrl"}
+    assert connection.data[-1] == "\x1b[<16;3;4m"
 
     assert display.handle_sgr_mouse_sequence("garbage") is False  # not a mouse report
 
@@ -217,13 +217,14 @@ def test_unknown_escape_sequences_forward_verbatim():
 def test_split_mouse_report_still_reassembles():
     """A mouse report split across reads is held and re-injected whole."""
     display = StdioTerminal()
-    seen = []
-    display.board.input_mouse = lambda x, y, b, e, m: seen.append((x, y, b, e))
+    connection = MemoryConnection()
+    display.board.host.attach(connection)
+    display.board.parser.feed("\x1b[?1000h\x1b[?1006h")
 
     display.handle_input("\033[<0;3;")
-    assert seen == []
+    assert connection.data == []
     display.handle_input("4M")
-    assert seen == [(3, 4, 0, "press")]
+    assert connection.data == ["\x1b[<0;3;4M"]
 
 
 def test_host_focus_events_reach_the_board_and_child():

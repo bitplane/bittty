@@ -4,14 +4,13 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.model import VT510
-from bittty.parser import Parser
 
 
 def _driver(model=None):
     board = Board(width=80, height=24, model=model)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return Parser(board), transport
+    return board.parser, transport
 
 
 def test_decrqss_reports_current_sgr():

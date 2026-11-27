@@ -208,7 +208,7 @@ def test_parser_emits_string_sequence_content_and_raw_data(board):
 
 
 def test_default_operation_sink_preserves_terminal_behavior(board):
-    parser = Parser(board)
+    parser = board.parser
 
     parser.feed("Hi\tThere\r\nNext")
 

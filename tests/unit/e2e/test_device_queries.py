@@ -1,14 +1,13 @@
 """Test device query responses and capabilities."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 
 
 def terminal_with_transport(width=80, height=24):
     board = Board(width=width, height=height)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_cursor_position_report():

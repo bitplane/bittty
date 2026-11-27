@@ -1,13 +1,11 @@
-from bittty import Board
-from bittty import constants
-from bittty.parser import Parser
+from bittty import Board, constants
 from bittty.style import Style, parse_sgr_sequence
 
 
 def test_write_cell_overwrite():
     board = Board(width=10, height=1)
-    parser = Parser(board)
-    parser = Parser(board)
+    parser = board.parser
+    parser = board.parser
     parser.feed("\x1b[31m")  # Set red color
     parser.feed("A")
     assert board.blitter.current_page.get_line_text(0) == "A         "
@@ -30,8 +28,8 @@ def test_write_cell_overwrite():
 
 def test_write_cell_insert_mode():
     board = Board(width=10, height=1)
-    parser = Parser(board)
-    parser = Parser(board)
+    parser = board.parser
+    parser = board.parser
     parser.feed("\x1b[31m")  # Set red color
     parser.feed("A")
     parser.feed("\x1b[32m")  # Set green color
@@ -49,7 +47,7 @@ def test_write_cell_insert_mode():
 
 def test_write_cell_autowrap():
     board = Board(width=3, height=2)
-    parser = Parser(board)
+    parser = board.parser
     parser.feed("\x1b[31m")  # Set red color
     parser.feed("A")
     parser.feed("\x1b[32m")  # Set green color

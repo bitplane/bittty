@@ -2,14 +2,13 @@
 
 from bittty import Board, MemoryConnection, constants
 from bittty.model import KITTY, VT220, XTERM
-from bittty.parser import Parser
 
 
 def _term(model=None):
     board = Board(width=20, height=3) if model is None else Board(width=20, height=3, model=model)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def _sent(transport):

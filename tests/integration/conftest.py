@@ -116,7 +116,7 @@ def assert_demo_output(tmp_path):
                     f"=== Last {min(24, len(lines))} rows of screen ===\n"
                     f"{screen_display}\n"
                     f"=== End of screen ===\n\n"
-                    f"Full output ({len(output)} chars):\n{repr(output)}"
+                    f"Full output ({len(output)} chars):\n{output!r}"
                 )
 
         return output  # Return for additional checks if needed

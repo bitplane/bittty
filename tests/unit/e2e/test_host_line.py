@@ -12,8 +12,8 @@ from dataclasses import replace
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.model import VT510, XTERM
 from bittty.connections.serial_line import FlowControl, FlowThreshold, HostPortSelection, Parity, SerialLine
+from bittty.model import VT510, XTERM
 
 
 def _run(sequence, model=VT510):
@@ -91,7 +91,7 @@ def test_printer_selectors_leave_the_host_line_alone():
 
 def test_the_connection_is_offered_the_line_and_each_change():
     board, wire = _run("")
-    board.feed_host_data("\x1b[1;8*r\x1b[1;8*r\x1b[?103h".encode())
+    board.feed_host_data(b"\x1b[1;8*r\x1b[1;8*r\x1b[?103h")
     faster = replace(SerialLine(), transmit_baud=38400)
     assert wire.lines == [SerialLine(), faster, replace(faster, half_duplex=True)]  # the whole line on attach
 

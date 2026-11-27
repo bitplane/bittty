@@ -1,6 +1,6 @@
 """Tests for Style.diff method and color functionality."""
 
-from bittty.style import Style, Color, get_background
+from bittty.style import Color, Style, get_background
 
 
 def test_diff_identical_styles_returns_empty():

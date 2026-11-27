@@ -13,25 +13,15 @@ from bittty.devices.modes import (
 )
 from bittty.model import BITTTY, GNOME, KITTY, LINUX, SCREEN, TMUX, URXVT, VT100, VT220, VT510, XTERM, Model
 from bittty.options import DEC_PRINTER_PORT
-from bittty.parser import Parser
 from bittty.present import MouseCaptureChanged
-
-
-class Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _board(model=None):
     board = Board(model=model)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_hardware_profiles_expose_only_documented_implemented_modes():

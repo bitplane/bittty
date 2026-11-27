@@ -1,10 +1,9 @@
-from bittty.parser import Parser
 from bittty.constants import BS, HT
 
 
 def test_backspace(board):
     """Test that backspace moves the cursor back."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Write some text first
     parser.feed("Hello")
@@ -19,7 +18,7 @@ def test_backspace(board):
 
 def test_horizontal_tab(board):
     """Test that a horizontal tab moves the cursor to the next tab stop."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Move cursor to position 2
     parser.feed("ab")
@@ -34,7 +33,7 @@ def test_horizontal_tab(board):
 
 def test_horizontal_tab_uses_set_tab_stop(board):
     """ESC H should set a tab stop used by subsequent horizontal tabs."""
-    parser = Parser(board)
+    parser = board.parser
 
     board.cursor.set_position(3, 0)
     parser.feed("\x1bH")
@@ -46,7 +45,7 @@ def test_horizontal_tab_uses_set_tab_stop(board):
 
 def test_line_feed(board):
     """Test that a line feed moves the cursor down."""
-    parser = Parser(board)
+    parser = board.parser
     initial_y = board.cursor.y
 
     parser.feed("\x0a")  # Line feed
@@ -57,7 +56,7 @@ def test_line_feed(board):
 
 def test_carriage_return(board):
     """Test that a carriage return moves the cursor to the beginning of the line."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Move cursor to the right
     parser.feed("Hello World")

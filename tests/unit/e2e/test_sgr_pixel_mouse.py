@@ -40,7 +40,7 @@ def test_pixel_mode_replaces_sgr_mode():
     board = Board(model=XTERM)
     wire = MemoryConnection()
     board.host.attach(wire)
-    board.feed_host_data("\x1b[?1006h\x1b[?1016h\x1b[?1006$p\x1b[?1016$p".encode())
+    board.feed_host_data(b"\x1b[?1006h\x1b[?1016h\x1b[?1006$p\x1b[?1016$p")
     assert wire.data == ["\x1b[?1006;2$y", "\x1b[?1016;1$y"]
 
 

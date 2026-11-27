@@ -3,7 +3,9 @@
 import asyncio
 import os
 import sys
+
 import pytest
+
 from bittty.pty import UnixPTY
 
 

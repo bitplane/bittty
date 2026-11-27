@@ -1,13 +1,12 @@
 """DEC rectangular-area functions: DECFRA/DECERA/DECSERA/DECCRA/DECCARA/DECRARA."""
 
 from bittty import Board
-from bittty.parser import Parser
 from bittty.style import Color
 
 
 def _term():
     board = Board(width=10, height=6)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def _rows(board):
@@ -65,7 +64,7 @@ def test_decfra_ignores_a_character_code_outside_the_printable_ranges():
     parser feed, into whatever application was embedding the board.
     """
     board = Board(width=6, height=3)
-    parser = Parser(board)
+    parser = board.parser
     parser.feed("\x1b[88;1;1;3;6$x")  # 'X' (88) is in range, so this must land
     assert board.capture_text() == "\n".join(["XXXXXX"] * 3)
 

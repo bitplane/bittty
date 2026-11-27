@@ -1,4 +1,4 @@
-from bittty import Board, Parser
+from bittty import Board
 from bittty.operations import Operation
 from bittty.style import parse_sgr_sequence
 
@@ -19,7 +19,7 @@ def test_board_exposes_device_slots():
 def test_parser_attaches_to_a_board():
     board = Board(width=12, height=4)
 
-    parser = Parser(board)
+    parser = board.parser
 
     assert parser.sink is board
 

@@ -1,13 +1,13 @@
 """Tests for REP (Repeat) escape sequence."""
 
-from bittty.parser import Parser
 from bittty import Board
 from bittty.constants import ESC
 
 
-def test_rep_basic(small_board):
+def test_rep_basic():
+    small_board = Board(width=20, height=10)
     """Test basic REP functionality."""
-    parser = Parser(small_board)
+    parser = small_board.parser
 
     # Write a character, then repeat it
     parser.feed("A")
@@ -22,7 +22,7 @@ def test_rep_basic(small_board):
 def test_rep_with_different_counts():
     """Test REP with various repeat counts."""
     board = Board(width=30, height=10)
-    parser = Parser(board)
+    parser = board.parser
 
     # Test count = 1
     parser.feed("X")
@@ -43,7 +43,7 @@ def test_rep_with_different_counts():
 def test_rep_with_no_parameter():
     """Test REP with no parameter (should default to 1)."""
     board = Board(width=20, height=10)
-    parser = Parser(board)
+    parser = board.parser
 
     parser.feed("Z")
     parser.feed(f"{ESC}[b")  # No parameter, should repeat once
@@ -54,7 +54,7 @@ def test_rep_with_no_parameter():
 def test_rep_with_styled_character():
     """Test REP preserves the style of the repeated character."""
     board = Board(width=20, height=10)
-    parser = Parser(board)
+    parser = board.parser
 
     # Set red color, write char, then repeat
     parser.feed(f"{ESC}[31m")  # Red
@@ -72,7 +72,7 @@ def test_rep_at_line_wrap():
     """Test REP behavior when reaching end of line."""
     board = Board(width=10, height=5)
     board.modes.auto_wrap = True
-    parser = Parser(board)
+    parser = board.parser
 
     # Move to near end of line
     parser.feed(f"{ESC}[8G")  # Column 8 (0-based = position 7)
@@ -91,7 +91,7 @@ def test_rep_at_line_wrap():
 def test_rep_with_no_previous_character():
     """Test REP when no character has been printed yet."""
     board = Board(width=20, height=10)
-    parser = Parser(board)
+    parser = board.parser
 
     # REP without printing anything first
     parser.feed(f"{ESC}[5b")
@@ -103,7 +103,7 @@ def test_rep_with_no_previous_character():
 def test_rep_after_control_sequence():
     """REP repeats only a character printed immediately before it (xterm 407): a CUF between cancels it."""
     board = Board(width=20, height=10)
-    parser = Parser(board)
+    parser = board.parser
 
     parser.feed("A")
     parser.feed(f"{ESC}[2C")  # Move cursor forward
@@ -115,7 +115,7 @@ def test_rep_after_control_sequence():
 def test_rep_complex_sequence():
     """Test REP in a complex sequence like nethogs uses."""
     board = Board(width=80, height=24)
-    parser = Parser(board)
+    parser = board.parser
 
     # Simulate drawing a line
     parser.feed("─")

@@ -3,18 +3,8 @@
 import pytest
 
 from bittty import BITTTY, VT100, VT220, VT510, XTERM, Board, MemoryConnection, TerminalCaps
-from bittty.parser import Parser
 from bittty.present import Bell, KeyboardLockChanged, WindowRequest
-
-
-class Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _term(*, width=20, height=4, model=None):
@@ -23,7 +13,7 @@ def _term(*, width=20, height=4, model=None):
     recorder = Recorder()
     board.host.attach(transport)
     board.display.attach(recorder)
-    return board, Parser(board), transport, recorder
+    return board, board.parser, transport, recorder
 
 
 def test_kam_blocks_keyboard_origins_but_not_focus_or_mouse_reports():

@@ -3,12 +3,11 @@
 import pytest
 
 from bittty import Board
-from bittty.parser import Parser
 
 
 def _term():
     board = Board(width=40, height=10)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def test_cnl_and_cpl_move_to_column_zero():

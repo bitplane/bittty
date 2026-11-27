@@ -12,7 +12,7 @@ from bittty import Board, MemoryConnection
 from bittty.model import LINUX, VT220, VT510, XTERM
 
 GL = "".join(chr(c) for c in range(0x21, 0x7F))
-SUPPLEMENTAL = "¡¢£␦¥␦§¤©ª«␦␦␦␦°±²³␦µ¶·␦¹º»¼½␦¿" "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏ␦ÑÒÓÔÕÖŒØÙÚÛÜŸ␦ß" "àáâãäåæçèéêëìíîï␦ñòóôõöœøùúûüÿ␦"
+SUPPLEMENTAL = "¡¢£␦¥␦§¤©ª«␦␦␦␦°±²³␦µ¶·␦¹º»¼½␦¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏ␦ÑÒÓÔÕÖŒØÙÚÛÜŸ␦ßàáâãäåæçèéêëìíîï␦ñòóôõöœøùúûüÿ␦"
 
 
 def _run(sequence, model=VT510, chunks=None):

@@ -8,16 +8,7 @@ import pytest
 from bittty import Board, MemoryConnection
 from bittty.model import LINUX, XTERM
 from bittty.present import PointerModeChanged
-
-
-class Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _run(sequence, model=XTERM):

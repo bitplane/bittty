@@ -2,25 +2,15 @@
 
 from bittty import Board, MemoryConnection, constants
 from bittty.caps import TerminalCaps
-from bittty.parser import Parser
 from bittty.present import WindowRequest
-
-
-class _Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _term(width=80, height=24):
     board = Board(width=width, height=height)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_iconify_state():
@@ -59,7 +49,7 @@ def test_maximize_and_fullscreen():
 
 def test_raise_lower_refresh_are_signals():
     board, parser, _ = _term()
-    recorder = _Recorder()
+    recorder = Recorder()
     board.display.attach(recorder)
     parser.feed("\x1b[5t\x1b[6t\x1b[7t")
     requests = [e for e in recorder.events if isinstance(e, WindowRequest)]

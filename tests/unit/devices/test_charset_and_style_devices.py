@@ -1,7 +1,6 @@
+from bittty import Board
 from bittty.operations import Operation
 from bittty.style import Color, Style, parse_sgr_sequence
-from bittty import Board
-from bittty.parser import Parser
 
 
 def test_charset_device_translates_active_and_single_shift_charsets():
@@ -72,7 +71,7 @@ def test_translate_charset_default():
 def test_translate_charset_dec_special():
     """Test character translation with DEC Special Graphics."""
     board = Board(width=80, height=24)
-    parser = Parser(board)
+    parser = board.parser
 
     # Set G0 to DEC Special Graphics
     parser.feed("\x1b(0")  # ESC ( 0 sets G0 to DEC Special
@@ -86,7 +85,7 @@ def test_translate_charset_dec_special():
 def test_single_shift_translation():
     """Test character translation with single shift (SS2/SS3)."""
     board = Board(width=80, height=24)
-    parser = Parser(board)
+    parser = board.parser
 
     # Set G2 to DEC Special Graphics
     parser.feed("\x1b*0")  # ESC * 0 sets G2 to DEC Special
@@ -106,7 +105,7 @@ def test_single_shift_translation():
 def test_charset_switching():
     """Test switching between G0 and G1 charsets."""
     board = Board(width=80, height=24)
-    parser = Parser(board)
+    parser = board.parser
 
     # Set G1 to DEC Special Graphics
     parser.feed("\x1b)0")  # ESC ) 0 sets G1 to DEC Special
@@ -127,7 +126,7 @@ def test_charset_switching():
 def test_multiple_charset_sets():
     """Test setting multiple charset designators."""
     board = Board(width=80, height=24)
-    parser = Parser(board)
+    parser = board.parser
     parser.feed("\x1b[?42h")
 
     # Set different charsets for each G set
@@ -146,7 +145,7 @@ def test_multiple_charset_sets():
 def test_single_shift_reset():
     """Test that single shift resets after one character."""
     board = Board(width=80, height=24)
-    parser = Parser(board)
+    parser = board.parser
 
     # Set G2 to DEC Special
     parser.feed("\x1b*0")

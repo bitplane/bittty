@@ -1,12 +1,11 @@
 """DECIC/DECDC column edits, HPB/VPB position-backward, and CTC/DECST8C tab control."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 
 
 def _term(width=10, height=6):
     board = Board(width=width, height=height)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def _line(board, y=0):
@@ -78,7 +77,7 @@ def test_decst8c_resets_tabs_every_eight_columns():
 
 def test_decscpp_changes_width_without_clearing_or_resetting_regions():
     board = Board(width=80, height=6)
-    parser = Parser(board)
+    parser = board.parser
     parser.feed("hello")
     parser.feed("\x1b[2;5r\x1b[?69h\x1b[3;70s\x1b[4;5H")
 
@@ -93,7 +92,7 @@ def test_decscpp_changes_width_without_clearing_or_resetting_regions():
 
 def test_decscpp_expands_a_full_width_region_and_clamps_cursor_when_shrinking():
     board = Board(width=80, height=3)
-    parser = Parser(board)
+    parser = board.parser
 
     parser.feed("\x1b[132$|")
     assert board.width == 132
@@ -118,6 +117,6 @@ def test_decscpp_reports_changed_dimensions_to_the_pty():
     board = Board(width=80, height=3)
     board.pty = MemoryConnection()
 
-    Parser(board).feed("\x1b[132$|")
+    board.parser.feed("\x1b[132$|")
 
     assert board.pty.resizes == [(3, 132)]

@@ -2,25 +2,15 @@
 their resets (113/114/117/119), and Kitty notifications (99)."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 from bittty.present import Notification
-
-
-class _Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _term():
     board = Board(width=20, height=3)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_osc_22_sets_the_pointer_shape():
@@ -64,7 +54,7 @@ def test_dynamic_colour_reset():
 
 def test_osc_99_is_a_desktop_notification():
     board, parser, _ = _term()
-    recorder = _Recorder()
+    recorder = Recorder()
     board.display.attach(recorder)
     parser.feed("\x1b]99;i=1:d=0;Build finished\x07")  # kitty: metadata ; payload
     assert Notification("Build finished") in recorder.events

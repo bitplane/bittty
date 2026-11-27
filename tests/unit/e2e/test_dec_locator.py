@@ -5,14 +5,13 @@ from dataclasses import replace
 from bittty import Board, MemoryConnection
 from bittty.model import LINUX, XTERM
 from bittty.options import DEC_LOCATOR, LOCATOR_PORT
-from bittty.parser import Parser
 
 
 def _driver():
     board = Board(width=80, height=24)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_request_locator_when_disabled_reports_unavailable():
@@ -66,7 +65,7 @@ def test_a_terminal_without_a_locator_port_does_not_recognise_the_sequences():
     board = Board(model=LINUX)
     transport = MemoryConnection()
     board.host.attach(transport)
-    parser = Parser(board)
+    parser = board.parser
 
     parser.feed("\x1b['|")  # DECRQLP
     parser.feed("\x1b[1;2'z")  # DECELR
@@ -82,7 +81,7 @@ def test_a_fitted_port_with_no_device_reports_locator_unavailable():
     transport = MemoryConnection()
     board.host.attach(transport)
 
-    Parser(board).feed("\x1b['|")
+    board.parser.feed("\x1b['|")
 
     assert transport.data == ["\x1b[0&w"]
     assert "DECRQLP" in board.registry

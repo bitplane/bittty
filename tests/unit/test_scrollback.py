@@ -11,10 +11,10 @@ import os
 import pytest
 
 from bittty import Board, MemoryConnection
+from bittty.constants import LINE_DOUBLE_BOTTOM, LINE_DOUBLE_TOP, LINE_DOUBLE_WIDTH, LINE_SINGLE
 from bittty.style import Style
 from bittty.terminals import StdioTerminal, Terminal
 from bittty.terminals.scrollback import MemoryScrollback, ScrollbackLine, rows_of
-from bittty.constants import LINE_DOUBLE_BOTTOM, LINE_DOUBLE_TOP, LINE_DOUBLE_WIDTH, LINE_SINGLE
 from bittty.video import CONTINUATION, WideHead
 
 PLAIN = Style()

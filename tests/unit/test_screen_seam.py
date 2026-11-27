@@ -16,25 +16,13 @@ from bittty.connections import Screen
 from bittty.model import VT510
 from bittty.present import ChildExited, RowsScrolledOff, ScreenChanged, ScrollbackCleared
 from bittty.terminals import StdioTerminal, Terminal
-
-
-class Recorder:
-    keeps_scrollback = True
-
-    def __init__(self):
-        self.events = []
-
-    def present(self, event):
-        self.events.append(event)
-
-    def of(self, kind):
-        return [event for event in self.events if isinstance(event, kind)]
+from tests.unit.helpers import Recorder
 
 
 def _board(width=10, height=3, **kwargs):
     board = Board(width=width, height=height, **kwargs)
     board.host.attach(MemoryConnection())
-    recorder = Recorder()
+    recorder = Recorder(keeps_scrollback=True)
     board.display.attach(recorder)
     return board, recorder
 
@@ -238,7 +226,7 @@ async def _until(condition) -> None:
 @pytest.mark.asyncio
 async def test_a_stream_reaching_its_end_is_a_child_exit_with_no_status():
     board = Board(width=10, height=2, stdin=io.BufferedReader(io.BytesIO(b"bye")), stdout=io.BytesIO())
-    recorder = Recorder()
+    recorder = Recorder(keeps_scrollback=True)
     board.display.attach(recorder)
     await board.start_process()
     await _until(lambda: recorder.of(ChildExited))
@@ -251,7 +239,7 @@ async def test_a_stream_reaching_its_end_is_a_child_exit_with_no_status():
 @pytest.mark.asyncio
 async def test_a_child_that_exits_reports_its_status():
     board = Board(command="sh -c 'exit 3'", width=10, height=2)
-    recorder = Recorder()
+    recorder = Recorder(keeps_scrollback=True)
     board.display.attach(recorder)
     await board.start_process()
     await _until(lambda: recorder.of(ChildExited))
@@ -262,7 +250,7 @@ async def test_a_child_that_exits_reports_its_status():
 async def test_stopping_the_child_is_not_an_exit():
     read, write = os.pipe()
     board = Board(width=10, height=2, stdin=os.fdopen(read, "rb"), stdout=io.BytesIO())
-    recorder = Recorder()
+    recorder = Recorder(keeps_scrollback=True)
     board.display.attach(recorder)
     await board.start_process()
     board.stop_process()

@@ -1,7 +1,6 @@
-from bittty import constants
+from bittty import Board, constants
 from bittty.operations import Operation
 from bittty.style import parse_sgr_sequence
-from bittty import Board
 
 
 def test_screen_device_owns_pages_and_switches_the_active_one():

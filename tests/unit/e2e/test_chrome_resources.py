@@ -10,6 +10,7 @@ import pytest
 from bittty import Board, MemoryConnection
 from bittty.model import BITTTY, VT510, XTERM
 from bittty.present import ChromeResourcesChanged
+from tests.unit.helpers import Recorder
 
 RESOURCES = {  # mode: (name, xterm 407's default)
     30: ("scrollbar", False),
@@ -21,16 +22,6 @@ RESOURCES = {  # mode: (name, xterm 407's default)
     1041: ("select-to-clipboard", False),
     1044: ("keep-clipboard", False),
 }
-
-
-class Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
 
 
 def _run(sequence, model=XTERM):

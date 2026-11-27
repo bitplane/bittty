@@ -6,14 +6,13 @@ Replies captured from xterm 407 (80x24).
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 
 
 def _driver():
     board = Board(width=80, height=24)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return Parser(board), transport
+    return board.parser, transport
 
 
 @pytest.mark.parametrize(

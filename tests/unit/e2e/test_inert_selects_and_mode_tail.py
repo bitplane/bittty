@@ -1,12 +1,11 @@
 """Inert-select cluster: raw 8-bit C1, SPA/EPA, S7C1T/S8C1T, and ANSI level."""
 
-from bittty.parser import Parser
 from bittty import Board
 
 
 def _term(width=10, height=3):
     board = Board(width=width, height=height)
-    return board, Parser(board)
+    return board, board.parser
 
 
 # --- raw 8-bit C1 format controls --- #

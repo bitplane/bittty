@@ -2,14 +2,13 @@
 
 from bittty import Board, MemoryConnection, constants
 from bittty.model import BITTTY, GNOME, KITTY, SCREEN, TMUX, URXVT, XTERM, get_model
-from bittty.parser import Parser
 
 
 def _term(model):
     board = Board(width=80, height=24, model=model)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_tmux_reports_its_live_device_attributes():

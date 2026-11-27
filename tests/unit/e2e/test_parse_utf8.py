@@ -1,8 +1,7 @@
 """Tests for UTF-8 parsing support."""
 
-from bittty.parser import Parser
 from bittty import Board
-from bittty.constants import DEFAULT_TERMINAL_WIDTH, DEFAULT_TERMINAL_HEIGHT
+from bittty.constants import DEFAULT_TERMINAL_HEIGHT, DEFAULT_TERMINAL_WIDTH
 
 
 def render_terminal_to_string(board: Board) -> str:
@@ -21,7 +20,7 @@ def render_lines_to_string(lines: list[list[tuple[str, str]]]) -> list[str]:
 def test_unicode_emoji():
     """Test 4-byte Unicode emoji character."""
     board = Board(width=DEFAULT_TERMINAL_WIDTH, height=DEFAULT_TERMINAL_HEIGHT)
-    parser = Parser(board)
+    parser = board.parser
 
     # Test with house emoji 🏠 (U+1F3E0)
     emoji_text = "🏠 Home"
@@ -38,7 +37,7 @@ def test_unicode_emoji():
 def test_unicode_various():
     """Test various Unicode characters."""
     board = Board(width=DEFAULT_TERMINAL_WIDTH, height=DEFAULT_TERMINAL_HEIGHT)
-    parser = Parser(board)
+    parser = board.parser
 
     # Test various Unicode: ASCII, Latin-1, CJK, Emoji
     test_string = "Hello café 你好 🌍"
@@ -59,7 +58,7 @@ def test_unicode_various():
 def test_unicode_box_drawing():
     """Test Unicode box drawing characters."""
     board = Board(width=DEFAULT_TERMINAL_WIDTH, height=DEFAULT_TERMINAL_HEIGHT)
-    parser = Parser(board)
+    parser = board.parser
 
     # Common box drawing characters used in terminal UIs
     box_chars = "┌─┐│└┘╔═╗║╚╝"
@@ -73,7 +72,7 @@ def test_unicode_box_drawing():
 def test_malformed_utf8():
     """Test handling of malformed UTF-8 sequences."""
     board = Board(width=DEFAULT_TERMINAL_WIDTH, height=DEFAULT_TERMINAL_HEIGHT)
-    parser = Parser(board)
+    parser = board.parser
 
     # Invalid UTF-8 sequence (already decoded by terminal widget)
     invalid_text = "Hello \ufffd\ufffd World"  # replacement chars
@@ -90,7 +89,7 @@ def test_malformed_utf8():
 def test_utf8_split_across_feeds():
     """Test UTF-8 sequence split across multiple feed() calls."""
     board = Board(width=DEFAULT_TERMINAL_WIDTH, height=DEFAULT_TERMINAL_HEIGHT)
-    parser = Parser(board)
+    parser = board.parser
 
     # UTF-8 already decoded by terminal widget, so no need to test split sequences
     parser.feed("café")

@@ -1,14 +1,13 @@
 """DECRQCRA rectangle checksum and XTGETTCAP termcap query responders."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 
 
 def _term(width=10, height=3):
     board = Board(width=width, height=height)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def _reply(transport):

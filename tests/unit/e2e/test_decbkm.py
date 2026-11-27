@@ -1,8 +1,6 @@
 """Test DECBKM (Backarrow-Key Mode) implementation."""
 
-from bittty import Board, MemoryConnection
-from bittty.parser import Parser
-from bittty import constants
+from bittty import Board, MemoryConnection, constants
 
 
 def test_decbkm_default_mode():
@@ -23,7 +21,7 @@ def test_decbkm_default_mode():
 def test_decbkm_set_bs_mode():
     """Test setting DECBKM to send BS instead of DEL."""
     board = Board(width=20, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     connection = MemoryConnection()  # records what the board sends the host
     board.pty = connection
@@ -42,7 +40,7 @@ def test_decbkm_set_bs_mode():
 def test_decbkm_reset_to_del():
     """Test resetting DECBKM back to DEL mode."""
     board = Board(width=20, height=5)
-    parser = Parser(board)
+    parser = board.parser
 
     connection = MemoryConnection()  # records what the board sends the host
     board.pty = connection

@@ -1,8 +1,8 @@
 """Video page behaviour: cells, wide glyphs, scrolling, resize."""
 
-from bittty.video import Video
-from bittty.style import Style
 from bittty import constants
+from bittty.style import Style
+from bittty.video import Video
 
 
 def test_get_cell_out_of_bounds():

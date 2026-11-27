@@ -1,24 +1,14 @@
-import pytest
-
 from bittty.constants import (
     DECAWM_AUTOWRAP,
     DECCOLM_COLUMN_MODE,
     DECOM_ORIGIN_MODE,
     ESC,
 )
-from bittty.parser import Parser
-
-
-# Use real terminal instead of mock
-@pytest.fixture
-def board(standard_board):
-    """Return a real Board instance for testing."""
-    return standard_board
 
 
 def test_csi_sm_rm_private_autowrap(board):
     """Test CSI ? 7 h (Set Auto-wrap Mode) and CSI ? 7 l (Reset Auto-wrap Mode)."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Set auto-wrap mode
     parser.feed(f"{ESC}[?{DECAWM_AUTOWRAP}h")
@@ -31,7 +21,7 @@ def test_csi_sm_rm_private_autowrap(board):
 
 def test_csi_sm_rm_private_cursor_visibility(board):
     """Test CSI ? 25 h (Show Cursor) and CSI ? 25 l (Hide Cursor)."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Hide cursor
     parser.feed("\x1b[?25l")
@@ -61,7 +51,7 @@ def test_parse_byte_csi_intermediate_transition(board):
 
 def test_parse_byte_ht_wraps_cursor(board):
     """Test that HT character (0x09) wraps cursor_x if it exceeds terminal width."""
-    parser = Parser(board)
+    parser = board.parser
     board.cursor.x = board.width - 5  # 5 characters before end
     parser.feed("\x09")
     assert board.cursor.x == board.width - 1  # Should cap at terminal width - 1
@@ -69,7 +59,7 @@ def test_parse_byte_ht_wraps_cursor(board):
 
 def test_unknown_escape_sequences_ignored(board):
     """Test that unknown escape sequences are ignored and don't affect normal parsing."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Unknown escape sequences should be logged but not crash
     parser.feed("Before\x1b9After")  # ESC 9 (unknown/unhandled)
@@ -85,7 +75,7 @@ def test_unknown_escape_sequences_ignored(board):
 
 def test_invalid_csi_sequences_ignored(board):
     """Test that invalid CSI sequences are ignored and don't affect normal parsing."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Invalid CSI sequences behavior matches real terminals
     parser.feed("Hello\x1b[\x01World")  # Invalid control in CSI
@@ -103,7 +93,7 @@ def test_invalid_csi_sequences_ignored(board):
 
 def test_malformed_csi_recovery(board):
     """Test that parser recovers from malformed CSI sequences."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Feed an unhandled CSI (final byte W) followed by normal text
     parser.feed("Start\x1b[999;999;999WEnd")  # Unknown CSI sequence
@@ -116,7 +106,7 @@ def test_malformed_csi_recovery(board):
 
 def test_incomplete_csi_sequences(board):
     """Test handling of incomplete CSI sequences."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Incomplete sequences shouldn't crash
     parser.feed("Test\x1b[")  # Just CSI introducer
@@ -162,7 +152,7 @@ def test_parse_byte_csi_param_intermediate(board):
 
 def test_parse_byte_csi_intermediate_param_final(board):
     """Test CSI_INTERMEDIATE with parameter and final byte."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Put some text at cursor position first
     board.blitter.write_text("ABC")
@@ -209,7 +199,7 @@ def test_csi_params_with_invalid_main_param(board):
 
 def test_csi_dispatch_sm_rm_basic_modes(board):
     """Autowrap and cursor visibility are DEC private modes (?7 / ?25)."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Test auto-wrap mode (private mode ?7)
     parser.feed("\x1b[?7h")  # Set auto-wrap
@@ -226,7 +216,7 @@ def test_csi_dispatch_sm_rm_basic_modes(board):
 
 def test_csi_sm_rm_deccolm_column_mode(board):
     """Test CSI ? 3 h (132 Column Mode) and CSI ? 3 l (80 Column Mode)."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Without mode 40 (allowC132), DECCOLM is ignored — reset strings carry ?3l
     # and must not shrink the terminal.
@@ -248,7 +238,7 @@ def test_csi_sm_rm_deccolm_column_mode(board):
 
 def test_csi_sm_rm_decom_origin_mode(board):
     """Test CSI ? 6 h (Origin Mode) and CSI ? 6 l (Normal Mode)."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Set origin mode (relative to scroll region)
     parser.feed(f"{ESC}[?{DECOM_ORIGIN_MODE}h")
@@ -265,7 +255,7 @@ def test_csi_sm_rm_decom_origin_mode(board):
 
 def test_deccolm_clears_the_screen_and_resets_the_region(board):
     """DECCOLM always erases the display and restores the full scroll region."""
-    parser = Parser(board)
+    parser = board.parser
     parser.feed(f"{ESC}[?40h")  # permit column switching
     parser.feed("some text")
     parser.feed(f"{ESC}[5;15r")  # shrink the scroll region

@@ -1,5 +1,5 @@
-from bittty.operations import Operation
 from bittty import Board
+from bittty.operations import Operation
 
 
 def test_title_device_owns_title_state():

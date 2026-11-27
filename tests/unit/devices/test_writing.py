@@ -1,5 +1,4 @@
 from bittty import Board
-from bittty.parser import Parser
 from bittty.style import parse_sgr_sequence
 
 
@@ -44,7 +43,7 @@ def test_write_cell_overwrite_empty_line():
 
 def test_write_cell_overwrite_with_style():
     board = Board(width=10, height=5)
-    parser = Parser(board)
+    parser = board.parser
     board.blitter.current_page.set(0, 0, "12345")
     board.cursor.x = 2
     board.cursor.y = 0
@@ -54,7 +53,7 @@ def test_write_cell_overwrite_with_style():
 
 def test_write_cell_insert_with_style():
     board = Board(width=10, height=5)
-    parser = Parser(board)
+    parser = board.parser
     board.modes.insert_mode = True
     board.blitter.current_page.set(0, 0, "12345")
     board.cursor.x = 2
@@ -66,7 +65,7 @@ def test_write_cell_insert_with_style():
 
 def test_write_cell_insert_at_end_of_line():
     board = Board(width=10, height=5)
-    parser = Parser(board)
+    parser = board.parser
     board.modes.insert_mode = True
     board.blitter.current_page.set(0, 0, "123")
     board.cursor.x = 5
@@ -78,7 +77,7 @@ def test_write_cell_insert_at_end_of_line():
 
 def test_write_cell_overwrite_at_start_of_line():
     board = Board(width=10, height=5)
-    parser = Parser(board)
+    parser = board.parser
     board.blitter.current_page.set(0, 0, "12345")
     board.cursor.x = 0
     board.cursor.y = 0
@@ -89,7 +88,7 @@ def test_write_cell_overwrite_at_start_of_line():
 
 def test_write_cell_insert_and_truncate():
     board = Board(width=5, height=5)
-    parser = Parser(board)
+    parser = board.parser
     board.modes.insert_mode = True
     board.blitter.current_page.set(0, 0, "12345")
     board.cursor.x = 2

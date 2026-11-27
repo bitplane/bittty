@@ -3,13 +3,12 @@
 import base64
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 from bittty.style import Color
 
 
 def test_osc8_stamps_hyperlink_on_cells():
     board = Board(width=20, height=3)
-    parser = Parser(board)
+    parser = board.parser
     parser.feed("\x1b]8;;http://example.com\x1b\\link")
     parser.feed("\x1b]8;;\x1b\\X")  # close the link, then a plain char
 
@@ -21,7 +20,7 @@ def test_osc8_stamps_hyperlink_on_cells():
 
 def test_hyperlink_survives_sgr_reset_but_colour_does_not():
     board = Board(width=20, height=3)
-    parser = Parser(board)
+    parser = board.parser
     parser.feed("\x1b]8;id=1;http://x\x1b\\")
     parser.feed("\x1b[31ma")  # red 'a' inside the link
     parser.feed("\x1b[0mb")  # SGR reset, then 'b'
@@ -37,7 +36,7 @@ def test_osc52_set_and_query_clipboard():
     board = Board(width=20, height=3)
     transport = MemoryConnection()
     board.host.attach(transport)
-    parser = Parser(board)
+    parser = board.parser
 
     encoded = base64.b64encode(b"hello").decode("ascii")
     parser.feed(f"\x1b]52;c;{encoded}\x07")

@@ -1,5 +1,5 @@
 from bittty import Board
-from bittty.constants import DEFAULT_TERMINAL_WIDTH, DEFAULT_TERMINAL_HEIGHT
+from bittty.constants import DEFAULT_TERMINAL_HEIGHT, DEFAULT_TERMINAL_WIDTH
 
 
 def test_set_cursor():

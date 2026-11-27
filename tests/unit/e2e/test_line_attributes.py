@@ -1,13 +1,11 @@
 """DECDHL/DECDWL/DECSWL per-line width and height attributes."""
 
-from bittty import constants
-from bittty.parser import Parser
-from bittty import Board
+from bittty import Board, constants
 
 
 def _term(width=10, height=4):
     board = Board(width=width, height=height)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def _attr(board, y):

@@ -1,6 +1,7 @@
 """Real integration tests using demo application."""
 
 import sys
+
 import pytest
 
 

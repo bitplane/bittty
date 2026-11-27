@@ -14,7 +14,7 @@ def _replies(model, sequence):
     board = Board(**kwargs)
     transport = MemoryConnection()
     board.host.attach(transport)
-    Parser(board).feed(sequence)
+    board.parser.feed(sequence)
     return transport.data
 
 
@@ -39,7 +39,7 @@ def test_default_model_is_native_bittty_with_xterm_compatible_identity():
 def test_vt510_identity_and_audited_private_modes():
     assert _replies(VT510, "\x1b[>c") == ["\033[>61;10;0c"]
     board = Board(model=VT510)
-    parser = Parser(board)
+    parser = board.parser
     transport = MemoryConnection()
     board.host.attach(transport)
     for mode in (66, 67, 69, 95, 102):
@@ -57,7 +57,7 @@ def test_model_can_omit_a_mode():
     # xterm supports bracketed paste (private mode 2004); a VT100 does not, so
     # the same DECSET sequence is a no-op there.
     xterm = Board(width=80, height=24)
-    Parser(xterm).feed("\x1b[?2004h")
+    xterm.parser.feed("\x1b[?2004h")
     assert xterm.modes.bracketed_paste is True
 
     vt100 = Board(width=80, height=24, model=VT100)
@@ -69,7 +69,7 @@ def test_model_charset_repertoire():
     # DEC Supplemental (designator "<") arrived with the VT220; a VT100 ignores
     # the designation and stays on ASCII, while xterm accepts it.
     xterm = Board(width=80, height=24)
-    Parser(xterm).feed("\x1b(<")  # SCS G0 -> DEC Supplemental
+    xterm.parser.feed("\x1b(<")  # SCS G0 -> DEC Supplemental
     assert xterm.charset.g0_charset == "<"
 
     vt100 = Board(width=80, height=24, model=VT100)
@@ -169,7 +169,7 @@ def test_numpad_uses_the_keymap():
     board.input_numpad_key("5")  # numeric keypad (default) sends the digit
     assert transport.data == ["5"]
 
-    Parser(board).feed("\x1b=")  # DECKPAM -> application keypad
+    board.parser.feed("\x1b=")  # DECKPAM -> application keypad
     transport.data.clear()
     board.input_numpad_key("5")
     assert transport.data == ["\x1bOu"]
@@ -189,7 +189,7 @@ def test_monochrome_model_ignores_sgr_colour():
 
     # xterm keeps the colour; a monochrome VT100 drops it but keeps bold.
     xterm = Board(width=80, height=24)
-    Parser(xterm).feed("\x1b[31;1m")
+    xterm.parser.feed("\x1b[31;1m")
     assert xterm.style.current.fg == Color("indexed", 1)
     assert xterm.style.current.bold is True
 
@@ -204,7 +204,7 @@ def test_decrqm_reports_unrecognised_for_omitted_mode():
     transport_xterm = MemoryConnection()
     xterm = Board(width=80, height=24)
     xterm.host.attach(transport_xterm)
-    Parser(xterm).feed("\x1b[?2027$p")  # DECRQM for grapheme clustering
+    xterm.parser.feed("\x1b[?2027$p")  # DECRQM for grapheme clustering
     assert transport_xterm.data == ["\033[?2027;2$y"]  # 2 = reset (recognised)
 
     transport_vt100 = MemoryConnection()

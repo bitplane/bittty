@@ -2,7 +2,6 @@
 
 from bittty import Board, MemoryConnection
 from bittty.palette import XTERM_16, format_rgb, parse_color_spec
-from bittty.parser import Parser
 from bittty.style import Color
 
 
@@ -10,7 +9,7 @@ def _terminal(**kwargs):
     board = Board(width=80, height=24, **kwargs)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_parse_color_spec_forms():

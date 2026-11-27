@@ -2,12 +2,11 @@
 
 from bittty import Board, MemoryConnection
 from bittty.model import LINUX
-from bittty.parser import Parser
 
 
 def _term(**kwargs):
     board = Board(width=20, height=3, **kwargs)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def test_linux_set_palette_entry():

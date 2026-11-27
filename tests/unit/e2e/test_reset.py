@@ -1,13 +1,12 @@
 """Reset behaviour: RIS (hard, ESC c) and DECSTR (soft, CSI ! p)."""
 
-from bittty.parser import Parser
-from bittty.style import Style
 from bittty import Board
+from bittty.style import Style
 
 
 def _terminal():
     board = Board(width=20, height=5)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def _dirty(board, parser):

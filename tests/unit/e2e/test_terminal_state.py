@@ -35,9 +35,9 @@ def _snapshot(board, wire):
     """Everything the state covers, as the host would read it back."""
     wire.data.clear()
     board.feed_host_data(
-        "\x1b[1$w\x1b[2$w"  # DECCIR, DECTABSR
-        "\x1bP$qr\x1b\\\x1bP$qs\x1b\\\x1bP$qm\x1b\\\x1bP$q*x\x1b\\"
-        "\x1b[?5$p\x1b[?6$p\x1b[?7$p\x1b[?69$p\x1b[4$p".encode()
+        b"\x1b[1$w\x1b[2$w"  # DECCIR, DECTABSR
+        b"\x1bP$qr\x1b\\\x1bP$qs\x1b\\\x1bP$qm\x1b\\\x1bP$q*x\x1b\\"
+        b"\x1b[?5$p\x1b[?6$p\x1b[?7$p\x1b[?69$p\x1b[4$p"
     )
     return list(wire.data)
 
@@ -48,11 +48,11 @@ def test_a_restored_state_reads_back_the_same(model):
     board.feed_host_data(STATE.encode())
     before = _snapshot(board, wire)
     wire.data.clear()
-    board.feed_host_data("\x1b[1$u".encode())
+    board.feed_host_data(b"\x1b[1$u")
     (report,) = wire.data
     assert report.startswith("\x1bP1$s") and report.endswith("\x1b\\")
 
-    board.feed_host_data("\x1bc".encode())
+    board.feed_host_data(b"\x1bc")
     assert _snapshot(board, wire) != before
     board.feed_host_data(("\x1bP1$p" + report[5:]).encode())
     assert _snapshot(board, wire) == before
@@ -60,14 +60,14 @@ def test_a_restored_state_reads_back_the_same(model):
 
 def test_the_report_is_hex():
     board, wire = _board()
-    board.feed_host_data("\x1b[1$u".encode())
+    board.feed_host_data(b"\x1b[1$u")
     data = wire.data[0][5:-2]
     assert data == data.upper() and bytes.fromhex(data)
 
 
 def test_restoring_leaves_the_screen_alone():
     board, wire = _board()
-    board.feed_host_data("\x1b[1$u".encode())
+    board.feed_host_data(b"\x1b[1$u")
     report = wire.data[0]
     board.feed_host_data(("hello\x1bP1$p" + report[5:]).encode())
     assert board.capture_text() == "hello"
@@ -90,5 +90,5 @@ def test_other_reports_are_ignored(request_):
 @pytest.mark.parametrize("model", [XTERM, LINUX])
 def test_a_terminal_without_state_reports_does_not_answer(model):
     board, wire = _board(model)
-    board.feed_host_data("\x1b[1$u".encode())
+    board.feed_host_data(b"\x1b[1$u")
     assert wire.data == []

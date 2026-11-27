@@ -1,12 +1,11 @@
 """ENQ answerback, ECMA-48 SL/SR panning, and DEC bell-volume registers."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 
 
 def _term():
     board = Board(width=10, height=3)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def test_enq_transmits_the_answerback_string():

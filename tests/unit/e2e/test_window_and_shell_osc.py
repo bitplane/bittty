@@ -1,25 +1,15 @@
 """XTWINOPS, DECSCL, title stack, and shell-integration OSC (7, 9, 133, 777)."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 from bittty.present import Notification, PromptMark
-
-
-class _Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _driver(width=80, height=24):
     board = Board(width=width, height=height)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_xtwinops_reports_size():
@@ -63,7 +53,7 @@ def test_decscl_records_conformance_level():
 
 def test_shell_integration_osc():
     board, parser, _ = _driver()
-    recorder = _Recorder()
+    recorder = Recorder()
     board.display.attach(recorder)
     parser.feed("\x1b]7;file:///home/gaz\x07")
     assert board.console.cwd == "file:///home/gaz"

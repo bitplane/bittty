@@ -2,14 +2,13 @@
 XTVERSION, the SGR/colour stacks, and DECBI/DECFI."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 
 
 def _term(width=10, height=4):
     board = Board(width=width, height=height)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def _sent(t):

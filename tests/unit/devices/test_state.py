@@ -1,6 +1,6 @@
-from bittty.model import XTERM
 from bittty import Board
-from bittty.constants import DEFAULT_TERMINAL_WIDTH, DEFAULT_TERMINAL_HEIGHT, DECAWM_AUTOWRAP, IRM_INSERT_REPLACE
+from bittty.constants import DECAWM_AUTOWRAP, DEFAULT_TERMINAL_HEIGHT, DEFAULT_TERMINAL_WIDTH, IRM_INSERT_REPLACE
+from bittty.model import XTERM
 
 
 def test_resize():

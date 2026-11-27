@@ -63,7 +63,7 @@ def test_decrqm():
     board = Board(model=XTERM)
     wire = MemoryConnection()
     board.host.attach(wire)
-    board.feed_host_data("\x1b[?1050$p\x1b[?1050h\x1b[?1050$p".encode())
+    board.feed_host_data(b"\x1b[?1050$p\x1b[?1050h\x1b[?1050$p")
     assert wire.data == ["\x1b[?1050;2$y", "\x1b[?1050;1$y"]
 
 

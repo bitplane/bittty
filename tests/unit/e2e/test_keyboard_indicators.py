@@ -2,18 +2,8 @@
 
 from bittty import Board, MemoryConnection
 from bittty.model import LINUX, VT510, XTERM
-from bittty.parser import Parser
 from bittty.present import KeyboardIndicatorChanged
-
-
-class Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _term(*, model=None):
@@ -22,7 +12,7 @@ def _term(*, model=None):
     recorder = Recorder()
     board.host.attach(transport)
     board.display.attach(recorder)
-    return board, Parser(board), transport, recorder
+    return board, board.parser, transport, recorder
 
 
 def _lights(recorder):

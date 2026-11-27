@@ -5,7 +5,6 @@ import pytest
 from bittty import Board, MemoryConnection, TerminalCaps
 from bittty.devices.modes import MouseEncoding
 from bittty.model import VT220
-from bittty.parser import Parser
 
 
 def _term(model=None):
@@ -15,7 +14,7 @@ def _term(model=None):
     board = Board(**kwargs)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 @pytest.mark.parametrize(

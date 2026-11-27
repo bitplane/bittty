@@ -1,14 +1,13 @@
 """DECSACE attribute-change extent + OSC 5/6 special colours + OSC 15/16/18 Tektronix colours."""
 
 from bittty import Board, MemoryConnection
-from bittty.parser import Parser
 
 
 def _term(width=6, height=3):
     board = Board(width=width, height=height)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 # --- DECSACE --- #

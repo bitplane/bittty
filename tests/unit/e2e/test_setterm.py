@@ -1,24 +1,14 @@
 """linux `setterm` CSI...] directives as board hardware registers, and ESC[8]."""
 
 from bittty import Board
-from bittty.parser import Parser
 from bittty.present import ConsoleRequest
 from bittty.style import Color
-
-
-class _Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _term():
     board = Board(width=20, height=3)
-    return board, Parser(board)
+    return board, board.parser
 
 
 def test_setterm_updates_board_registers():
@@ -36,7 +26,7 @@ def test_setterm_updates_board_registers():
 
 def test_setterm_console_switch_is_a_signal():
     board, parser = _term()
-    recorder = _Recorder()
+    recorder = Recorder()
     board.display.attach(recorder)
     parser.feed("\x1b[12;3]")  # bring console 3 to the front
     parser.feed("\x1b[15]")  # bring the previous console to the front

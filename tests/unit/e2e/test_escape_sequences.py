@@ -1,10 +1,9 @@
 from bittty.constants import BEL, ESC
-from bittty.parser import Parser
 
 
 def test_bell_character(board):
     """Test that the BEL character (0x07) processes without causing visible changes."""
-    parser = Parser(board)
+    parser = board.parser
     initial_cursor = (board.cursor.x, board.cursor.y)
     initial_text = board.blitter.current_page.get_line_text(0)
 
@@ -17,13 +16,13 @@ def test_bell_character(board):
 
 def test_escape_to_csi_entry(board):
     """Test transition from ESCAPE to CSI_ENTRY state."""
-    parser = Parser(board)
+    parser = board.parser
     parser.feed(f"{ESC}[")  # ESC then [
 
 
 def test_ris_reset_terminal(board):
     """Test RIS (Reset to Initial State) sequence."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Write some content and move cursor
     parser.feed("Hello World")
@@ -46,7 +45,7 @@ def test_ris_reset_terminal(board):
 
 def test_ind_index(board):
     """Test IND (Index) sequence."""
-    parser = Parser(board)
+    parser = board.parser
     initial_y = board.cursor.y
 
     parser.feed("\x1bD")  # ESC then D (IND - Index)
@@ -57,7 +56,7 @@ def test_ind_index(board):
 
 def test_ri_reverse_index_no_scroll(board):
     """Test RI (Reverse Index) sequence without scrolling."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Move cursor down a few lines first
     parser.feed("\x1b[6H")  # Move to line 6 (1-indexed)
@@ -72,7 +71,7 @@ def test_ri_reverse_index_no_scroll(board):
 
 def test_ri_reverse_index_with_scroll(board):
     """Test RI (Reverse Index) sequence with scrolling."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Cursor should start at 0,0
     assert board.cursor.y == 0
@@ -91,7 +90,7 @@ def test_ri_reverse_index_with_scroll(board):
 
 
 def test_ri_above_scroll_region_moves_without_scrolling(board):
-    parser = Parser(board)
+    parser = board.parser
     page = board.blitter.current_page
     for y in range(board.height):
         page.set(0, y, str(y % 10))
@@ -105,7 +104,7 @@ def test_ri_above_scroll_region_moves_without_scrolling(board):
 
 def test_desc_save_cursor(board):
     """Test DECSC (Save Cursor) sequence."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Move cursor to a specific position
     parser.feed("\x1b[10;20H")  # Move to line 10, column 20
@@ -123,7 +122,7 @@ def test_desc_save_cursor(board):
 
 def test_decrc_restore_cursor(board):
     """Test DECRC (Restore Cursor) sequence."""
-    parser = Parser(board)
+    parser = board.parser
 
     # Move and save cursor
     parser.feed("\x1b[5;15H")  # Move to specific position

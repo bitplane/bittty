@@ -1,9 +1,9 @@
 from bittty.constants import (
     ESC,
-    SGR_RESET,
     SGR_BOLD,
     SGR_NOT_BOLD_NOR_FAINT,
     SGR_NOT_ITALIC,
+    SGR_RESET,
 )
 
 

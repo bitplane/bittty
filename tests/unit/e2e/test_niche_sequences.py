@@ -2,14 +2,13 @@
 
 from bittty import Board, MemoryConnection
 from bittty.model import VT100
-from bittty.parser import Parser
 
 
 def _driver(**kwargs):
     board = Board(width=20, height=5, **kwargs)
     transport = MemoryConnection()
     board.host.attach(transport)
-    return board, Parser(board), transport
+    return board, board.parser, transport
 
 
 def test_da3_answers_on_xterm_and_is_silent_on_vt100():

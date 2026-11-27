@@ -2,7 +2,6 @@
 
 from bittty import Board, TerminalCaps
 from bittty.devices.modes import MouseProtocol
-from bittty.parser import Parser
 from bittty.present import (
     AmbiguousWidthChanged,
     Bell,
@@ -22,23 +21,14 @@ from bittty.present import (
     WindowRequest,
     WindowStateChanged,
 )
-
-
-class Recorder:
-    def __init__(self):
-        self.events = []
-
-    keeps_scrollback = False
-
-    def present(self, event):
-        self.events.append(event)
+from tests.unit.helpers import Recorder
 
 
 def _term():
     board = Board(width=20, height=3)
     rec = Recorder()
     board.display.attach(rec)
-    return board, Parser(board), rec
+    return board, board.parser, rec
 
 
 def test_bell_emits_and_still_hooks():
@@ -148,7 +138,7 @@ def test_destination_removal_disables_active_grapheme_mode():
 def test_events_are_dropped_with_no_frontend():
     # backward-compat: unattached board mutates registers and never errors
     board = Board(width=20, height=3)
-    parser = Parser(board)
+    parser = board.parser
     parser.feed("\x1b]2;t\x07\x1b[?1000h\x07")
     assert board.title.title == "t"
     assert board.mouse.protocol is MouseProtocol.NORMAL
