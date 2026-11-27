@@ -86,8 +86,6 @@ OSC_COMMANDS = {
 
 def parse_osc_operation(content: str, raw: str) -> Operation:
     """The operation an OSC's content (between introducer and terminator) names."""
-    if not content:
-        return Operation("OSC_EMPTY", raw=raw)
     number, _, data = content.partition(";")
     try:
         command = int(number)
