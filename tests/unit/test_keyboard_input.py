@@ -4,7 +4,7 @@ import pytest
 
 from bittty import MemoryConnection
 from bittty.terminals import StdioTerminal
-from bittty.terminals.keyboard_input import MAX_SEQUENCE, decode_key
+from bittty.terminals.keyboard_input import MAX_SEQUENCE
 
 
 def terminal(flags=31, child_flags=31):
@@ -78,11 +78,6 @@ def test_oversized_unterminated_string_is_bounded_and_recovers():
     assert len(term.input_parser.pending) <= MAX_SEQUENCE
     term.handle_input("\x07\x1b[97;;97u")
     assert "".join(connection.data) == "\x1b[97;;97u"
-
-
-@pytest.mark.parametrize("raw", ["\x1b[97;999u", "\x1b[1114112u", "\x1b[97;1:4u", "\x1b[97;;10u"])
-def test_invalid_wire_events_do_not_become_key_events(raw):
-    assert decode_key(raw) is None
 
 
 def test_committed_text_has_no_key_identity():

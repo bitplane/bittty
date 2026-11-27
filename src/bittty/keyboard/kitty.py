@@ -1,11 +1,17 @@
-"""Kitty wire encoding shared by the keyboard device and stdio decoder.
+"""The Kitty keyboard protocol on the wire, both ways.
+
+The keyboard device encodes a child's keys with `encode_key`; a terminal (chrome) whose
+outer terminal speaks the protocol decodes that terminal's reports with `decode_key`.
+Both read the one table of key identities, FUNCTIONAL.
 
 Reference: https://sw.kovidgoyal.net/kitty/keyboard-protocol/
 """
 
+import re
 from dataclasses import dataclass, field
 from enum import IntFlag
 
+from .keymap import SS3_FUNCTION_KEYS, XTERM_KEYMAP
 from .keys import COMMAND_MODIFIERS, KeyEvent, KeyModifiers
 
 
@@ -264,3 +270,59 @@ def encode_key(event: KeyEvent, flags: int) -> str | None:
     else:
         fields = "" if code == 1 and final not in ("u", "~") else key_field
     return f"\x1b[{fields}{final}"
+
+
+# The spec's other forms of some keys. A terminal may send them, so they decode; they never encode.
+ALTERNATE_FORMS = {
+    "home": (7, "~"),
+    "end": (8, "~"),
+    "f1": (11, "~"),
+    "f2": (12, "~"),
+    "f4": (14, "~"),
+    "kp_begin": (57427, "~"),
+}
+_KEYS = (
+    {form: key for key, form in FUNCTIONAL.items()}
+    | {(code, "u"): key for key, code in UNICODE_KEYS.items()}
+    | {form: key for key, form in ALTERNATE_FORMS.items()}
+)
+# xterm's SS3 keys, which an outer terminal or intermediary (tmux) may send whatever flags it
+# accepted. Only those the protocol can name decode: anything else passes through as bytes.
+_SS3_KEYS = {
+    sequence[-1]: key for key, sequence in (XTERM_KEYMAP.application | SS3_FUNCTION_KEYS).items() if key in FUNCTIONAL
+}
+_REPORT = re.compile(r"\x1b\[([0-9:]*)(?:;([0-9:]*))?(?:;([0-9:]*))?([u~ABCDEFHPQS])\Z")
+
+
+def decode_key(raw: str) -> KeyEvent | str | None:
+    """Decode one complete key report; a str is committed text, None is not a key report."""
+    if raw.startswith("\x1bO") and len(raw) == 3 and raw[-1] in _SS3_KEYS:
+        return KeyEvent(_SS3_KEYS[raw[-1]])
+    match = _REPORT.fullmatch(raw)
+    if match is None:
+        return None
+    key_field, mod_field, text_field, final = match.groups()
+    try:
+        codes = (key_field or "1").split(":")
+        mods = (mod_field or "1").split(":")
+        if len(codes) > 3 or len(mods) > 2:
+            return None
+        code = int(codes[0])
+        modifier = int(mods[0] or "1") - 1
+        kind = int(mods[1] or "1") if len(mods) == 2 else 1
+        if kind not in _EVENT_TYPES.values():
+            return None
+        text = "".join(chr(int(c)) for c in text_field.split(":")) if text_field else None
+        key = _KEYS.get((code, final))
+        if key is None:
+            if final != "u":
+                return None
+            if code == 0 and text is not None:
+                KeyEvent("text", text=text)  # validates it as a key's text would be
+                return text if kind != _EVENT_TYPES["release"] else ""
+            key = chr(code)
+        shifted = chr(int(codes[1])) if len(codes) > 1 and codes[1] else None
+        base = chr(int(codes[2])) if len(codes) > 2 and codes[2] else None
+        return KeyEvent(key, KeyModifiers(modifier), tuple(_EVENT_TYPES)[kind - 1], text, shifted, base)
+    except (ValueError, OverflowError):
+        return None

@@ -3,8 +3,8 @@
 - keys: what the chrome reports — KeyEvent and KeyModifiers, with no wire format in them
 - keymap: how a terminal model encodes its non-text keys, as KeyMap data
 - styles: xterm's selectable legacy keyboards (modes 1050-1061), as KeyMaps
-- kitty: the Kitty keyboard protocol's encoding, shared by the keyboard device and stdio
-  decoder, and KittyStack, one screen's negotiated flags
+- kitty: the Kitty keyboard protocol both ways (encode_key for the keyboard device, decode_key
+  for a chrome reading an outer terminal), and KittyStack, one screen's negotiated flags
 - xterm: the XTMODKEYS/XTFMTKEYS resources and the extended keys they govern
 - udk: DEC user-defined keys (DECUDK/DECPKA) and their memory
 

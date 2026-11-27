@@ -1,19 +1,13 @@
-"""Bounded input framing and Kitty decoding for a terminal-hosted chrome."""
+"""Bounded input framing for a terminal-hosted chrome."""
 
 import codecs
 import re
 
-from ..keyboard.keys import KeyEvent, KeyModifiers
-from ..keyboard.kitty import ALL_FLAGS, FUNCTIONAL, UNICODE_KEYS, KittyFlags
+from ..keyboard.keys import KeyEvent
+from ..keyboard.kitty import ALL_FLAGS, KittyFlags, decode_key
 
 _CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _ESCAPE = re.compile(r"\x1b[ -/]*[0-~]")
-_KEY = re.compile(r"\x1b\[([0-9:]*)(?:;([0-9:]*))?(?:;([0-9:]*))?([u~ABCDEFHPQS])\Z")
-_REVERSE = {value: key for key, value in FUNCTIONAL.items()}
-_REVERSE.update({(code, "u"): key for key, code in UNICODE_KEYS.items()})
-_REVERSE.update(
-    {(7, "~"): "home", (8, "~"): "end", (11, "~"): "f1", (12, "~"): "f2", (14, "~"): "f4", (57427, "~"): "kp_begin"}
-)
 _PASTE_END = "\x1b[201~"
 _PAGE_VIEW = re.compile(r"\x1b\[([56]);2(?::([123]))?~")  # Shift+PageUp/PageDown; :3 is a release
 _REPLY = re.compile(
@@ -21,44 +15,7 @@ _REPLY = re.compile(
 )
 _TEXT_RUN = re.compile(r"[^\x00-\x1f\x7f-\x9f]+|[\x00-\x1f\x7f-\x9f]+")
 _KEYBOARD_REPLY = re.compile(r"\x1b\[\?([0-9]{1,10})u")
-_SS3_KEYS = dict(zip("ABCDHFPQRS", ("up", "down", "right", "left", "home", "end", "f1", "f2", "f3", "f4")))
-_SS3_KEYS["["] = "escape"
 MAX_SEQUENCE = 4096
-
-
-def decode_key(raw: str) -> KeyEvent | str | None:
-    """Decode a complete explicit key report; str means committed text."""
-    if raw.startswith("\x1bO") and len(raw) == 3 and raw[-1] in _SS3_KEYS:
-        return KeyEvent(_SS3_KEYS[raw[-1]])
-    match = _KEY.fullmatch(raw)
-    if match is None:
-        return None
-    key_field, mod_field, text_field, final = match.groups()
-    try:
-        codes = (key_field or "1").split(":")
-        mods = (mod_field or "1").split(":")
-        if len(codes) > 3 or len(mods) > 2:
-            return None
-        code = int(codes[0])
-        modifier = int(mods[0] or "1") - 1
-        kind = int(mods[1] or "1") if len(mods) == 2 else 1
-        if kind not in (1, 2, 3):
-            return None
-        text = "".join(chr(int(c)) for c in text_field.split(":")) if text_field else None
-        key = _REVERSE.get((code, final))
-        if key is None:
-            if final != "u":
-                return None
-            if code == 0 and text is not None:
-                # Validation is the same as associated key text.
-                KeyEvent("text", text=text)
-                return text if kind != 3 else ""
-            key = chr(code)
-        shifted = chr(int(codes[1])) if len(codes) > 1 and codes[1] else None
-        base = chr(int(codes[2])) if len(codes) > 2 and codes[2] else None
-        return KeyEvent(key, KeyModifiers(modifier), ("press", "repeat", "release")[kind - 1], text, shifted, base)
-    except (ValueError, OverflowError):
-        return None
 
 
 class KeyboardInput:
