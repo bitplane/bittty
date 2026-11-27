@@ -175,3 +175,14 @@ def test_display_port_receive_side_reaches_the_devices():
     assert board.focused is False
     board.display.focus_in()
     assert board.focused is True
+
+
+def test_display_port_carries_the_pointer_pixel_to_sgr_pixel_reports():
+    """A chrome talks only through its port, so the port must carry the pixel position too."""
+    board = Board(width=20, height=3)
+    connection = MemoryConnection()
+    board.host.attach(connection)
+
+    board.parser.feed("\x1b[?1000h\x1b[?1016h")  # SGR-Pixels mouse reports
+    board.display.input_mouse(3, 2, 0, "press", set(), pixel=(37, 21))
+    assert connection.data[-1] == "\x1b[<0;38;22M"

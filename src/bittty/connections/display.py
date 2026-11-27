@@ -163,9 +163,17 @@ class DisplayPort:
         """Pasted text from the terminal, bracketed per mode 2004."""
         self.board.input_paste(text, phase=phase)
 
-    def input_mouse(self, x: int, y: int, button: int, event_type: str, modifiers: set[str]) -> None:
-        """A mouse event from the terminal."""
-        self.board.input_mouse(x, y, button, event_type, modifiers)
+    def input_mouse(
+        self,
+        x: int,
+        y: int,
+        button: int,
+        event_type: str,
+        modifiers: set[str],
+        pixel: tuple[int, int] | None = None,
+    ) -> None:
+        """A mouse event from the terminal, with the pointer's pixel position if the chrome knows it."""
+        self.board.input_mouse(x, y, button, event_type, modifiers, pixel)
 
     def focus_in(self) -> None:
         """The box gained focus."""
