@@ -1,16 +1,14 @@
-"""Parser module for terminal escape sequence processing.
+"""The parser: host text in, operations out.
 
-This module provides a modular parser system that processes terminal escape sequences
-through specialized handlers:
+The ground scanner (core) splits text into printable runs, controls and escape
+sequences; each kind of sequence has its table, from sequence to operation:
 
-- CSI sequences (cursor movement, styling, modes)
-- OSC sequences (window titles, colors)
-- Simple escape sequences (cursor save/restore, etc.)
-- DCS sequences (device control strings)
-
-The main Parser class coordinates all these handlers and maintains the state machine.
+- csi: control sequences (cursor movement, editing, modes, reports)
+- osc: operating system commands (titles, colours, clipboard, notifications)
+- escape: ESC and one or two characters (index, save cursor, charset designation)
+- dcs: device control strings (status requests, macros, user-defined keys)
 """
 
-from .core import Parser, parse_string_sequence
+from .core import Parser
 
-__all__ = ["Parser", "parse_string_sequence"]
+__all__ = ["Parser"]

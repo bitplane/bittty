@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from . import constants
@@ -28,10 +29,16 @@ def param_count(params, index=0):
 
 
 class OperationSink(Protocol):
-    """Receives operations emitted by the parser."""
+    """What the parser drives: the board, or anything with the same four parts."""
+
+    registry: dict[str, Callable[[Operation], None]]  # operation name -> handler, called directly
+    blitter: Any  # its last_printed_char, REP's memory, is cleared by every token but text
+
+    def print_text(self, text: str) -> None:
+        """Take a run of printable text."""
 
     def handle_operation(self, operation: Operation) -> None:
-        """Handle one parsed operation."""
+        """Take an operation no registry handler claims."""
 
 
 CONTROL_NAMES = {

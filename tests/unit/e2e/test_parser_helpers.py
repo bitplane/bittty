@@ -1,4 +1,3 @@
-from bittty.parser import parse_string_sequence
 from bittty.parser.csi import parse_csi_params as parse_csi_sequence
 
 
@@ -35,23 +34,6 @@ def test_parse_csi_empty_params():
     assert params == [None, None]
     assert intermediates == ""
     assert final == "H"
-
-
-def test_parse_osc_sequences():
-    """Test parsing of OSC (Operating System Command) sequences."""
-    # Window title
-    content = parse_string_sequence("\x1b]2;My Title\x07", "osc")
-    assert content == "2;My Title"
-
-    # With ST terminator
-    content = parse_string_sequence("\x1b]0;Title\x1b\\", "osc")
-    assert content == "0;Title"
-
-
-def test_parse_dcs_sequences():
-    """Test parsing of DCS (Device Control String) sequences."""
-    content = parse_string_sequence("\x1bPHello World\x1b\\", "dcs")
-    assert content == "Hello World"
 
 
 def test_mixed_escape_and_text_parsing(board):

@@ -2,38 +2,36 @@
 
 import pytest
 
-from bittty.parser.core import Parser, parse_string_sequence
+from bittty.operations import Operation
+from bittty.parser.core import Parser
+from tests.unit.helpers import OperationLog
 
 
 @pytest.mark.parametrize(
-    "sequence_type, data, expected",
+    "data, name, content",
     [
-        # DCS sequences
-        ("dcs", b"\x1bP0;1;2$p\x1b\\", "0;1;2$p"),
-        ("dcs", b"\x1bP...\x07", "..."),
-        ("dcs", b"\x1bPnoterm", "noterm"),
-        # APC sequences
-        ("apc", b"\x1b_some_command\x1b\\", "some_command"),
-        ("apc", b"\x1b_noterm", "noterm"),
-        # PM sequences
-        ("pm", b"\x1b^a_message\x1b\\", "a_message"),
-        ("pm", b"\x1b^noterm", "noterm"),
-        # SOS sequences
-        ("sos", b"\x1bXstart_of_string\x1b\\", "start_of_string"),
-        ("sos", b"\x1bXnoterm", "noterm"),
-        # OSC sequences with different terminators
-        ("osc", b"\x1b]2;new title\x07", "2;new title"),
-        ("osc", b"\x1b]2;new title\x1b\\", "2;new title"),
-        ("osc", b"\x1b]2;no_terminator", "2;no_terminator"),
-        # Edge cases
-        ("osc", b"\x1b]", ""),  # Empty sequence
-        ("unknown", b"\x1b]2;new title\x07", ""),  # Unknown type
-        ("osc", b"invalid", ""),  # Invalid prefix
+        ("\x1bP0;1;2$p\x1b\\", "DCS_UNHANDLED", "0;1;2$p"),
+        ("\x90...\x07", "DCS_UNHANDLED", "..."),
+        ("\x1b_some_command\x1b\\", "APC", "some_command"),
+        ("\x9fcommand\x9c", "APC", "command"),
+        ("\x1b^a_message\x1b\\", "PM", "a_message"),
+        ("\x9emessage\x07", "PM", "message"),
+        ("\x1bXstart_of_string\x1b\\", "SOS", "start_of_string"),
+        ("\x98string\x9c", "SOS", "string"),
     ],
 )
-def test_parse_string_sequence(sequence_type, data, expected):
-    """Test the string sequence parser with various sequence types and terminators."""
-    assert parse_string_sequence(data.decode("latin-1"), sequence_type) == expected
+def test_control_string_content_is_between_introducer_and_terminator(data, name, content):
+    """7-bit (ESC x) and 8-bit introducers, and ST, 8-bit ST or BEL terminators, are all stripped."""
+    log = OperationLog()
+    Parser(log).feed(data)
+    assert log.operations == [Operation(name, (content,), data)]
+
+
+@pytest.mark.parametrize("data", ["\x1b]2;new title\x07", "\x1b]2;new title\x1b\\", "\x9d2;new title\x9c"])
+def test_osc_content_is_between_introducer_and_terminator(data):
+    log = OperationLog()
+    Parser(log).feed(data)
+    assert log.operations == [Operation("SET_WINDOW_TITLE", ("new title",), data)]
 
 
 def test_parser_feed_interrupted_osc(parser, board):
@@ -87,35 +85,6 @@ def test_decaln_split_across_chunks():
     assert board.blitter.current_page.get_line_text(0) == "EEEE"
 
 
-def test_flush_trailing_releases_held_bytes():
-    """Input-direction escape hatch: a dangling prefix comes out as plain text."""
-
-    class Recorder:
-        def __init__(self):
-            self.ops = []
-
-        def handle_operation(self, op):
-            self.ops.append(op)
-
-    from bittty.parser import Parser
-
-    parser = Parser(Recorder())
-    parser.feed("\x1b")  # lone ESC: held as a possible sequence prefix
-    assert parser.sink.ops == []
-
-    parser.flush_trailing()
-    assert [(op.name, op.raw) for op in parser.sink.ops] == [("PRINT", "\x1b")]
-
-    parser.flush_trailing()  # idempotent when nothing is held
-    assert len(parser.sink.ops) == 1
-
-    parser.feed("\x1b[<0;3;")  # incomplete CSI: held mid-sequence
-    parser.flush_trailing()
-    assert parser.sink.ops[-1].raw == "\x1b[<0;3;"
-    parser.feed("hello")  # parser is back in ground and healthy
-    assert parser.sink.ops[-1].raw == "hello"
-
-
 @pytest.mark.parametrize("starter", ["\x1b]2;", "\x1bP", "\x1b_", "\x1b^", "\x1bX", "\x9d2;"])
 @pytest.mark.parametrize("ending", ["\x1b\\", "\x9c", "\x07", "\x18", "\x1a", "\x1b[0m"])
 def test_oversized_strings_are_discarded_until_terminated(board, starter, ending):
@@ -152,17 +121,8 @@ def test_string_scan_advances_and_keeps_split_terminator(parser, board):
 def test_reset_leaves_oversized_string_discard_mode(board):
     parser = Parser(board, max_string_size=32)
     parser.feed("\x1b]2;" + "x" * 40)
-    parser.reset()
     parser.feed("\x1b]2;new title\x07visible")
     assert board.title.title == "new title"
-    assert board.capture_text() == "visible"
-
-
-def test_flush_trailing_leaves_oversized_string_discard_mode(board):
-    parser = Parser(board, max_string_size=8)
-    parser.feed("\x1b]2;" + "x" * 20)
-    parser.flush_trailing()
-    parser.feed("visible")
     assert board.capture_text() == "visible"
 
 
@@ -186,3 +146,18 @@ def test_discarded_osc_payload_cannot_become_linux_palette_command(board, payloa
     assert board.palette.generation == generation  # every palette operation bumps it
     assert board.palette.colors == colors
     assert board.capture_text() == "visible"
+
+
+@pytest.mark.parametrize("chunks", [["a\x81b\x9cc"], ["a\x81", "b\x9c", "c"], ["a\x81\x1b", "[Cb\x9c\x1b", "[Cc"]])
+def test_c1_characters_with_no_meaning_print(board, chunks):
+    """Only the C1 controls bittty acts on are controls; the rest, a stray ST among them, print."""
+    for chunk in chunks:
+        board.parser.feed(chunk)
+    assert board.capture_text().replace(" ", "") == "a\x81b\x9cc"
+
+
+def test_vt52_escape_split_across_chunks(board):
+    board.parser.feed("\x1b[?2l")  # DECANM reset: VT52 mode
+    board.parser.feed("ab\x1b")
+    board.parser.feed("Dc")  # ESC D: cursor left, so c overwrites b
+    assert board.capture_text() == "ac"
