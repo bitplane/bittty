@@ -26,6 +26,7 @@ from ..present import (
     ChromeResourcesChanged,
     ClipboardChanged,
     ConsoleRequest,
+    CrtChanged,
     CursorBlinkChanged,
     CursorVisibilityChanged,
     CwdChanged,
@@ -201,6 +202,7 @@ class Terminal:
     def on_pointer_mode(self, mode: int) -> None: ...
     def on_chrome_resources(self, enabled: frozenset[str]) -> None: ...
     def on_smooth_scroll(self, enabled: bool) -> None: ...
+    def on_crt(self, interlace: bool, overscan: bool, blank_timeout: int) -> None: ...
 
 
 # Event type -> adapter unpacking its fields into the corresponding hook.
@@ -233,4 +235,5 @@ _DISPATCH = {
     PointerModeChanged: lambda d, e: d.on_pointer_mode(e.mode),
     ChromeResourcesChanged: lambda d, e: d.on_chrome_resources(e.enabled),
     SmoothScrollChanged: lambda d, e: d.on_smooth_scroll(e.enabled),
+    CrtChanged: lambda d, e: d.on_crt(e.interlace, e.overscan, e.blank_timeout),
 }

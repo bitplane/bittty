@@ -14,7 +14,7 @@ from ..style import Style, parse_sgr_sequence
 from ..video import Line, Video
 from ..width import DEFAULT_WIDTH_POLICY, WidthPolicy
 from .base import Device
-from .modes import ModeEffect
+from .modes import tell_mouse_capture
 
 _REVERSE_ATTRS = {1: "bold", 4: "underline", 5: "blink", 7: "reverse"}
 _STATUS_LINE_KINDS = ("none", "indicator", "host-writable")  # DECSSDT 0-2
@@ -687,7 +687,7 @@ class Blitter(Device):
             self.current_page = self.primary_page
             self.in_alt_screen = False
         if changed:
-            self.board.modes.reconcile(ModeEffect.MOUSE_CAPTURE)
+            self.board.modes.reconcile(tell_mouse_capture)
 
     def alignment_test(self) -> None:
         """Fill the screen with 'E' characters for alignment testing."""

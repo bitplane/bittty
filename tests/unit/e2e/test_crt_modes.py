@@ -1,4 +1,4 @@
-"""CRT settings the chrome carries out, kept on the board for it to read.
+"""CRT settings the chrome carries out: the board keeps them, reports them, and tells the chrome (on_crt).
 
 DECCRTSM (97, VT510): the CRT saver blanks the screen after 30 minutes without activity, and
 is enabled by default; it drives the same blank-timeout register as linux's setterm. DECOSCNM
@@ -10,6 +10,8 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.model import LINUX, VT100, VT510, XTERM
+from bittty.present import CrtChanged
+from tests.unit.helpers import Recorder
 
 
 def _run(sequence, model):
@@ -43,3 +45,25 @@ def test_display_modes(model, mode, attr):
 def test_xterm_nine_is_still_its_mouse():
     board, _ = _run("\x1b[?9h", XTERM)
     assert not board.modes.interlace and board.mouse.protocol.name == "X10"
+
+
+def _heard(sequence, model):
+    board = Board(model=model)
+    recorder = Recorder()
+    board.display.attach(recorder)
+    board.feed_host_data(sequence.encode())
+    return recorder.of(CrtChanged)
+
+
+def test_the_chrome_hears_each_crt_change():
+    heard = _heard("\x1b[?106h\x1b[?106h\x1b[?97l", VT510)
+    assert heard == [CrtChanged(False, True, 30), CrtChanged(False, True, 0)]
+    assert _heard("\x1b[?9h", VT100) == [CrtChanged(True, False, 0)]
+
+
+def test_ris_tells_the_chrome_the_power_on_settings():
+    assert _heard("\x1b[?106h\x1bc", VT510)[-1] == CrtChanged(False, False, 30)
+
+
+def test_a_terminal_without_crt_modes_is_told_nothing():
+    assert _heard("\x1b[?9h\x1bc", XTERM) == []

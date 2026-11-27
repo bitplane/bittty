@@ -80,9 +80,9 @@ chrome a human looks at, and two full-duplex ports connect the board to its outs
   enforces it. See `docs/peripherals.md` for the option/configuration/connection tiers
 
 **Options** (`src/bittty/options.py`)
-- Hardware fitted at power-on: what the terminal *is*. An `Option` contributes mode
-  capabilities (and, for a port, its protocol repertoire), so `Model.capabilities` is the
-  model's own set unioned with its options. Fitting a port enables modes; plugging something
+- Hardware fitted at power-on: what the terminal *is*. An `Option` contributes modes (and,
+  for a port, its protocol repertoire), so `Model.settable_modes` is the model's own
+  repertoire unioned with its options. Fitting a port enables modes; plugging something
   into it only changes status reports. See `docs/peripherals.md`
 
 **Model** (`src/bittty/model.py`)
@@ -161,7 +161,9 @@ chrome a human looks at, and two full-duplex ports connect the board to its outs
 ### Terminal Modes and Features
 
 - `docs/DEC_private.md` is the capability inventory. A mode is supported only when it
-  has observable behaviour, not merely a parser entry or stored flag.
+  has observable behaviour, not merely a parser entry or stored flag. Its tables are
+  generated from the ModeSpecs in `devices/modes.py` and the models' repertoires: edit
+  those, then run `python -m bittty.mode_table`. A test fails when the doc is stale.
 - Character sets, scroll regions, origin mode, alternate buffers, tab stops, margins,
   focus reporting, bracketed paste, and basic/button/any SGR mouse reporting are implemented.
 

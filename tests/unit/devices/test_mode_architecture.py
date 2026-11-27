@@ -1,18 +1,38 @@
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty import mode_profiles as mp
 from bittty.connections import PrinterStatus
 from bittty.devices.modes import (
-    MODE_BY_CAPABILITY,
-    MODE_SPECS,
+    AMBIGUOUS_WIDTH,
+    DECAWM,
+    DECCOLM,
+    DECPFF,
+    GRAPHEME_CLUSTERING,
+    MODES,
+    SYNC_OUTPUT,
+    XTERM_DECCOLM,
     ModeSpec,
     MouseEncoding,
     MouseProtocol,
     resolve_mode_specs,
 )
 from bittty.keyboard import KeyModifiers
-from bittty.model import BITTTY, GNOME, KITTY, LINUX, SCREEN, TMUX, URXVT, VT100, VT220, VT510, XTERM, Model
+from bittty.model import (
+    BITTTY,
+    GNOME,
+    KITTY,
+    LINUX,
+    MODELS,
+    SCREEN,
+    TMUX,
+    URXVT,
+    VT100,
+    VT220,
+    VT510,
+    XTERM,
+    Model,
+    Repertoire,
+)
 from bittty.mouse import MouseButton, MouseEvent
 from bittty.options import DEC_PRINTER_PORT
 from bittty.present import MouseCaptureChanged
@@ -57,56 +77,46 @@ def test_hardware_profiles_expose_only_documented_implemented_modes():
 def test_every_builtin_model_resolves_its_declared_positive_profile(model):
     """What a board resolves is the model's own repertoire plus its installed options."""
     board = Board(model=model)
-    expected = {MODE_BY_CAPABILITY[capability].key for capability in model.capabilities}
-    expected.difference_update(model.unsupported_modes)
 
-    assert set(board.modes._modes) == expected
+    assert set(board.modes._modes) == {spec.key for spec in model.settable_modes}
 
 
-def test_custom_positive_profile_and_legacy_subtractive_override():
-    minimal = Model(
-        name="minimal",
-        da1_response="\x1b[?1c",
-        mode_capabilities=frozenset({mp.DEC_AUTOWRAP}),
-    )
+def test_a_custom_model_has_only_the_modes_it_lists():
+    minimal = Model(name="minimal", da1_response="\x1b[?1c", modes=Repertoire(frozenset({DECAWM})))
     board = Board(model=minimal)
     assert board.modes.recognizes(True, 7)
     assert not board.modes.recognizes(True, 1)
 
-    legacy = Model(
-        name="legacy-custom",
-        da1_response="\x1b[?1c",
-        unsupported_modes=frozenset({(True, 7)}),
-    )
-    assert not Board(model=legacy).modes.recognizes(True, 7)
 
-
-def test_profile_resolution_rejects_unknown_capabilities_and_number_collisions():
-    with pytest.raises(ValueError, match="unknown mode capabilities"):
-        Board(model=Model(name="bad", da1_response="", mode_capabilities=frozenset({"missing"})))
-
-    conflicting = (
-        ModeSpec("family-a.mode-47", 47, True),
-        ModeSpec("family-b.mode-47", 47, True),
-    )
+def test_two_modes_cannot_claim_one_number_in_a_model():
+    conflicting = (ModeSpec(47, "family-a", "mode 47"), ModeSpec(47, "family-b", "mode 47"))
     with pytest.raises(ValueError, match="claimed by both"):
-        resolve_mode_specs(frozenset({"family-a.mode-47", "family-b.mode-47"}), specs=conflicting)
+        resolve_mode_specs(conflicting)
+
+    with pytest.raises(ValueError, match="claimed by both"):
+        Board(model=Model(name="bad", da1_response="", modes=Repertoire(frozenset({DECCOLM, XTERM_DECCOLM}))))
 
 
-def test_registry_and_profile_catalogue_remain_in_lockstep():
-    assert {spec.capability for spec in MODE_SPECS} == mp.ALL_MODE_CAPABILITIES
+def test_every_implemented_mode_is_in_some_repertoire_and_every_settable_mode_is_implemented():
+    settable = frozenset().union(*(model.settable_modes for model in MODELS.values()))
+
+    assert all(spec.implemented or spec.inert for spec in settable)
+    assert {spec for spec in MODES if spec.implemented or spec.inert} == settable
+
+
+def test_a_model_cannot_both_set_and_fix_one_mode_number():
+    for model in MODELS.values():
+        settable = {spec.key for spec in model.settable_modes}
+        assert settable.isdisjoint(spec.key for spec in model.modes.fixed), model.name
+
+
+def test_mode_save_and_restore_hooks_are_declared_together():
+    assert all((spec.save_fn is None) == (spec.restore_fn is None) for spec in MODES)
 
 
 def test_native_extensions_are_not_misattributed_to_xterm():
-    assert mp.XTERM_SYNC_OUTPUT not in XTERM.mode_capabilities
-    assert mp.UNICODE_GRAPHEME_CLUSTERING not in XTERM.mode_capabilities
-    assert mp.UNICODE_AMBIGUOUS_WIDTH not in XTERM.mode_capabilities
-
-    assert {
-        mp.XTERM_SYNC_OUTPUT,
-        mp.UNICODE_GRAPHEME_CLUSTERING,
-        mp.UNICODE_AMBIGUOUS_WIDTH,
-    } <= BITTTY.mode_capabilities
+    assert {SYNC_OUTPUT, GRAPHEME_CLUSTERING, AMBIGUOUS_WIDTH}.isdisjoint(XTERM.settable_modes)
+    assert {SYNC_OUTPUT, GRAPHEME_CLUSTERING, AMBIGUOUS_WIDTH} <= BITTTY.modes.settable
 
 
 @pytest.mark.parametrize(
@@ -327,7 +337,7 @@ def test_an_option_contributes_modes_the_model_does_not_declare():
     fitted = Model(
         name="vt100+printer",
         da1_response=VT100.da1_response,
-        mode_capabilities=VT100.mode_capabilities,
+        modes=VT100.modes,
         keymap=VT100.keymap,
         options=frozenset({DEC_PRINTER_PORT}),
     )
@@ -359,7 +369,7 @@ def test_a_fitted_port_with_nothing_plugged_in_still_recognises_its_modes():
     assert board.printer.status is PrinterStatus.OFFLINE
 
 
-def test_capabilities_is_the_model_repertoire_unioned_with_its_options():
-    assert mp.DEC_PRINT_FORM_FEED not in VT220.mode_capabilities  # not the model's own
-    assert mp.DEC_PRINT_FORM_FEED in VT220.capabilities  # contributed by the port
-    assert VT100.capabilities == VT100.mode_capabilities  # no options, no difference
+def test_settable_modes_are_the_model_repertoire_unioned_with_its_options():
+    assert DECPFF not in VT220.modes.settable  # not the model's own
+    assert DECPFF in VT220.settable_modes  # contributed by the port
+    assert VT100.settable_modes == VT100.modes.settable  # no options, no difference
