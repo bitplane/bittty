@@ -28,7 +28,7 @@ class CrmDecoder:
     def feed(self, data: bytes, offset: int) -> int:
         patterns = (b"\x1b[3l", b"\x9b3l")
         size = len(data)
-        while offset < size and self._mechanism.control_representation:
+        while offset < size and self._mechanism.settings.control_representation:
             if not self._crm_pending:
                 escape = data.find(b"\x1b", offset)
                 csi = data.find(b"\x9b", offset)
@@ -54,7 +54,7 @@ class CrmDecoder:
             if pending in candidates:
                 self._crm_pending.clear()
                 self._mechanism.crm_token(pending, "<CSI>3l")
-                self._mechanism.control_representation = False
+                self._mechanism.set(control_representation=False)
         return offset
 
     def _emit_crm_bytes(self, data: bytes) -> None:

@@ -18,6 +18,7 @@ from bittty.peripherals.printer import (
     PrinterPageItem,
     PrinterRect,
     PrinterRenditionSpan,
+    PrinterSettings,
     PrinterTextRun,
     PrinterUnderline,
     VirtualPrinter,
@@ -194,7 +195,7 @@ def test_virtual_printer_records_one_positioned_ascii_run():
             b"hello",
             "hello",
             10_800,
-            VirtualPrinterState(PrinterLanguage.DEC_PPL, PrintDirection.BIDIRECTIONAL),
+            VirtualPrinterState(PrinterLanguage.DEC_PPL),
         ),
     )
 
@@ -266,9 +267,9 @@ def test_mode_changes_split_runs_and_capture_the_state_at_each_write():
     assert isinstance(first, PrinterTextRun)
     assert isinstance(second, PrinterTextRun)
     assert first.data == b"A"
-    assert first.state.direction is PrintDirection.BIDIRECTIONAL
+    assert first.state.settings.direction is PrintDirection.BIDIRECTIONAL
     assert second.data == b"B"
-    assert second.state.direction is PrintDirection.UNIDIRECTIONAL
+    assert second.state.settings.direction is PrintDirection.UNIDIRECTIONAL
     assert second.bounds.left == first.bounds.right
 
 
@@ -722,7 +723,7 @@ def test_lining_attributes_materialize_hpa_and_hpr_motion_as_page_spans():
     assert isinstance(absolute, PrinterRenditionSpan)
     assert relative.bounds == PrinterRect(0, 0, 4 * 2160, 3600)
     assert absolute.bounds == PrinterRect(2160, 0, 4 * 2160, 3600)
-    assert relative.state.rendition.underline is PrinterUnderline.SINGLE
+    assert relative.state.settings.rendition.underline is PrinterUnderline.SINGLE
 
 
 def test_unlined_hpa_and_hpr_remain_mark_free_positioning_operations():
@@ -737,12 +738,12 @@ def test_position_unit_mode_uses_decipoints_for_absolute_and_relative_motion():
     printer.write_bytes(b"\x1b[11h\x1b[73`A\x1b[73aB")
 
     first, second = printer.current_page.items
-    assert printer.state.position_unit_mode is True
+    assert printer.state.settings.position_unit_mode is True
     assert first.bounds.left == 2160
     assert second.bounds.left == 2160 + 2160 + 73 * 30
 
     printer.write_bytes(b"\x1b[11l")
-    assert printer.state.position_unit_mode is False
+    assert printer.state.settings.position_unit_mode is False
 
 
 def test_programmable_horizontal_tabs_and_tbc_use_page_relative_positions():
@@ -845,7 +846,7 @@ def test_basic_controls_remain_active_inside_an_incomplete_csi():
 
     first, second = printer.current_page.items
     assert second.bounds.top == first.bounds.top + 3600
-    assert printer.state.direction is PrintDirection.UNIDIRECTIONAL
+    assert printer.state.settings.direction is PrintDirection.UNIDIRECTIONAL
 
 
 def test_crm_images_named_and_hex_control_tokens_among_normal_text():
@@ -860,7 +861,7 @@ def test_crm_images_named_and_hex_control_tokens_among_normal_text():
         (b"\x80", "<X80>"),
     ]
     assert all(isinstance(item, PrinterControlToken) for item in (nul, backspace, reserved))
-    assert all(item.state.control_representation for item in (nul, backspace, reserved))
+    assert all(item.state.settings.control_representation for item in (nul, backspace, reserved))
     assert (high.data, high.text) == (b"\xa0", None)
 
 
@@ -894,9 +895,9 @@ def test_crm_reset_is_imaged_as_csi_then_exits(reset):
     token, text = printer.current_page.items
     assert isinstance(token, PrinterControlToken)
     assert (token.source, token.text) == (reset, "<CSI>3l")
-    assert token.state.control_representation is True
-    assert text.state.control_representation is False
-    assert printer.state.control_representation is False
+    assert token.state.settings.control_representation is True
+    assert text.state.settings.control_representation is False
+    assert printer.state.settings.control_representation is False
 
 
 def test_crm_shields_other_commands_while_imaging_their_bytes():
@@ -906,7 +907,7 @@ def test_crm_shields_other_commands_while_imaging_their_bytes():
     token, text = printer.current_page.items
     assert (token.source, token.text) == (b"\x1b", "<ESC>")
     assert text.data == b"[?41h"
-    assert printer.state.direction is PrintDirection.BIDIRECTIONAL
+    assert printer.state.settings.direction is PrintDirection.BIDIRECTIONAL
 
 
 def test_crm_tokens_wrap_as_graphic_text_even_when_deccawm_is_reset():
@@ -928,7 +929,7 @@ def test_long_crm_tokens_split_across_lines_without_losing_the_source():
     assert isinstance(second, PrinterControlToken)
     assert (first.source, first.text, first.bounds.top) == (b"\x9b3l", "<CSI>", 0)
     assert (second.source, second.text, second.bounds.top) == (b"\x9b3l", "3l", 3600)
-    assert printer.state.control_representation is False
+    assert printer.state.settings.control_representation is False
 
 
 def test_crm_assembly_is_invariant_across_every_stream_boundary():
@@ -956,8 +957,7 @@ def test_draining_pages_does_not_change_language_state_raw_trace_or_current_page
     assert printer.current_page == current_before
     assert bytes(printer.trace) == b"raw\x1b[?41h"
     assert printer.state == VirtualPrinterState(
-        PrinterLanguage.DEC_PPL,
-        PrintDirection.UNIDIRECTIONAL,
+        PrinterLanguage.DEC_PPL, PrinterSettings(direction=PrintDirection.UNIDIRECTIONAL)
     )
 
 

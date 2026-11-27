@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 
 from ._bytes import (
     _ESC,
@@ -240,19 +239,19 @@ class PpdsParser:
 
     def _dispatch_ibm_no_parameter(self, command: int) -> None:
         if command == ord("E"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, bold=True)
+            self._mechanism.set_rendition(bold=True)
         elif command == ord("F"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, bold=False)
+            self._mechanism.set_rendition(bold=False)
         elif command == ord("G"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, double_strike=True)
+            self._mechanism.set_rendition(double_strike=True)
         elif command == ord("H"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, double_strike=False)
+            self._mechanism.set_rendition(double_strike=False)
         elif command == ord("O"):
             self._mechanism.layout(_PrinterLayoutCommand.IBM_PERFORATION_SKIP, 0)
         elif command == ord("R"):
             self._mechanism.layout(_PrinterLayoutCommand.IBM_RESET_TABS)
         elif command == ord("T"):
-            self._mechanism.rendition = replace(self._mechanism.rendition, script=PrinterScript.NORMAL)
+            self._mechanism.set_rendition(script=PrinterScript.NORMAL)
         elif command == ord("0"):
             self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, 27)
         elif command == ord("1"):
@@ -284,7 +283,7 @@ class PpdsParser:
         elif command == ord("I"):
             if value <= 7:
                 density = PrinterDensity.DRAFT if value in (0, 1, 4, 5) else PrinterDensity.NEAR_LETTER_QUALITY
-                self._mechanism.rendition = replace(self._mechanism.rendition, density=density)
+                self._mechanism.set_rendition(density=density)
                 self._ibm_downloaded_font = value >= 4
                 if value in (1, 5):
                     self._mechanism.layout(_PrinterLayoutCommand.IBM_HORIZONTAL_PITCH, 120)
@@ -294,16 +293,15 @@ class PpdsParser:
         elif command == ord("N"):
             self._mechanism.layout(_PrinterLayoutCommand.IBM_PERFORATION_SKIP, value)
         elif command == ord("P") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.proportional_spacing = enabled
+            self._mechanism.set(proportional_spacing=enabled)
         elif command == ord("Q") and value in (3, 22):
             self._ibm_selected = False
         elif command == ord("S") and value in (0, 1):
-            self._mechanism.rendition = replace(
-                self._mechanism.rendition,
+            self._mechanism.set_rendition(
                 script=PrinterScript.SUBSCRIPT if value else PrinterScript.SUPERSCRIPT,
             )
         elif command == ord("U") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.direction = PrintDirection.UNIDIRECTIONAL if enabled else PrintDirection.BIDIRECTIONAL
+            self._mechanism.set(direction=PrintDirection.UNIDIRECTIONAL if enabled else PrintDirection.BIDIRECTIONAL)
         elif command == ord("W") and (enabled := self._ibm_toggle(value)) is not None:
             self._set_ibm_line_double_width(False)
             self._set_ibm_continuous_double_width(enabled)
@@ -312,14 +310,13 @@ class PpdsParser:
         elif command == ord("3"):
             self._mechanism.layout(_PrinterLayoutCommand.IBM_LINE_SPACING, value)
         elif command == ord("5") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.carriage_return_new_line = enabled
+            self._mechanism.set(carriage_return_new_line=enabled)
         elif command == ord("-") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.rendition = replace(
-                self._mechanism.rendition,
+            self._mechanism.set_rendition(
                 underline=PrinterUnderline.SINGLE if enabled else PrinterUnderline.NONE,
             )
         elif command == ord("_") and (enabled := self._ibm_toggle(value)) is not None:
-            self._mechanism.rendition = replace(self._mechanism.rendition, overline=enabled)
+            self._mechanism.set_rendition(overline=enabled)
         elif command == ord("^"):
             self._mechanism.print_verbatim(parameters)
 

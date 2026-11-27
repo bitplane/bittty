@@ -7,9 +7,7 @@ from dataclasses import replace
 
 from ._bytes import _NON_PRINTABLE_BYTES
 from .state import (
-    PrintDirection,
-    PrinterCharacterState,
-    PrinterRendition,
+    PrinterSettings,
     _PrinterLayoutCommand,
     _PrinterReportCommand,
 )
@@ -18,9 +16,9 @@ from .state import (
 class PrinterMechanism:
     """The physical machine: what it is set to, and what the print head does.
 
-    A language is a decoder that drives this; the mechanism outlives the switch
-    between them, which is why entering and leaving IBM ProPrinter emulation
-    snapshots and restores exactly this state.
+    A language is a decoder that drives this; the mechanism's settings outlive the
+    switch between them, which is why entering and leaving IBM ProPrinter emulation
+    parks and restores exactly that value.
     """
 
     __slots__ = (
@@ -32,16 +30,7 @@ class PrinterMechanism:
         "_on_printable",
         "_on_report",
         "_on_reset",
-        "autowrap",
-        "carriage_return_new_line",
-        "characters",
-        "control_representation",
-        "direction",
-        "line_feed_new_line",
-        "pitch_from_font",
-        "position_unit_mode",
-        "proportional_spacing",
-        "rendition",
+        "settings",
     )
 
     def __init__(
@@ -64,52 +53,19 @@ class PrinterMechanism:
         self._on_bit_image = on_bit_image
         self._on_font_download = on_font_download
         self._on_reset = on_reset
-        self.reset_modes()
+        self.settings = PrinterSettings()
 
     # --- physical state ---------------------------------------------------- #
 
-    def reset_modes(self) -> None:
-        """Return every physical setting to power-on."""
-        self.direction = PrintDirection.BIDIRECTIONAL
-        self.proportional_spacing = False
-        self.pitch_from_font = False
-        self.carriage_return_new_line = False
-        self.autowrap = True
-        self.control_representation = False
-        self.line_feed_new_line = False
-        self.position_unit_mode = False
-        self.rendition = PrinterRendition()
-        self.characters = PrinterCharacterState()
+    def set(self, **changes) -> None:
+        """Change some settings, keeping the rest."""
+        self.settings = replace(self.settings, **changes)
 
-    def snapshot(self) -> tuple:
-        """Capture the settings that survive a language switch."""
-        return (
-            self.direction,
-            self.proportional_spacing,
-            self.pitch_from_font,
-            self.carriage_return_new_line,
-            self.autowrap,
-            self.control_representation,
-            self.line_feed_new_line,
-            self.position_unit_mode,
-            self.rendition,
-            self.characters,
-        )
+    def set_rendition(self, **changes) -> None:
+        self.settings = replace(self.settings, rendition=replace(self.settings.rendition, **changes))
 
-    def restore(self, snapshot: tuple) -> None:
-        """Reinstate a snapshot taken before a language switch."""
-        (
-            self.direction,
-            self.proportional_spacing,
-            self.pitch_from_font,
-            self.carriage_return_new_line,
-            self.autowrap,
-            self.control_representation,
-            self.line_feed_new_line,
-            self.position_unit_mode,
-            self.rendition,
-            self.characters,
-        ) = snapshot
+    def set_characters(self, **changes) -> None:
+        self.settings = replace(self.settings, characters=replace(self.settings.characters, **changes))
 
     # --- print head -------------------------------------------------------- #
 
@@ -123,15 +79,15 @@ class PrinterMechanism:
             if self._on_printable is not None:
                 self._on_printable(printable)
             return
-        pending = self.characters
+        shifted = self.settings
         if shifted_index:
-            self.characters = replace(pending, single_shift=None)
+            self.set_characters(single_shift=None)
             if self._on_printable is not None:
                 self._on_printable(printable[:shifted_index])
-            self.characters = pending
+            self.settings = shifted
         if self._on_printable is not None:
             self._on_printable(printable[shifted_index : shifted_index + 1])
-        self.characters = replace(pending, single_shift=None)
+        self.set_characters(single_shift=None)
         if shifted_index + 1 < len(printable) and self._on_printable is not None:
             self._on_printable(printable[shifted_index + 1 :])
 
@@ -141,10 +97,11 @@ class PrinterMechanism:
             self._on_printable(data)
 
     def _single_shifted_index(self, data: bytes) -> int | None:
-        gset = self.characters.single_shift
+        characters = self.settings.characters
+        gset = characters.single_shift
         if gset is None:
             return None
-        is_96 = self.characters.g_sets[gset].size == 96
+        is_96 = characters.g_sets[gset].size == 96
         return next(
             (
                 index

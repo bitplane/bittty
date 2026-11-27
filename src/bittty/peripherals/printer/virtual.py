@@ -362,7 +362,7 @@ class VirtualPrinter:
             and self._active_x + self._layout.horizontal_advance <= self._layout.right_margin
         ):
             return True
-        if state.control_representation or state.autowrap:
+        if state.settings.control_representation or state.settings.autowrap:
             self._right_margin_flag = False
             self._advance_line(home=True)
             return self._active_x + self._layout.horizontal_advance <= self._layout.right_margin
@@ -424,7 +424,9 @@ class VirtualPrinter:
             else:
                 self._active_x = target
         elif byte == 0x0A:  # LF
-            self._advance_line(home=self.state.control_representation or self.state.line_feed_new_line)
+            self._advance_line(
+                home=self.state.settings.control_representation or self.state.settings.line_feed_new_line
+            )
         elif byte == 0x0B:  # VT
             if self._layout.no_forms:
                 self._advance_line(home=False)
@@ -437,7 +439,7 @@ class VirtualPrinter:
                 )
                 target = min(targets, default=None)
                 if target is None and self.state.language is PrinterLanguage.IBM_PROPRINTER:
-                    self._advance_line(home=self.state.carriage_return_new_line)
+                    self._advance_line(home=self.state.settings.carriage_return_new_line)
                 elif target is not None:
                     self._active_y = target
                 else:
@@ -450,7 +452,7 @@ class VirtualPrinter:
         elif byte == 0x0D:  # CR
             self._active_x = self._layout.left_margin
             self._right_margin_flag = False
-            if self.state.carriage_return_new_line:
+            if self.state.settings.carriage_return_new_line:
                 self._advance_line(home=True)
             else:
                 self._line_checkpoint = self._page_store.checkpoint()
@@ -870,7 +872,7 @@ class VirtualPrinter:
         self._active_x = target
 
     def _record_lined_motion(self, start: int, end: int) -> None:
-        rendition = self.state.rendition
+        rendition = self.state.settings.rendition
         if start == end or not rendition.has_lining:
             return
         self._page_store.append(
@@ -921,7 +923,7 @@ class VirtualPrinter:
                 self._layout.vertical_tabs.clear()
 
     def _parameter_distance(self, parameter: int, *, horizontal: bool) -> int:
-        if self.state.position_unit_mode:
+        if self.state.settings.position_unit_mode:
             return parameter * (PRINT_UNITS_PER_INCH // 720)
         return parameter * (self._layout.horizontal_advance if horizontal else self._layout.vertical_advance)
 

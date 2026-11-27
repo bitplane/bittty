@@ -10,6 +10,7 @@ from .mechanism import PrinterMechanism
 from .ppds import PpdsParser
 from .state import (
     PrinterLanguage,
+    PrinterSettings,
     VirtualPrinterState,
     _PrinterLayoutCommand,
     _PrinterReportCommand,
@@ -50,7 +51,7 @@ class _PrinterLanguageEngine:
             on_reset=on_reset,
         )
         self._language = initial_language
-        self._saved_modes: tuple[object, ...] | None = None
+        self._saved_settings = PrinterSettings()  # parked while the IBM language runs
         self._dec = DecPplParser(self._mechanism, self)
         self._crm = CrmDecoder(self._mechanism, self)
         self._ppds = PpdsParser(self._mechanism, self)
@@ -69,7 +70,7 @@ class _PrinterLanguageEngine:
         """DECIPEM: park the physical settings and hand the stream to PPDS."""
         if self._language is PrinterLanguage.IBM_PROPRINTER:
             return
-        self._saved_modes = self._mechanism.snapshot()
+        self._saved_settings = self._mechanism.settings
         self._ppds.reset()
         self._mechanism.layout(_PrinterLayoutCommand.IBM_LANGUAGE_ENTER)
         self._language = PrinterLanguage.IBM_PROPRINTER
@@ -79,9 +80,7 @@ class _PrinterLanguageEngine:
         if self._language is not PrinterLanguage.IBM_PROPRINTER:
             return
         self._mechanism.layout(_PrinterLayoutCommand.IBM_LANGUAGE_LEAVE)
-        if self._saved_modes is not None:
-            self._mechanism.restore(self._saved_modes)
-        self._saved_modes = None
+        self._mechanism.settings = self._saved_settings
         self._language = PrinterLanguage.DEC_PPL
         self._dec.reset()
 
@@ -92,16 +91,7 @@ class _PrinterLanguageEngine:
         ibm = self._language is PrinterLanguage.IBM_PROPRINTER
         return VirtualPrinterState(
             self._language,
-            self._mechanism.direction,
-            proportional_spacing=self._mechanism.proportional_spacing,
-            pitch_from_font=self._mechanism.pitch_from_font,
-            carriage_return_new_line=self._mechanism.carriage_return_new_line,
-            autowrap=self._mechanism.autowrap,
-            control_representation=self._mechanism.control_representation,
-            line_feed_new_line=self._mechanism.line_feed_new_line,
-            position_unit_mode=self._mechanism.position_unit_mode,
-            rendition=self._mechanism.rendition,
-            characters=self._mechanism.characters,
+            self._mechanism.settings,
             double_width=self._ppds.double_width if ibm else False,
             double_height=self._ppds.double_height if ibm else False,
             ibm_character_set=self._ppds.character_set if ibm else 1,
@@ -113,12 +103,11 @@ class _PrinterLanguageEngine:
     def reset(self) -> None:
         """Apply a power-on reset and discard any partial input sequence."""
         self._language = self._initial_language
-        self._mechanism.reset_modes()
+        self._mechanism.settings = PrinterSettings()
         self._mechanism.power_on_reset()
         self._dec.reset()
         self._crm.reset()
         self._ppds.reset()
-        self._saved_modes = None
 
     def set_ibm_code_page(self, code_page: int) -> None:
         """Apply the code page selected by the physical printer adapter."""
@@ -131,7 +120,7 @@ class _PrinterLanguageEngine:
         while offset < size:
             if self._language is PrinterLanguage.IBM_PROPRINTER:
                 offset = self._ppds.feed(data, offset)
-            elif self._mechanism.control_representation:
+            elif self._mechanism.settings.control_representation:
                 offset = self._crm.feed(data, offset)
             else:
                 offset = self._dec.feed(data, offset)

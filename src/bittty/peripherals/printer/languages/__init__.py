@@ -21,6 +21,7 @@ from .state import (
     PrinterLanguage,
     PrinterRendition,
     PrinterScript,
+    PrinterSettings,
     PrinterUnderline,
     VirtualPrinterState,
     _PrinterLayoutCommand,
@@ -41,6 +42,7 @@ __all__ = [
     "PrinterMechanism",
     "PrinterRendition",
     "PrinterScript",
+    "PrinterSettings",
     "PrinterUnderline",
     "VirtualPrinterState",
     # Private to the peripheral, but shared across its modules.

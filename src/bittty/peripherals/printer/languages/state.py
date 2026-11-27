@@ -86,12 +86,6 @@ class PrinterCharacterSet:
     size: int
     designator: str
 
-    def __post_init__(self) -> None:
-        if self.size not in (94, 96):
-            raise ValueError("size must be 94 or 96")
-        if not self.designator or not self.designator.isascii():
-            raise ValueError("designator must be nonempty ASCII")
-
 
 _ASCII = PrinterCharacterSet(94, "B")
 _USER_PREFERENCE = PrinterCharacterSet(94, "<")
@@ -165,11 +159,15 @@ class _PrinterReportCommand(Enum):
 
 
 @dataclass(frozen=True)
-class VirtualPrinterState:
-    """Observable language state of a virtual printer."""
+class PrinterSettings:
+    """What the physical mechanism is set to: the settings that outlive a language switch.
 
-    language: PrinterLanguage
-    direction: PrintDirection
+    Power-on is a fresh instance. Entering IBM ProPrinter emulation parks the value and
+    leaving it puts the value back, because these belong to the machine rather than to
+    whichever language is driving it.
+    """
+
+    direction: PrintDirection = PrintDirection.BIDIRECTIONAL
     proportional_spacing: bool = False
     pitch_from_font: bool = False
     carriage_return_new_line: bool = False
@@ -179,6 +177,14 @@ class VirtualPrinterState:
     position_unit_mode: bool = False
     rendition: PrinterRendition = PrinterRendition()
     characters: PrinterCharacterState = PrinterCharacterState()
+
+
+@dataclass(frozen=True)
+class VirtualPrinterState:
+    """Observable language state of a virtual printer: the mechanism's settings, and the IBM language's own."""
+
+    language: PrinterLanguage
+    settings: PrinterSettings = PrinterSettings()
     double_width: bool = False
     double_height: bool = False
     ibm_character_set: int = 1

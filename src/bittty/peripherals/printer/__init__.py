@@ -17,6 +17,7 @@ from .languages import (
     PrinterLanguage,
     PrinterRendition,
     PrinterScript,
+    PrinterSettings,
     PrinterUnderline,
     VirtualPrinterState,
 )
@@ -74,6 +75,7 @@ __all__ = [
     "PrinterRendition",
     "PrinterRenditionSpan",
     "PrinterScript",
+    "PrinterSettings",
     "PrinterTextRun",
     "PrinterUnderline",
     "PrinterUnsolicitedReports",

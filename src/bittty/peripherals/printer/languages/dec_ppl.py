@@ -34,6 +34,7 @@ from .state import (
     PrinterLanguage,
     PrinterRendition,
     PrinterScript,
+    PrinterSettings,
     PrinterUnderline,
     _PrinterLayoutCommand,
     _PrinterReportCommand,
@@ -67,7 +68,7 @@ class DecPplParser:
         while (
             offset < size
             and self._control.language is PrinterLanguage.DEC_PPL
-            and not self._mechanism.control_representation
+            and not self._mechanism.settings.control_representation
         ):
             byte = data[offset]
             offset += 1
@@ -150,7 +151,7 @@ class DecPplParser:
                     self._invoke_gr({ord("~"): 1, ord("}"): 2, ord("|"): 3}[byte])
                     self._dec_state = "ground"
                 elif byte == ord("c"):
-                    self._mechanism.reset_modes()
+                    self._mechanism.settings = PrinterSettings()
                     self._mechanism.power_on_reset()
                     self._dec_state = "ground"
                 elif byte == _ESC:
@@ -231,30 +232,28 @@ class DecPplParser:
     def _designate_character_set(self) -> None:
         designator = self._scs_designator.decode("ascii")
         self._scs_designator.clear()
-        g_sets = list(self._mechanism.characters.g_sets)
+        g_sets = list(self._mechanism.settings.characters.g_sets)
         g_sets[self._scs_gset] = PrinterCharacterSet(self._scs_size, designator)
-        self._mechanism.characters = replace(self._mechanism.characters, g_sets=tuple(g_sets))
+        self._mechanism.set_characters(g_sets=tuple(g_sets))
 
     def _invoke_gl(self, gset: int) -> None:
-        self._mechanism.characters = replace(self._mechanism.characters, gl=gset)
+        self._mechanism.set_characters(gl=gset)
 
     def _invoke_gr(self, gset: int) -> None:
-        self._mechanism.characters = replace(self._mechanism.characters, gr=gset)
+        self._mechanism.set_characters(gr=gset)
 
     def _single_shift(self, gset: int) -> None:
-        self._mechanism.characters = replace(self._mechanism.characters, single_shift=gset)
+        self._mechanism.set_characters(single_shift=gset)
 
     def _announce_code_extension(self, level: int) -> None:
-        g_sets = list(self._mechanism.characters.g_sets)
+        g_sets = list(self._mechanism.settings.characters.g_sets)
         g_sets[0] = _ASCII
         gl = 0
-        gr = self._mechanism.characters.gr
+        gr = self._mechanism.settings.characters.gr
         if level in (1, 2):
             g_sets[1] = _ISO_LATIN_1
             gr = 1
-        self._mechanism.characters = replace(
-            self._mechanism.characters, g_sets=tuple(g_sets), gl=gl, gr=gr, single_shift=None
-        )
+        self._mechanism.set_characters(g_sets=tuple(g_sets), gl=gl, gr=gr, single_shift=None)
 
     def _dispatch_dcs(self, data: bytes) -> None:
         marker = data.find(b"!u")
@@ -267,8 +266,7 @@ class DecPplParser:
         size_parameter = parameters[0] if parameters else 0
         if size_parameter not in (0, 1):
             return
-        self._mechanism.characters = replace(
-            self._mechanism.characters,
+        self._mechanism.set_characters(
             user_preference=PrinterCharacterSet(94 if size_parameter == 0 else 96, designator.decode("ascii")),
         )
 
@@ -335,23 +333,23 @@ class DecPplParser:
             enabled = final == ord("h")
             for parameter in parameters:
                 if not private and parameter == 3:
-                    self._mechanism.control_representation = enabled
+                    self._mechanism.set(control_representation=enabled)
                 elif not private and parameter == 11:
-                    self._mechanism.position_unit_mode = enabled
+                    self._mechanism.set(position_unit_mode=enabled)
                     self._mechanism.layout(_PrinterLayoutCommand.POSITION_UNIT_MODE, int(enabled))
                 elif not private and parameter == 20:
-                    self._mechanism.line_feed_new_line = enabled
+                    self._mechanism.set(line_feed_new_line=enabled)
                 elif private and parameter == 7:
-                    self._mechanism.autowrap = enabled
+                    self._mechanism.set(autowrap=enabled)
                 elif private and parameter == 27:
-                    self._mechanism.proportional_spacing = enabled
+                    self._mechanism.set(proportional_spacing=enabled)
                 elif private and parameter == 29:
-                    self._mechanism.pitch_from_font = enabled
+                    self._mechanism.set(pitch_from_font=enabled)
                 elif private and parameter == 40:
-                    self._mechanism.carriage_return_new_line = enabled
+                    self._mechanism.set(carriage_return_new_line=enabled)
                 elif private and parameter == 41:
-                    self._mechanism.direction = (
-                        PrintDirection.UNIDIRECTIONAL if enabled else PrintDirection.BIDIRECTIONAL
+                    self._mechanism.set(
+                        direction=PrintDirection.UNIDIRECTIONAL if enabled else PrintDirection.BIDIRECTIONAL
                     )
                 elif private and parameter == 58 and enabled and self._control.supports_proprinter_switching:
                     self._control.enter_ibm()
@@ -374,7 +372,7 @@ class DecPplParser:
         if final == ord("p") and body.endswith(b"!"):
             parameters = self._numeric_parameters(body[:-1])
             if parameters is not None:
-                self._mechanism.reset_modes()
+                self._mechanism.settings = PrinterSettings()
                 self._mechanism.power_on_reset()
             return
 
@@ -410,7 +408,7 @@ class DecPplParser:
             self._mechanism.layout(_PrinterLayoutCommand.CLEAR_TABS, *(parameters or [0]))
 
     def _apply_sgr(self, parameters: list[int], *, private: bool) -> None:
-        rendition = self._mechanism.rendition
+        rendition = self._mechanism.settings.rendition
         for parameter in parameters:
             if private:
                 if parameter == 0:
@@ -464,7 +462,7 @@ class DecPplParser:
                 rendition = replace(rendition, overline=True)
             elif parameter == 55:
                 rendition = replace(rendition, overline=False)
-        self._mechanism.rendition = rendition
+        self._mechanism.set(rendition=rendition)
 
     def _apply_density(self, parameter: int) -> None:
         densities = {
@@ -476,7 +474,7 @@ class DecPplParser:
         }
         density = densities.get(parameter)
         if density is not None:
-            self._mechanism.rendition = replace(self._mechanism.rendition, density=density)
+            self._mechanism.set_rendition(density=density)
 
     @staticmethod
     def _numeric_parameters(data: bytes) -> list[int] | None:
