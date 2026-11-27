@@ -82,6 +82,7 @@ class ModeSpec:
     tells: Tell | None = None  # what the chrome hears when it changes
     save_fn: Callable[[ModeDevice], None] | None = None  # XTSAVE, for a mode that is an action
     restore_fn: Callable[[ModeDevice], None] | None = None
+    inert: bool = False  # kept and reported, but nothing acts on it yet: not implemented
 
     @property
     def key(self) -> tuple[bool, int]:
@@ -89,8 +90,8 @@ class ModeSpec:
 
     @property
     def implemented(self) -> bool:
-        """Whether setting it does something; otherwise bittty only knows of it."""
-        return (self.attr, self.apply_fn, self.status_fn) != (None, None, None)
+        """Whether setting it does something; otherwise bittty only knows of it, or only keeps it."""
+        return not self.inert and (self.attr, self.apply_fn, self.status_fn) != (None, None, None)
 
     def apply(self, device: ModeDevice, value: bool) -> None:
         if self.attr is not None:
@@ -504,7 +505,7 @@ DECHEM = ModeSpec(36, "DEC", "DECHEM - Hebrew Encoding Mode")
 DECTEK = ModeSpec(38, "DEC", "DECTEK - Tektronix 4010/4014 Mode")
 XTERM_ALLOW_COLUMN = ModeSpec(40, "xterm", "Allow 80 ⇒ 132 mode", "allow_column_mode")
 # xterm's curses workaround (the more(1) fix): xterm 407 keeps and reports it, and nothing reads it.
-XTERM_MORE_FIX = ModeSpec(41, "xterm", "more(1) fix (kept and reported; nothing reads it)", "more_fix")
+XTERM_MORE_FIX = ModeSpec(41, "xterm", "more(1) fix (kept and reported; nothing reads it)", "more_fix", inert=True)
 DECNRCM = ModeSpec(42, "DEC", "DECNRCM - National Replacement Character Set Mode", "national_charset_mode")
 DECGEPM = ModeSpec(43, "VT340", "DECGEPM - Graphics Expanded Print Mode")
 DECGPCM = ModeSpec(44, "VT340", "DECGPCM - Graphics Print Color Mode")

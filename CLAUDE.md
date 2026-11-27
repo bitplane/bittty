@@ -161,7 +161,9 @@ chrome a human looks at, and two full-duplex ports connect the board to its outs
 ### Terminal Modes and Features
 
 - `docs/DEC_private.md` is the capability inventory. A mode is supported only when it
-  has observable behaviour, not merely a parser entry or stored flag.
+  has observable behaviour, not merely a parser entry or stored flag. Its tables are
+  generated from the ModeSpecs in `devices/modes.py` and the models' repertoires: edit
+  those, then run `python -m bittty.mode_table`. A test fails when the doc is stale.
 - Character sets, scroll regions, origin mode, alternate buffers, tab stops, margins,
   focus reporting, bracketed paste, and basic/button/any SGR mouse reporting are implemented.
 

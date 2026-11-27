@@ -98,8 +98,8 @@ def test_two_modes_cannot_claim_one_number_in_a_model():
 def test_every_implemented_mode_is_in_some_repertoire_and_every_settable_mode_is_implemented():
     settable = frozenset().union(*(model.settable_modes for model in MODELS.values()))
 
-    assert all(spec.implemented for spec in settable)
-    assert {spec for spec in MODES if spec.implemented} == settable
+    assert all(spec.implemented or spec.inert for spec in settable)
+    assert {spec for spec in MODES if spec.implemented or spec.inert} == settable
 
 
 def test_a_model_cannot_both_set_and_fix_one_mode_number():
