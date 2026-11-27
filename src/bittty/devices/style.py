@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
@@ -11,8 +12,6 @@ from .base import Device
 if TYPE_CHECKING:
     from .board import Board
 
-_SGR_STACK_MAX = 10  # xterm: "The stack is limited to 10 levels."
-
 
 class StyleDevice(Device):
     """Owns current style state and applies style operations."""
@@ -21,7 +20,7 @@ class StyleDevice(Device):
         self.board = board
         self.current = Style()
         self.default = Style()  # ESC[8]: the attributes SGR 0 resets to
-        self.stack: list[Style] = []  # XTPUSHSGR / XTPOPSGR
+        self.stack: deque[Style] = deque(maxlen=10)  # XTPUSHSGR / XTPOPSGR; xterm: "limited to 10 levels"
         self._monochrome = board.model.color_depth == "monochrome"
         self.handlers = {
             "SGR": self._handle_sgr,
@@ -34,9 +33,7 @@ class StyleDevice(Device):
         }
 
     def push_sgr(self) -> None:
-        """XTPUSHSGR — save the current SGR attributes."""
-        if len(self.stack) >= _SGR_STACK_MAX:
-            self.stack.pop(0)  # evict the oldest rather than grow forever
+        """XTPUSHSGR — save the current SGR attributes; the oldest of ten goes."""
         self.stack.append(self.current)
 
     def pop_sgr(self) -> None:
@@ -96,7 +93,7 @@ class StyleDevice(Device):
         """Reset to the default style (and clear the ESC[8] default register and SGR stack)."""
         self.current = Style()
         self.default = Style()
-        self.stack = []
+        self.stack.clear()
 
     def background(self) -> Style:
         """What erasing paints: the active background colour and nothing else."""
