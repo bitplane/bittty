@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from .. import constants
-
 if TYPE_CHECKING:
     from ..caps import TerminalCaps
     from ..devices.board import Board
@@ -135,9 +133,9 @@ class DisplayPort:
 
     # --- receive side: events from the terminal (chrome), straight to the devices --- #
 
-    def input_key_event(self, event: KeyEvent) -> None:
-        """A key event supplied by the chrome."""
-        self.board.keyboard.input_key_event(event)
+    def input_key(self, event: KeyEvent) -> None:
+        """A key the chrome saw pressed, repeated or released."""
+        self.board.keyboard.input_key(event)
 
     def input_text(self, text: str) -> None:
         """Committed text supplied by the chrome."""
@@ -146,18 +144,6 @@ class DisplayPort:
     def input(self, data: str) -> None:
         """Keystrokes from the terminal, translated per keyboard modes."""
         self.board.keyboard.input(data)
-
-    def input_key(self, char: str, modifier: int = constants.KEY_MOD_NONE) -> None:
-        """A key + modifier from the terminal."""
-        self.board.keyboard.input_key(char, modifier)
-
-    def input_fkey(self, num: int, modifier: int = constants.KEY_MOD_NONE) -> None:
-        """A function key + modifier from the terminal."""
-        self.board.keyboard.input_fkey(num, modifier)
-
-    def input_numpad_key(self, key: str) -> None:
-        """A numpad key from the terminal."""
-        self.board.keyboard.input_numpad_key(key)
 
     def input_paste(self, text: str, *, phase: str = "complete") -> None:
         """Pasted text from the terminal, bracketed per mode 2004."""

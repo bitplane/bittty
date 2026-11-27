@@ -5,6 +5,7 @@ from statistics import median
 from timeit import repeat
 
 from bittty import MemoryConnection
+from bittty.keyboard import KeyEvent
 from bittty.terminals import StdioTerminal
 
 
@@ -13,7 +14,7 @@ def main(*, baseline=False):
     connection = MemoryConnection()
     terminal.board.host.attach(connection)
     cases = {
-        "typed ASCII": lambda: terminal.board.display.input_key("a"),
+        "typed ASCII": lambda: terminal.board.display.input_key(KeyEvent("a")),
         "stdio ASCII 4K": lambda: terminal.handle_input("a" * 4096),
         "paste 64K": lambda: terminal.board.display.input_paste("a" * 65536),
         "stdio CSI burst": lambda: terminal.handle_input("\x1b[97;5u" * 100),

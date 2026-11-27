@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .. import constants
+from ..keyboard.keys import KeyEvent
 from ..options import DEC_LOCATOR, XTERM_EXTRAS
 from ..present import PointerModeChanged
 from .modes import ModeEffect, MouseEncoding, MouseProtocol
@@ -228,7 +229,7 @@ class MouseDevice(Device):
             and event_type == "press"
             and button in (constants.MOUSE_BUTTON_WHEEL_UP, constants.MOUSE_BUTTON_WHEEL_DOWN)
         ):
-            self.board.keyboard.input_key("up" if button == constants.MOUSE_BUTTON_WHEEL_UP else "down")
+            self.board.keyboard.input_key(KeyEvent("up" if button == constants.MOUSE_BUTTON_WHEEL_UP else "down"))
             return
 
         if protocol is MouseProtocol.LOCATOR:

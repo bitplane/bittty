@@ -1,6 +1,7 @@
 import io
 
 from bittty import Board, MemoryConnection, constants
+from bittty.keyboard import KeyEvent, KeyModifiers
 from bittty.model import XTERM
 from bittty.pty import PTY
 
@@ -14,10 +15,10 @@ def board_with_pty():
 def test_keyboard_device_encodes_keys_and_application_cursor_mode():
     board = board_with_pty()
 
-    board.display.input_key("up")
+    board.display.input_key(KeyEvent("up"))
     board.modes.cursor_application_mode = True
-    board.display.input_key("down")
-    board.display.input_key("a", constants.KEY_MOD_CTRL)
+    board.display.input_key(KeyEvent("down"))
+    board.display.input_key(KeyEvent("a", KeyModifiers.CTRL))
 
     assert board.host.connection.data == ["\x1b[A", "\x1bOB", "\x01"]
     assert board.host.connection is board.host.connection
@@ -26,11 +27,11 @@ def test_keyboard_device_encodes_keys_and_application_cursor_mode():
 def test_keyboard_device_encodes_function_and_numpad_keys():
     board = board_with_pty()
 
-    board.display.input_fkey(1)
-    board.display.input_fkey(5, constants.KEY_MOD_CTRL)
-    board.display.input_numpad_key("5")
+    board.display.input_key(KeyEvent("f1"))
+    board.display.input_key(KeyEvent("f5", KeyModifiers.CTRL))
+    board.display.input_key(KeyEvent("kp_5"))
     board.modes.numeric_keypad = False
-    board.display.input_numpad_key("Enter")
+    board.display.input_key(KeyEvent("kp_enter"))
 
     assert board.host.connection.data == ["\x1bOP", "\x1b[15;5~", "5", "\x1bOM"]
 
@@ -38,9 +39,9 @@ def test_keyboard_device_encodes_function_and_numpad_keys():
 def test_keyboard_device_backarrow_mode():
     board = board_with_pty()
 
-    board.display.input_key(constants.BS)
+    board.display.input_key(KeyEvent(constants.BS))
     board.modes.backarrow_key_sends_bs = True
-    board.display.input_key(constants.BS)
+    board.display.input_key(KeyEvent(constants.BS))
 
     assert board.host.connection.data == [constants.DEL, constants.BS]
 
@@ -49,8 +50,8 @@ def test_alt_sends_escape_for_plain_and_control_characters():
     board = board_with_pty()
     board.modes.alt_sends_escape = True
 
-    board.display.input_key("x", constants.KEY_MOD_ALT)
-    board.display.input_key("c", constants.KEY_MOD_ALT_CTRL)
+    board.display.input_key(KeyEvent("x", KeyModifiers.ALT))
+    board.display.input_key(KeyEvent("c", KeyModifiers.ALT | KeyModifiers.CTRL))
 
     assert board.host.connection.data == ["\x1bx", "\x1b\x03"]
 
@@ -60,9 +61,9 @@ def test_alt_sends_escape_beats_modify_other_keys_level_one():
     board = board_with_pty()
     board.modes.alt_sends_escape = True
     board.feed_host_data(b"\x1b[>4;1m")
-    board.display.input_key("x", constants.KEY_MOD_ALT)
+    board.display.input_key(KeyEvent("x", KeyModifiers.ALT))
     board.feed_host_data(b"\x1b[>4;2m")
-    board.display.input_key("x", constants.KEY_MOD_ALT)
+    board.display.input_key(KeyEvent("x", KeyModifiers.ALT))
 
     assert board.host.connection.data == ["\x1bx", "\x1b[27;3;120~"]
 
@@ -73,7 +74,7 @@ def test_meta_sets_the_eighth_bit_as_a_utf8_character():
     board = Board(model=XTERM)
     board.host.attach(PTY(to_process=output))
 
-    board.display.input_key("x", constants.KEY_MOD_META)
+    board.display.input_key(KeyEvent("x", KeyModifiers.META))
 
     assert output.getvalue() == b"\xc3\xb8"
 
@@ -83,7 +84,7 @@ def test_meta_sends_escape_takes_precedence_over_eight_bit_input():
     board.modes.eight_bit_input = True
     board.modes.meta_sends_escape = True
 
-    board.display.input_key("x", constants.KEY_MOD_META)
+    board.display.input_key(KeyEvent("x", KeyModifiers.META))
 
     assert board.host.connection.data == ["\x1bx"]
 
@@ -93,9 +94,9 @@ def test_meta_policy_beats_modify_other_keys_level_one():
     board.modes.eight_bit_input = True
     board.modes.meta_sends_escape = True
     board.feed_host_data(b"\x1b[>4;1m")
-    board.display.input_key("x", constants.KEY_MOD_META)
+    board.display.input_key(KeyEvent("x", KeyModifiers.META))
     board.feed_host_data(b"\x1b[>4;2m")
-    board.display.input_key("x", constants.KEY_MOD_META)
+    board.display.input_key(KeyEvent("x", KeyModifiers.META))
 
     assert board.host.connection.data == ["\x1bx", "\x1b[27;9;120~"]
 
@@ -104,11 +105,11 @@ def test_alt_on_cursor_keys_stays_a_modifier_parameter():
     """xterm 407: neither mode 1035 nor 1039 turns Alt-Up into an ESC prefix."""
     board = board_with_pty()
 
-    board.display.input_key("up", constants.KEY_MOD_ALT)
+    board.display.input_key(KeyEvent("up", KeyModifiers.ALT))
     board.modes.special_modifiers = False
-    board.display.input_key("up", constants.KEY_MOD_ALT)
+    board.display.input_key(KeyEvent("up", KeyModifiers.ALT))
     board.modes.alt_sends_escape = True
-    board.display.input_key("up", constants.KEY_MOD_ALT)
+    board.display.input_key(KeyEvent("up", KeyModifiers.ALT))
 
     assert board.host.connection.data == ["\x1b[1;3A"] * 3
 
@@ -184,100 +185,6 @@ def test_input_mouse_sgr_mode():
     # Should handle the input without errors
     assert board.mouse.x == 15
     assert board.mouse.y == 8
-
-
-def test_input_numpad_key_numeric_mode():
-    """Test numpad key input in numeric mode."""
-    board = Board(width=80, height=24)
-
-    # Numeric mode (default)
-    board.modes.numeric_keypad = True
-
-    # Test numpad keys
-    board.display.input_numpad_key("5")
-    board.display.input_numpad_key(".")
-    board.display.input_numpad_key("Enter")
-
-    # Should complete without errors
-
-
-def test_input_numpad_key_application_mode():
-    """Test numpad key input in application mode."""
-    board = Board(width=80, height=24)
-
-    # Application mode
-    board.modes.numeric_keypad = False
-
-    # Test numpad keys in application mode
-    board.display.input_numpad_key("0")
-    board.display.input_numpad_key("+")
-    board.display.input_numpad_key("Enter")
-
-    # Should complete without errors
-
-
-def test_input_fkey():
-    """Test function key input."""
-    board = Board(width=80, height=24)
-
-    # Test F1-F4 keys
-    board.display.input_fkey(1)  # F1
-    board.display.input_fkey(2)  # F2
-
-    # Test F5-F12 keys
-    board.display.input_fkey(5)  # F5
-    board.display.input_fkey(12)  # F12
-
-    # Test with modifiers
-    from bittty.constants import KEY_MOD_CTRL
-
-    board.display.input_fkey(1, KEY_MOD_CTRL)
-
-    # Should complete without errors
-
-
-def test_input_key_cursor_keys():
-    """Test cursor key input."""
-    board = Board(width=80, height=24)
-
-    # Test basic cursor keys
-    board.display.input_key("UP")
-    board.display.input_key("DOWN")
-    board.display.input_key("LEFT")
-    board.display.input_key("RIGHT")
-
-    # Test with modifiers
-    from bittty.constants import KEY_MOD_SHIFT
-
-    board.display.input_key("UP", KEY_MOD_SHIFT)
-
-    # Should complete without errors
-
-
-def test_input_key_navigation():
-    """Test navigation key input."""
-    board = Board(width=80, height=24)
-
-    # Test home/end keys
-    board.display.input_key("HOME")
-    board.display.input_key("END")
-
-    # Should complete without errors
-
-
-def test_input_key_backspace():
-    """Test backspace key handling with DECBKM mode."""
-    board = Board(width=80, height=24)
-
-    # Test default mode (sends DEL)
-    board.modes.backarrow_key_sends_bs = False
-    board.display.input_key("\x08")  # BS character
-
-    # Test DECBKM mode (sends BS)
-    board.modes.backarrow_key_sends_bs = True
-    board.display.input_key("\x08")  # BS character
-
-    # Should complete without errors
 
 
 def test_mouse_device_legacy_encoding_without_sgr():
@@ -392,11 +299,11 @@ def test_mouse_device_button_tracking_reports_drag_motion():
 def test_input_key_modified_tilde_nav_keys():
     """Ctrl+PageUp must encode as ESC[5;5~, not ESC[1;55~."""
     board = board_with_pty()
-    board.display.input_key("pageup", constants.KEY_MOD_CTRL)
+    board.display.input_key(KeyEvent("pageup", KeyModifiers.CTRL))
     assert board.host.connection.data == ["\x1b[5;5~"]
 
     board.host.connection.data.clear()
-    board.display.input_key("up", constants.KEY_MOD_CTRL)
+    board.display.input_key(KeyEvent("up", KeyModifiers.CTRL))
     assert board.host.connection.data == ["\x1b[1;5A"]  # letter-final keys keep the 1;mod form
 
 

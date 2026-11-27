@@ -1,6 +1,7 @@
 """Test DECNKM (Numeric-Keypad Mode) implementation."""
 
 from bittty import Board, MemoryConnection
+from bittty.keyboard import KeyEvent
 
 
 def test_decnkm_default_numeric_mode():
@@ -49,7 +50,7 @@ def test_decnkm_affects_numpad_keys():
     sent_data = connection.data
 
     # Test numeric mode (default)
-    board.display.input_numpad_key("0")
+    board.display.input_key(KeyEvent("kp_0"))
     assert sent_data == ["0"]
 
     sent_data.clear()
@@ -58,7 +59,7 @@ def test_decnkm_affects_numpad_keys():
     parser.feed("\x1b[?66h")
 
     # Same key should now send application sequence
-    board.display.input_numpad_key("0")
+    board.display.input_key(KeyEvent("kp_0"))
     assert sent_data == ["\x1bOp"]  # Application mode for 0
 
 
@@ -73,27 +74,27 @@ def test_decnkm_all_numpad_keys():
 
     # Test in numeric mode
     numeric_keys = {
-        "0": "0",
-        "1": "1",
-        "2": "2",
-        "3": "3",
-        "4": "4",
-        "5": "5",
-        "6": "6",
-        "7": "7",
-        "8": "8",
-        "9": "9",
-        ".": ".",
-        "+": "+",
-        "-": "-",
-        "*": "*",
-        "/": "/",
-        "Enter": "\r",
+        "kp_0": "0",
+        "kp_1": "1",
+        "kp_2": "2",
+        "kp_3": "3",
+        "kp_4": "4",
+        "kp_5": "5",
+        "kp_6": "6",
+        "kp_7": "7",
+        "kp_8": "8",
+        "kp_9": "9",
+        "kp_decimal": ".",
+        "kp_add": "+",
+        "kp_subtract": "-",
+        "kp_multiply": "*",
+        "kp_divide": "/",
+        "kp_enter": "\r",
     }
 
     for key, expected in numeric_keys.items():
         sent_data.clear()
-        board.display.input_numpad_key(key)
+        board.display.input_key(KeyEvent(key))
         assert sent_data == [expected], f"Numeric mode: {key} should send {expected!r}"
 
     # Switch to application mode
@@ -101,27 +102,27 @@ def test_decnkm_all_numpad_keys():
 
     # Test in application mode
     app_keys = {
-        "0": "\x1bOp",
-        "1": "\x1bOq",
-        "2": "\x1bOr",
-        "3": "\x1bOs",
-        "4": "\x1bOt",
-        "5": "\x1bOu",
-        "6": "\x1bOv",
-        "7": "\x1bOw",
-        "8": "\x1bOx",
-        "9": "\x1bOy",
-        ".": "\x1bOn",
-        "+": "\x1bOk",
-        "-": "\x1bOm",
-        "*": "\x1bOj",
-        "/": "\x1bOo",
-        "Enter": "\x1bOM",
+        "kp_0": "\x1bOp",
+        "kp_1": "\x1bOq",
+        "kp_2": "\x1bOr",
+        "kp_3": "\x1bOs",
+        "kp_4": "\x1bOt",
+        "kp_5": "\x1bOu",
+        "kp_6": "\x1bOv",
+        "kp_7": "\x1bOw",
+        "kp_8": "\x1bOx",
+        "kp_9": "\x1bOy",
+        "kp_decimal": "\x1bOn",
+        "kp_add": "\x1bOk",
+        "kp_subtract": "\x1bOm",
+        "kp_multiply": "\x1bOj",
+        "kp_divide": "\x1bOo",
+        "kp_enter": "\x1bOM",
     }
 
     for key, expected in app_keys.items():
         sent_data.clear()
-        board.display.input_numpad_key(key)
+        board.display.input_key(KeyEvent(key))
         assert sent_data == [expected], f"Application mode: {key} should send {expected!r}"
 
 

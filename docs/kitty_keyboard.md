@@ -1,7 +1,6 @@
 # Keyboard input
 
-`Board.input_key_event(KeyEvent(...))` and `DisplayPort.input_key_event(...)`
-accept an unshifted character or named key, modifiers, press/repeat/release,
+`board.display.input_key(KeyEvent(...))` is how a chrome reports a key. A `KeyEvent` carries an unshifted character or named key, modifiers, press/repeat/release,
 produced text, and optional shifted/base-layout keys. Unknown text and alternate
 identities stay `None`; the board does not infer a keyboard layout.
 
@@ -9,17 +8,17 @@ identities stay `None`; the board does not infer a keyboard layout.
 from bittty import Board, KeyEvent, KeyModifiers
 
 board = Board()
-board.display.input_key_event(KeyEvent("a", KeyModifiers.SHIFT, text="A", shifted_key="A"))
-board.display.input_key_event(KeyEvent("a", event_type="release"))
+board.display.input_key(KeyEvent("a", KeyModifiers.SHIFT, text="A", shifted_key="A"))
+board.display.input_key(KeyEvent("a", event_type="release"))
 board.display.input_text("é")       # committed text, no physical key
 board.display.input_paste("hello")  # paste, independent of keyboard encoding
 ```
 
 Key names include `up`, `f1`–`f35`, `kp_0`, `kp_enter`, and `left_shift`.
 `KeyModifiers` includes Shift, Alt, Ctrl, Super, Hyper, Meta and lock-state bits.
-It describes state after the event. Existing `input_key`, `input_fkey`, and
-`input_numpad_key` calls remain available; their one-plus-mask modifier argument
-retains its original meaning (in particular, bit 8 means Meta, not Super).
+It describes state after the event. It is the one key vocabulary: function keys are
+`KeyEvent("f5")` and keypad keys `KeyEvent("kp_5")`, and the wire's one-plus-mask
+modifier parameter is the keyboard device's private business.
 Hardware/layout adapters can map their identities into events without adding
 platform-specific codes to the board. Historical keyboard layouts remain unimplemented.
 

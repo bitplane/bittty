@@ -46,7 +46,7 @@ def test_locking_stops_definitions():
 
 def test_no_action_does_nothing():
     board, _ = _run(UDK("17/41") + "\x1b[0+z\x1b[+z")
-    board.display.input_key_event(KeyEvent("f6", KeyModifiers.SHIFT))
+    board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
     assert board.keyboard.user_keys.keys == {6: b"A"}
 
 

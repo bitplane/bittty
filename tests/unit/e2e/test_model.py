@@ -1,7 +1,8 @@
 """Model-driven behaviour: the same board answers as different terminals."""
 
-from bittty import Board, MemoryConnection, constants
+from bittty import Board, MemoryConnection
 from bittty.devices.modes import MouseProtocol
+from bittty.keyboard import KeyEvent, KeyModifiers
 from bittty.model import LINUX, VT100, VT220, VT510, XTERM
 from bittty.parser import Parser
 from bittty.style import Color
@@ -81,25 +82,15 @@ def test_model_charset_repertoire():
     assert vt100.charset.g0_charset == "0"
 
 
-def _fkey(model, num, modifier=constants.KEY_MOD_NONE):
-    kwargs = {"width": 80, "height": 24}
-    if model is not None:
-        kwargs["model"] = model
-    board = Board(**kwargs)
-    transport = MemoryConnection()
-    board.host.attach(transport)
-    board.display.input_fkey(num, modifier)
-    return transport.data
+def _fkey(model, num, modifiers=KeyModifiers.NONE):
+    return _key(model, f"f{num}", modifiers)
 
 
-def _key(model, char, modifier=constants.KEY_MOD_NONE):
-    kwargs = {"width": 80, "height": 24}
-    if model is not None:
-        kwargs["model"] = model
-    board = Board(**kwargs)
+def _key(model, key, modifiers=KeyModifiers.NONE):
+    board = Board(width=80, height=24, model=model)
     transport = MemoryConnection()
     board.host.attach(transport)
-    board.display.input_key(char, modifier)
+    board.display.input_key(KeyEvent(key, modifiers))
     return transport.data
 
 
@@ -110,8 +101,8 @@ def test_function_keys_are_model_specific():
     assert _fkey(VT100, 1) == ["\x1bOP"]  # PF1
 
     # xterm folds modifiers into the sequence; a VT100 has no modifier encoding.
-    assert _fkey(XTERM, 1, constants.KEY_MOD_SHIFT) == ["\x1b[1;2P"]
-    assert _fkey(VT100, 1, constants.KEY_MOD_SHIFT) == ["\x1bOP"]
+    assert _fkey(XTERM, 1, KeyModifiers.SHIFT) == ["\x1b[1;2P"]
+    assert _fkey(VT100, 1, KeyModifiers.SHIFT) == ["\x1bOP"]
 
 
 def test_vt220_is_distinct_across_every_axis():
@@ -166,12 +157,12 @@ def test_numpad_uses_the_keymap():
     transport = MemoryConnection()
     board.host.attach(transport)
 
-    board.display.input_numpad_key("5")  # numeric keypad (default) sends the digit
+    board.display.input_key(KeyEvent("kp_5"))  # numeric keypad (default) sends the digit
     assert transport.data == ["5"]
 
     board.parser.feed("\x1b=")  # DECKPAM -> application keypad
     transport.data.clear()
-    board.display.input_numpad_key("5")
+    board.display.input_key(KeyEvent("kp_5"))
     assert transport.data == ["\x1bOu"]
 
 
@@ -180,8 +171,8 @@ def test_navigation_keys_are_model_specific():
     assert _key(XTERM, "home") == ["\x1b[H"]
     assert _key(VT100, "home") == []
     # Arrow keys exist on both, but a VT100 has no modifier encoding.
-    assert _key(XTERM, "up", constants.KEY_MOD_SHIFT) == ["\x1b[1;2A"]
-    assert _key(VT100, "up", constants.KEY_MOD_SHIFT) == ["\x1b[A"]
+    assert _key(XTERM, "up", KeyModifiers.SHIFT) == ["\x1b[1;2A"]
+    assert _key(VT100, "up", KeyModifiers.SHIFT) == ["\x1b[A"]
 
 
 def test_monochrome_model_ignores_sgr_colour():

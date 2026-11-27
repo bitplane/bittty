@@ -30,7 +30,7 @@ def _key(event, setup="\x1b[?1050h", model=XTERM):
     wire = MemoryConnection()
     board.host.attach(wire)
     board.feed_host_data(setup.encode())
-    board.display.input_key_event(event)
+    board.display.input_key(event)
     return wire.text
 
 

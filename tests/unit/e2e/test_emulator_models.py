@@ -1,6 +1,7 @@
 """Emulator models grabbed from real terminfo + a live tmux DA query."""
 
 from bittty import Board, MemoryConnection, constants
+from bittty.keyboard import KeyEvent
 from bittty.model import BITTTY, GNOME, KITTY, SCREEN, TMUX, URXVT, XTERM, get_model
 
 
@@ -43,31 +44,31 @@ def test_screen_and_urxvt_secondary_da_types():
 
 def test_screen_function_keys_use_ss3_like_xterm():
     board, _, transport = _term(SCREEN)
-    board.display.input_fkey(1)  # F1
+    board.display.input_key(KeyEvent("f1"))  # F1
     assert transport.data == [f"{constants.ESC}OP"]
 
 
 def test_urxvt_function_keys_use_tilde_codes():
     board, _, transport = _term(URXVT)
-    board.display.input_fkey(1)  # F1 — rxvt sends CSI 11~, not SS3
+    board.display.input_key(KeyEvent("f1"))  # F1 — rxvt sends CSI 11~, not SS3
     assert transport.data == [f"{constants.ESC}[11~"]
 
 
 def test_screen_home_key_is_vt220_style():
     board, _, transport = _term(SCREEN)
-    board.display.input_key("home")  # screen: CSI 1~ (not xterm's CSI H)
+    board.display.input_key(KeyEvent("home"))  # screen: CSI 1~ (not xterm's CSI H)
     assert transport.data == [f"{constants.ESC}[1~"]
 
 
 def test_urxvt_home_key():
     board, _, transport = _term(URXVT)
-    board.display.input_key("home")  # rxvt: CSI 7~
+    board.display.input_key(KeyEvent("home"))  # rxvt: CSI 7~
     assert transport.data == [f"{constants.ESC}[7~"]
 
 
 def test_xterm_now_encodes_the_editing_keypad():
     board, _, transport = _term(XTERM)
-    board.display.input_key("delete")  # newly added to XTERM_KEYMAP from terminfo
+    board.display.input_key(KeyEvent("delete"))  # newly added to XTERM_KEYMAP from terminfo
     assert transport.data == [f"{constants.ESC}[3~"]
 
 

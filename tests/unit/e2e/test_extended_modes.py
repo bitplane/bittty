@@ -4,6 +4,7 @@ import pytest
 
 from bittty import Board, MemoryConnection, TerminalCaps
 from bittty.devices.modes import MouseEncoding
+from bittty.keyboard import KeyEvent
 from bittty.model import VT220
 
 
@@ -134,11 +135,11 @@ def test_delete_key_mode_reports_and_changes_structured_input():
     assert transport.data[-1] == "\x1b[?1037;2$y"
 
     parser.feed("\x1b[?1037h")
-    board.display.input_key("delete")
+    board.display.input_key(KeyEvent("delete"))
     assert transport.data[-1] == "\x7f"
 
     parser.feed("\x1b[?1037l")
-    board.display.input_key("delete")
+    board.display.input_key(KeyEvent("delete"))
     assert transport.data[-1] == "\x1b[3~"
 
 

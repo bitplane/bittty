@@ -39,7 +39,7 @@ def board_with_flags(flags=31, model=None):
 )
 def test_full_protocol_events(event, expected):
     board, connection = board_with_flags()
-    board.display.input_key_event(event)
+    board.display.input_key(event)
     assert "".join(connection.data) == expected
 
 
@@ -47,29 +47,29 @@ def test_full_protocol_events(event, expected):
 @pytest.mark.parametrize("key", ["a", "enter", "tab", "backspace"])
 def test_release_escape_hatch(flags, key):
     board, connection = board_with_flags(flags)
-    board.display.input_key_event(KeyEvent(key, event_type="release"))
+    board.display.input_key(KeyEvent(key, event_type="release"))
     assert connection.data == []
 
 
 def test_alternate_keys_do_not_force_encoding_or_guess_shift():
     board, connection = board_with_flags(4)
-    board.display.input_key_event(KeyEvent("a", text="a", shifted_key="A"))
+    board.display.input_key(KeyEvent("a", text="a", shifted_key="A"))
     board.parser.feed("\x1b[=13u")
-    board.display.input_key_event(KeyEvent("a", shifted_key="A", base_layout_key="a"))
+    board.display.input_key(KeyEvent("a", shifted_key="A", base_layout_key="a"))
     assert "".join(connection.data) == "a\x1b[97::97u"
 
 
 def test_event_types_alone_encode_nontext_repeat_and_release():
     board, connection = board_with_flags(2)
-    board.display.input_key_event(KeyEvent("a", M.CTRL))
-    board.display.input_key_event(KeyEvent("a", M.CTRL, "repeat"))
-    board.display.input_key_event(KeyEvent("a", M.CTRL, "release"))
+    board.display.input_key(KeyEvent("a", M.CTRL))
+    board.display.input_key(KeyEvent("a", M.CTRL, "repeat"))
+    board.display.input_key(KeyEvent("a", M.CTRL, "release"))
     assert "".join(connection.data) == "\x01\x1b[97;5:2u\x1b[97;5:3u"
 
 
 def test_shift_tab_is_disambiguated_when_requested():
     board, connection = board_with_flags(1)
-    board.display.input_key_event(KeyEvent("tab", M.SHIFT))
+    board.display.input_key(KeyEvent("tab", M.SHIFT))
     assert "".join(connection.data) == "\x1b[9;2u"
 
 
@@ -85,7 +85,7 @@ def test_shift_tab_is_disambiguated_when_requested():
 def test_keypad_modifiers_and_independent_event_reporting(flags, expected):
     board, connection = board_with_flags(flags)
     board.parser.feed("\x1b[?66l")
-    board.display.input_key_event(KeyEvent("kp_2", M.CTRL, "repeat"))
+    board.display.input_key(KeyEvent("kp_2", M.CTRL, "repeat"))
     assert "".join(connection.data) == expected
 
 
@@ -96,7 +96,7 @@ def test_release_has_no_local_echo_or_margin_bell():
     recorder = Recorder()
     board.display.attach(recorder)
     board.cursor.x = 9
-    board.display.input_key_event(KeyEvent("a", event_type="release", text="a"))
+    board.display.input_key(KeyEvent("a", event_type="release", text="a"))
     assert board.capture_text() == before
     assert "".join(connection.data) == "\x1b[97;1:3u"
     assert not any(isinstance(event, Bell) for event in recorder.events)
@@ -105,8 +105,8 @@ def test_release_has_no_local_echo_or_margin_bell():
 def test_enhanced_enter_still_performs_local_echo():
     board, connection = board_with_flags()
     board.parser.feed("\x1b[12l")
-    board.display.input_key_event(KeyEvent("a", text="a"))
-    board.display.input_key_event(KeyEvent("enter"))
+    board.display.input_key(KeyEvent("a", text="a"))
+    board.display.input_key(KeyEvent("enter"))
     assert board.cursor.y == 0  # Enter's local echo is CR, not an invented LF
     assert board.cursor.x == 0
     assert "".join(connection.data) == "\x1b[97;;97u\x1b[13u"
@@ -125,7 +125,7 @@ def test_all_flags_and_stacks_are_screen_local_and_reset():
 
 def test_super_is_not_silently_lost_before_negotiation():
     board, connection = board_with_flags(0)
-    board.display.input_key_event(KeyEvent("a", M.SUPER))
+    board.display.input_key(KeyEvent("a", M.SUPER))
     assert "".join(connection.data) == "\x1b[97;9u"
 
 
@@ -142,23 +142,23 @@ def test_super_is_not_silently_lost_before_negotiation():
 def test_rich_events_preserve_legacy_text_and_control_mapping(event, expected):
     board, connection = board_with_flags(0)
     board.parser.feed("\x1b[?1039h")
-    board.display.input_key_event(event)
+    board.display.input_key(event)
     assert "".join(connection.data) == expected
 
 
 def test_keyboard_lock_covers_events_and_committed_text():
     board, connection = board_with_flags()
     board.parser.feed("\x1b[2h")
-    board.display.input_key_event(KeyEvent("a", text="a"))
+    board.display.input_key(KeyEvent("a", text="a"))
     board.display.input_text("hello")
     assert connection.data == []
 
 
 def test_legacy_model_gets_legacy_bytes_and_no_release():
     board, connection = board_with_flags(model=VT220)
-    board.display.input_key_event(KeyEvent("a", M.CTRL))
-    board.display.input_key_event(KeyEvent("a", M.CTRL, "repeat"))
-    board.display.input_key_event(KeyEvent("a", M.CTRL, "release"))
+    board.display.input_key(KeyEvent("a", M.CTRL))
+    board.display.input_key(KeyEvent("a", M.CTRL, "repeat"))
+    board.display.input_key(KeyEvent("a", M.CTRL, "release"))
     assert "".join(connection.data) == "\x01\x01"
 
 

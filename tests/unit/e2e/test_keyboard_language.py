@@ -73,5 +73,5 @@ def test_multinational_mode_sends_characters_as_they_are():
 
 def test_typed_keys_are_translated_too():
     board, wire = _run("\x1b[;7 }\x1b[?42h")
-    board.display.input_key_event(KeyEvent("a", text="ä"))
+    board.display.input_key(KeyEvent("a", text="ä"))
     assert wire.text == "{"

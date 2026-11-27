@@ -27,8 +27,8 @@ def define(board, body, params="0;1"):
 def test_udk_clear_merge_delete_and_shift():
     board, wire = driver()
     define(board, "17/4142;18/43")
-    board.display.input_fkey(6)
-    board.display.input_fkey(6, 2)
+    board.display.input_key(KeyEvent("f6"))
+    board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
     assert wire.data == ["\x1b[17~", b"AB"]
     define(board, "17/44", "1;1")
     assert board.keyboard.user_keys.keys == {6: b"D", 7: b"C"}
@@ -60,10 +60,10 @@ def test_udk_bytes_and_keyboard_lock():
     board, wire = driver()
     define(board, "17/0080ff1b")
     event = KeyEvent("f6", KeyModifiers.SHIFT)
-    board.display.input_key_event(event)
+    board.display.input_key(event)
     assert wire.data == [b"\x00\x80\xff\x1b"]
     board.feed_host_data(b"\x1b[2h")
-    board.display.input_key_event(event)
+    board.display.input_key(event)
     assert len(wire.data) == 1
 
 
@@ -82,9 +82,9 @@ def test_udk_fragmented_bytes_and_screen_switch():
         board.feed_host_data(sequence[:split])
         board.feed_host_data(sequence[split:])
         board.feed_host_data(b"\x1b[?1049h")
-        board.display.input_key_event(KeyEvent("f6", KeyModifiers.SHIFT))
+        board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
         board.feed_host_data(b"\x1b[?1049l")
-        board.display.input_key_event(KeyEvent("f6", KeyModifiers.SHIFT))
+        board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
         assert wire.data == [b"\xff\x00\x80"] * 2
 
 
@@ -120,8 +120,8 @@ def test_kitty_takes_precedence_over_udk_and_escape_modes():
     board, wire = driver()
     define(board, "17/41")
     board.feed_host_data(b"\x1b[?7727;7728h\x1b[>31u")
-    board.display.input_key_event(KeyEvent("f6", KeyModifiers.SHIFT))
-    board.display.input_key_event(KeyEvent("escape"))
+    board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
+    board.display.input_key(KeyEvent("escape"))
     assert wire.text == "\x1b[17;2~\x1b[27u"
 
 
@@ -129,14 +129,14 @@ def test_kitty_takes_precedence_over_udk_and_escape_modes():
 def test_auto_repeat_filters_only_explicit_repeats(model):
     board, wire = driver(model)
     board.feed_host_data(b"\x1b[?8l")
-    board.display.input_key_event(KeyEvent("a", event_type="repeat", text="a"))
-    board.display.input_key_event(KeyEvent("a", text="a"))
-    board.display.input_key("a")  # legacy APIs do not invent repeat facts
+    board.display.input_key(KeyEvent("a", event_type="repeat", text="a"))
+    board.display.input_key(KeyEvent("a", text="a"))
+    board.display.input_key(KeyEvent("a"))  # legacy APIs do not invent repeat facts
     board.display.input_text("a")
     board.display.input_paste("a")
     assert wire.text == "aaaa"
     board.feed_host_data(b"\x1b[?8h")
-    board.display.input_key_event(KeyEvent("a", event_type="repeat", text="a"))
+    board.display.input_key(KeyEvent("a", event_type="repeat", text="a"))
     assert wire.text == "aaaaa"
 
 
@@ -147,11 +147,11 @@ def test_auto_repeat_filter_precedes_echo_bells_and_kitty_encoding():
     board.feed_host_data(b"\x1b[12l\x1b[?44h\x1b[?8l\x1b[>31u")
     board.cursor.x = board.width - 1
     recorder.events.clear()
-    board.display.input_key_event(KeyEvent("a", event_type="repeat", text="a"))
+    board.display.input_key(KeyEvent("a", event_type="repeat", text="a"))
     assert wire.data == []
     assert recorder.events == []
     assert board.capture_text() == ""
-    board.display.input_key_event(KeyEvent("a", event_type="release"))
+    board.display.input_key(KeyEvent("a", event_type="release"))
     assert wire.text == "\x1b[97;1:3u"
 
 
@@ -172,39 +172,39 @@ def test_xterm_does_not_advertise_new_modes():
     board.feed_host_data(b"\x1b[?8l\x1b[?7727;7728h")
     for mode, status in ((8, 4), (7727, 0), (7728, 0)):  # xterm 407 knows DECARM but fixes it reset
         assert board.modes.mode_status(True, mode) == status
-    board.display.input_key_event(KeyEvent("escape"))
+    board.display.input_key(KeyEvent("escape"))
     assert wire.text == "\x1b"
 
 
 def test_escape_precedence_modifiers_raw_input_and_paste():
     board, wire = driver()
     board.feed_host_data(b"\x1b[?7728;1039h")
-    board.display.input_key("\x1b")
-    board.display.input_key_event(KeyEvent("escape", KeyModifiers.ALT))
-    board.display.input_key_event(KeyEvent("[", KeyModifiers.CTRL))
+    board.display.input_key(KeyEvent("\x1b"))
+    board.display.input_key(KeyEvent("escape", KeyModifiers.ALT))
+    board.display.input_key(KeyEvent("[", KeyModifiers.CTRL))
     assert wire.text == "\x1c\x1b\x1c\x1b"
     wire.data.clear()
     board.feed_host_data(b"\x1b[?7727h")
     for mod in (KeyModifiers.NONE, KeyModifiers.SHIFT, KeyModifiers.ALT, KeyModifiers.CTRL):
-        board.display.input_key_event(KeyEvent("escape", mod))
+        board.display.input_key(KeyEvent("escape", mod))
     board.display.input("\x1b")
     board.display.input_paste("\x1b")
     assert wire.text == "\x1bO[" * 4 + "\x1b\x1b"
     wire.data.clear()
     board.feed_host_data(b"\x1b[>4;2m")
-    board.display.input_key_event(KeyEvent("escape", KeyModifiers.CTRL))
+    board.display.input_key(KeyEvent("escape", KeyModifiers.CTRL))
     assert wire.text == "\x1b[27;5;27~"
 
 
 def test_application_escape_distinguishes_keypad_navigation():
     board, wire = driver()
     board.feed_host_data(b"\x1b=\x1b[?7727h")
-    board.display.input_key_event(KeyEvent("kp_up"))
-    board.display.input_key_event(KeyEvent("up"))
+    board.display.input_key(KeyEvent("kp_up"))
+    board.display.input_key(KeyEvent("up"))
     assert wire.text == "\x1bOx\x1b[A"
     wire.data.clear()
     board.feed_host_data(b"\x1b[?1h")
-    board.display.input_key_event(KeyEvent("kp_up"))
+    board.display.input_key(KeyEvent("kp_up"))
     assert wire.text == "\x1bOA"
 
 
@@ -228,7 +228,7 @@ def test_xterm_sends_user_keys_only_from_its_vt220_keyboard():
     """xterm 407 stores DECUDK strings but its default keyboard sends Shift-F6 as CSI 17;2~."""
     board, wire = driver(XTERM)
     define(board, "17/4142")
-    board.display.input_fkey(6, 2)
+    board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
     board.feed_host_data(b"\x1b[?1061h")
-    board.display.input_fkey(6, 2)
+    board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
     assert wire.data == ["\x1b[17;2~", b"AB"]

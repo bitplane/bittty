@@ -1,6 +1,7 @@
 """Test DECBKM (Backarrow-Key Mode) implementation."""
 
 from bittty import Board, MemoryConnection, constants
+from bittty.keyboard import KeyEvent
 
 
 def test_decbkm_default_mode():
@@ -12,7 +13,7 @@ def test_decbkm_default_mode():
     sent_data = connection.data
 
     # Send backspace key
-    board.display.input_key(constants.BS, constants.KEY_MOD_NONE)
+    board.display.input_key(KeyEvent(constants.BS))
 
     # Should send DEL (0x7F) by default
     assert sent_data == ["\x7f"]
@@ -31,7 +32,7 @@ def test_decbkm_set_bs_mode():
     parser.feed("\x1b[?67h")
 
     # Send backspace key
-    board.display.input_key(constants.BS, constants.KEY_MOD_NONE)
+    board.display.input_key(KeyEvent(constants.BS))
 
     # Should send BS (0x08) when mode is set
     assert sent_data == ["\x08"]
@@ -53,7 +54,7 @@ def test_decbkm_reset_to_del():
     parser.feed("\x1b[?67l")
 
     # Send backspace key
-    board.display.input_key(constants.BS, constants.KEY_MOD_NONE)
+    board.display.input_key(KeyEvent(constants.BS))
 
     # Should send DEL (0x7F) when mode is reset
     assert sent_data == ["\x7f"]

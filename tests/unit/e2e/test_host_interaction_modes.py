@@ -3,6 +3,7 @@
 import pytest
 
 from bittty import BITTTY, VT100, VT220, VT510, XTERM, Board, MemoryConnection, TerminalCaps
+from bittty.keyboard import KeyEvent
 from bittty.present import Bell, KeyboardLockChanged, WindowRequest
 from tests.unit.helpers import Recorder
 
@@ -21,9 +22,9 @@ def test_kam_blocks_keyboard_origins_but_not_focus_or_mouse_reports():
     parser.feed("\x1b[?1000h\x1b[?1006h\x1b[?1004h\x1b[2h")
 
     board.display.input("x")
-    board.display.input_key("y")
-    board.display.input_fkey(1)
-    board.display.input_numpad_key("1")
+    board.display.input_key(KeyEvent("y"))
+    board.display.input_key(KeyEvent("f1"))
+    board.display.input_key(KeyEvent("kp_1"))
     board.display.input_paste("paste")
     assert transport.data == []
 
@@ -45,7 +46,7 @@ def test_srm_local_echo_is_direct_and_does_not_render_key_sequences():
 
     parser.feed("\x1b[12l")
     board.display.input("ab")
-    board.display.input_key("up")
+    board.display.input_key(KeyEvent("up"))
     assert board.capture_text() == "ab"
     assert transport.data[0] == "ab"
     assert transport.data[1].startswith("\x1b[")
@@ -122,18 +123,18 @@ def test_margin_bell_rings_once_per_zone_and_rearms_on_a_new_row():
     board, parser, _, recorder = _term(width=20)
     parser.feed("\x1b[?44h")
     board.cursor.set_position(10, 0)
-    board.display.input_key("a")
-    board.display.input_key("b")
+    board.display.input_key(KeyEvent("a"))
+    board.display.input_key(KeyEvent("b"))
     assert recorder.events.count(Bell()) == 1
 
     board.cursor.set_position(10, 1)
-    board.display.input_key("c")
+    board.display.input_key(KeyEvent("c"))
     assert recorder.events.count(Bell()) == 2
 
     board.cursor.set_position(0, 1)
-    board.display.input_key("d")
+    board.display.input_key(KeyEvent("d"))
     board.cursor.set_position(10, 1)
-    board.display.input_key("e")
+    board.display.input_key(KeyEvent("e"))
     assert recorder.events.count(Bell()) == 3
 
 

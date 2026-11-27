@@ -64,5 +64,5 @@ def test_their_keyboards_send_them_in_national_mode(language, typed, sent):
     wire = MemoryConnection()
     board.host.attach(wire)
     board.feed_host_data(f"\x1b[;{language} }}\x1b[?42h".encode())
-    board.display.input_key_event(KeyEvent("a", text=typed))
+    board.display.input_key(KeyEvent("a", text=typed))
     assert wire.text == sent

@@ -1,6 +1,7 @@
 """Test terminal input modes and key translation."""
 
-from bittty import Board, MemoryConnection, constants
+from bittty import Board, MemoryConnection
+from bittty.keyboard import KeyEvent, KeyModifiers
 
 
 def test_cursor_keys_normal_mode():
@@ -10,10 +11,10 @@ def test_cursor_keys_normal_mode():
     board.modes.cursor_application_mode = False
 
     # Arrow keys should send ESC[A format
-    board.display.input_key("up")
+    board.display.input_key(KeyEvent("up"))
     assert board.host.connection.data[-1] == "\x1b[A"
 
-    board.display.input_key("down")
+    board.display.input_key(KeyEvent("down"))
     assert board.host.connection.data[-1] == "\x1b[B"
 
 
@@ -24,10 +25,10 @@ def test_cursor_keys_application_mode():
     board.modes.cursor_application_mode = True
 
     # Arrow keys should send ESC OA format
-    board.display.input_key("up")
+    board.display.input_key(KeyEvent("up"))
     assert board.host.connection.data[-1] == "\x1bOA"
 
-    board.display.input_key("down")
+    board.display.input_key(KeyEvent("down"))
     assert board.host.connection.data[-1] == "\x1bOB"
 
 
@@ -59,7 +60,7 @@ def test_modified_cursor_keys():
     board.modes.cursor_application_mode = True  # Even in app mode
 
     # Modified cursor keys should always use CSI format
-    board.display.input_key("up", constants.KEY_MOD_CTRL)
+    board.display.input_key(KeyEvent("up", KeyModifiers.CTRL))
     assert board.host.connection.data[-1] == "\x1b[1;5A"
 
 
@@ -69,11 +70,11 @@ def test_control_characters():
     board.host.attach(MemoryConnection())
 
     # Ctrl+A should send \x01
-    board.display.input_key("a", constants.KEY_MOD_CTRL)
+    board.display.input_key(KeyEvent("a", KeyModifiers.CTRL))
     assert board.host.connection.data[-1] == "\x01"
 
     # Ctrl+C should send \x03
-    board.display.input_key("c", constants.KEY_MOD_CTRL)
+    board.display.input_key(KeyEvent("c", KeyModifiers.CTRL))
     assert board.host.connection.data[-1] == "\x03"
 
 
@@ -83,11 +84,11 @@ def test_function_keys():
     board.host.attach(MemoryConnection())
 
     # F1 should send ESC OP
-    board.display.input_fkey(1)
+    board.display.input_key(KeyEvent("f1"))
     assert board.host.connection.data[-1] == "\x1bOP"
 
     # F5 should send ESC [15~
-    board.display.input_fkey(5)
+    board.display.input_key(KeyEvent("f5"))
     assert board.host.connection.data[-1] == "\x1b[15~"
 
 
@@ -111,9 +112,9 @@ def test_unhandled_keys_fallback():
     board.host.attach(MemoryConnection())
 
     # Backspace character should pass through as fallback
-    board.display.input_key("\x7f")  # DEL character
+    board.display.input_key(KeyEvent("\x7f"))  # DEL character
     assert board.host.connection.data[-1] == "\x7f"
 
     # Any other unrecognized character should pass through
-    board.display.input_key("\x1b")  # ESC character
+    board.display.input_key(KeyEvent("\x1b"))  # ESC character
     assert board.host.connection.data[-1] == "\x1b"

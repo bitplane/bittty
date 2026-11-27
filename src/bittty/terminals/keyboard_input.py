@@ -174,11 +174,11 @@ class KeyboardInput:
     def _key(self, raw):
         terminal = self.terminal
         if raw == "\x1bO[":
-            terminal.port.input_key_event(KeyEvent("escape"))
+            terminal.port.input_key(KeyEvent("escape"))
         elif terminal.host_keyboard_flags is not None or terminal.port.kitty_flags or terminal.port.keyboard_selected:
             event = decode_key(raw)
             if isinstance(event, KeyEvent):
-                terminal.port.input_key_event(event)
+                terminal.port.input_key(event)
             elif isinstance(event, str):
                 terminal.port.input_text(event)
             else:
@@ -216,7 +216,7 @@ class KeyboardInput:
             self.pending = ""
             port = self.terminal.port
             if pending == "\x1b" and port.escape_is_key:
-                port.input_key_event(KeyEvent("escape"))
+                port.input_key(KeyEvent("escape"))
             else:
                 port.input(pending)
 
