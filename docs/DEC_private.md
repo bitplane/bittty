@@ -66,7 +66,7 @@ know the mode, and DECRQM answers 0.
 | 6 | DEC | DECOM - Origin Mode | ✅ | off | off | off | off | off | off | off | off | off | off | off | off | off | off |
 | 7 | DEC | DECAWM - Auto Wrap Mode | ✅ | on | on | on | on | on | on | on | on | on | on | on | on | on | on |
 | 8 | DEC | DECARM - Auto Repeat Mode (explicit repeat events; hardware timing deferred) | ✅ | on | =4 | on | on | on | on | on | on |  |  |  |  |  |  |
-| 9 | DEC | DECINLM - Interlace Mode (VT100; a CRT setting the chrome reads) | ✅ |  |  | off |  |  |  |  |  |  |  |  |  |  |  |
+| 9 | DEC | DECINLM - Interlace Mode (VT100; the chrome carries it out) | ✅ |  |  | off |  |  |  |  |  |  |  |  |  |  |  |
 | 9 | xterm | X10 Mouse Tracking (presses only) | ✅ | off | off |  |  |  |  |  |  | off | off |  | off | off |  |
 | 10 | DEC | DECEDM - Editing Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 10 | rxvt | Show toolbar | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -130,7 +130,7 @@ know the mode, and DECRQM answers 0.
 | 90 | DEC | DECTHAISCM - Thai Space Compensating Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 95 | DEC | DECNCSM - No Clearing Screen on Column Change Mode | ✅ | off |  |  |  |  |  |  | off |  |  |  |  |  |  |
 | 96 | DEC | DECRLCM - Right to Left Copy Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 97 | DEC | DECCRTSM - CRT Save Mode (drives board.console.blank_timeout) | ✅ |  |  |  |  |  |  |  | on |  |  |  |  |  |  |
+| 97 | DEC | DECCRTSM - CRT Save Mode (the blank timeout the chrome carries out) | ✅ |  |  |  |  |  |  |  | on |  |  |  |  |  |  |
 | 98 | DEC | DECARSM - Auto Resize Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 99 | DEC | DECMCM - Modem Control Mode (held with the host line's settings and offered to its connection) | ✅ | off |  |  |  |  |  |  | off |  |  |  |  |  |  |
 | 100 | DEC | DECAAM - Auto Answerback Mode | ✅ | off |  |  |  |  |  |  | off |  |  |  |  |  |  |
@@ -138,7 +138,7 @@ know the mode, and DECRQM answers 0.
 | 102 | DEC | DECNULM - Ignore Null Mode | ✅ | off |  |  |  |  |  |  | off |  |  |  |  |  |  |
 | 103 | DEC | DECHDPXM - Half Duplex Mode (held with the host line's settings and offered to its connection) | ✅ | off |  |  |  |  |  |  | off |  |  |  |  |  |  |
 | 104 | DEC | DECESKM - Secondary Keyboard Language Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 106 | DEC | DECOSCNM - Overscan Mode (a CRT setting the chrome reads) | ✅ |  |  |  |  |  |  |  | off |  |  |  |  |  |  |
+| 106 | DEC | DECOSCNM - Overscan Mode (the chrome carries it out) | ✅ |  |  |  |  |  |  |  | off |  |  |  |  |  |  |
 | 108 | DEC | DECNUMLK - NumLock Mode | ✅ | off |  |  |  |  |  |  | off |  |  |  |  |  |  |
 | 109 | DEC | DECCAPSLK - Caps Lock Mode | ✅ | off |  |  |  |  |  |  | off |  |  |  |  |  |  |
 | 110 | DEC | DECKLHIM - Keyboard LEDs Host Indicator Mode | ✅ | off |  |  |  |  |  |  | off |  |  |  |  |  |  |

@@ -186,6 +186,16 @@ class SmoothScrollChanged:
 
 
 @dataclass(frozen=True)
+class CrtChanged:
+    """The CRT settings the chrome carries out: interlace (DECINLM, 480 scan lines rather than 240),
+    overscan (DECOSCNM), and the minutes without activity before the screen blanks, 0 never (DECCRTSM)."""
+
+    interlace: bool
+    overscan: bool
+    blank_timeout: int
+
+
+@dataclass(frozen=True)
 class ChromeResourcesChanged:
     """The xterm resources the chrome carries out (a scrollbar, scrolling to the bottom,
     selections and the clipboard) that are now enabled, by name."""
@@ -255,4 +265,5 @@ PresentEvent = (
     | PointerModeChanged
     | ChromeResourcesChanged
     | SmoothScrollChanged
+    | CrtChanged
 )

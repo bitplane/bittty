@@ -24,6 +24,7 @@ from ..present import (
     AmbiguousWidthChanged,
     ChromeResourcesChanged,
     CursorBlinkChanged,
+    CrtChanged,
     CursorVisibilityChanged,
     GraphemeClusteringChanged,
     KeyboardIndicatorChanged,
@@ -160,6 +161,13 @@ def tell_chrome_resources(device: ModeDevice) -> ChromeResourcesChanged:
 
 def tell_smooth_scroll(device: ModeDevice) -> SmoothScrollChanged:
     return SmoothScrollChanged(device.smooth_scroll)
+
+
+def tell_crt(device: ModeDevice) -> CrtChanged | None:
+    """The CRT settings, on a terminal with any of their modes; nothing on one without."""
+    if not any(device.has(spec) for spec in (DECINLM, DECCRTSM, DECOSCNM)):
+        return None
+    return CrtChanged(device.interlace, device.overscan, device.board.console.blank_timeout)
 
 
 # --- side effects for modes that do more than flip a flag --- #
@@ -474,8 +482,8 @@ DECARM = ModeSpec(
     8, "DEC", "DECARM - Auto Repeat Mode (explicit repeat events; hardware timing deferred)", "auto_repeat",
     default=True,
 )  # fmt: skip
-# CRT settings the chrome carries out; it reads them here and from board.console.blank_timeout.
-DECINLM = ModeSpec(9, "DEC", "DECINLM - Interlace Mode (VT100; a CRT setting the chrome reads)", "interlace")
+# CRT settings the chrome carries out: the board keeps them and tells it (on_crt).
+DECINLM = ModeSpec(9, "DEC", "DECINLM - Interlace Mode (VT100; the chrome carries it out)", "interlace", tells=tell_crt)
 XTERM_MOUSE_X10 = _mouse_protocol(9, "X10 Mouse Tracking (presses only)", MouseProtocol.X10)
 DECEDM = ModeSpec(10, "DEC", "DECEDM - Editing Mode")
 RXVT_TOOLBAR = ModeSpec(10, "rxvt", "Show toolbar")
@@ -554,8 +562,8 @@ DECTHAISCM = ModeSpec(90, "DEC", "DECTHAISCM - Thai Space Compensating Mode")
 DECNCSM = ModeSpec(95, "DEC", "DECNCSM - No Clearing Screen on Column Change Mode", "no_clear_column_mode")
 DECRLCM = ModeSpec(96, "DEC", "DECRLCM - Right to Left Copy Mode")
 DECCRTSM = ModeSpec(
-    97, "DEC", "DECCRTSM - CRT Save Mode (drives board.console.blank_timeout)", apply_fn=_crt_saver,
-    status_fn=_status_of(lambda device: bool(device.board.console.blank_timeout)),
+    97, "DEC", "DECCRTSM - CRT Save Mode (the blank timeout the chrome carries out)", apply_fn=_crt_saver,
+    status_fn=_status_of(lambda device: bool(device.board.console.blank_timeout)), tells=tell_crt,
 )  # fmt: skip
 DECARSM = ModeSpec(98, "DEC", "DECARSM - Auto Resize Mode")
 DECMCM = ModeSpec(
@@ -577,7 +585,7 @@ DECHDPXM = ModeSpec(
     **_host_line_mode("half_duplex"),
 )  # fmt: skip
 DECESKM = ModeSpec(104, "DEC", "DECESKM - Secondary Keyboard Language Mode")
-DECOSCNM = ModeSpec(106, "DEC", "DECOSCNM - Overscan Mode (a CRT setting the chrome reads)", "overscan")
+DECOSCNM = ModeSpec(106, "DEC", "DECOSCNM - Overscan Mode (the chrome carries it out)", "overscan", tells=tell_crt)
 # Keyboard indicators: 108/109 are keyboard state the host may drive; 110
 # selects whether the LEDs show that state or DECLL-loaded host indications.
 DECNUMLK = ModeSpec(108, "DEC", "DECNUMLK - NumLock Mode", "num_lock_mode", tells=tell_keyboard_indicators)
@@ -959,6 +967,10 @@ class ModeDevice(Device):
     def recognizes(self, private: bool, mode: int) -> bool:
         """Whether this model implements a mode."""
         return (private, mode) in self._modes
+
+    def has(self, spec: ModeSpec) -> bool:
+        """Whether this model's host may set and reset this mode (and not another of its number)."""
+        return self._modes.get(spec.key) is spec
 
     def clear_mode(self, mode: int, private: bool = False) -> None:
         """Clear a single terminal mode."""
