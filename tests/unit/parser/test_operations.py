@@ -98,7 +98,7 @@ def test_parser_emits_semantic_cursor_state_and_screen_operations(board):
     assert sink.operations == [
         Operation("DECSTBM", (1, 8), "\x1b[2;9r"),
         Operation("DECSTBM", (0, None), "\x1b[r"),
-        Operation("SAVE", raw="\x1b[s"),
+        Operation("DECSLRM", ((),), "\x1b[s"),  # SCOSC while margin mode is off
         Operation("RESTORE", raw="\x1b[u"),
         Operation("REP", (3,), "\x1b[3b"),
     ]

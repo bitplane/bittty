@@ -7,7 +7,7 @@ def test_parse_csi_basic_sequences():
     # Simple cursor position
     params, intermediates, final = parse_csi_sequence("\x1b[10;20H")
     assert params == [10, 20]
-    assert intermediates == []
+    assert intermediates == ""
     assert final == "H"
 
 
@@ -16,7 +16,7 @@ def test_parse_csi_private_sequences():
     # Private mode setting
     params, intermediates, final = parse_csi_sequence("\x1b[?25h")
     assert params == [25]
-    assert intermediates == ["?"]
+    assert intermediates == "?"
     assert final == "h"
 
 
@@ -25,7 +25,7 @@ def test_parse_csi_with_intermediates():
     # Device attributes with > intermediate
     params, intermediates, final = parse_csi_sequence("\x1b[>0c")
     assert params == [0]
-    assert intermediates == [">"]
+    assert intermediates == ">"
     assert final == "c"
 
 
@@ -33,7 +33,7 @@ def test_parse_csi_empty_params():
     """Test parsing of CSI sequences with empty parameters."""
     params, intermediates, final = parse_csi_sequence("\x1b[;H")
     assert params == [None, None]
-    assert intermediates == []
+    assert intermediates == ""
     assert final == "H"
 
 

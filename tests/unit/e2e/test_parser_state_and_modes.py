@@ -36,13 +36,13 @@ def test_parse_byte_csi_intermediate_transition(board):
     # Test CSI with intermediate '?'
     params, intermediates, final = parse_csi_params("\x1b[?1h")
     assert params == [1]
-    assert intermediates == ["?"]
+    assert intermediates == "?"
     assert final == "h"
 
     # Test CSI with intermediate '>'
     params, intermediates, final = parse_csi_params("\x1b[>1c")
     assert params == [1]
-    assert intermediates == [">"]
+    assert intermediates == ">"
     assert final == "c"
 
 
@@ -129,7 +129,7 @@ def test_parse_byte_csi_entry_intermediate_general(board):
 
     # Test CSI with intermediate '!'
     params, intermediates, final = parse_csi_params("\x1b[!p")
-    assert intermediates == ["!"]
+    assert intermediates == "!"
     assert params == []
     assert final == "p"
 
@@ -143,7 +143,7 @@ def test_parse_byte_csi_param_intermediate(board):
     # After "1;" we have an empty parameter, which creates [1, None]
     # This is correct behavior - semicolon creates a parameter boundary
     assert params == [1, None]
-    assert intermediates == ["!"]  # ; is a parameter separator, ! is intermediate
+    assert intermediates == "!"  # ; is a parameter separator, ! is intermediate
     assert final == "p"
 
 
@@ -171,7 +171,7 @@ def test_csi_params_with_sub_parameters(board):
     # Test sub-parameter parsing - should preserve main parameter (38) and ignore malformed sub-param
     params, intermediates, final = parse_csi_params("\x1b[38:Xm")
     assert params == [38]  # Main parameter preserved, invalid sub-parameter ignored
-    assert intermediates == []
+    assert intermediates == ""
     assert final == "m"
 
 
