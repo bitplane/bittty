@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..mechanism import PrinterMechanism
 from ._bytes import (
     _C0_NAMES,
     _C1_CSI,
@@ -11,7 +12,6 @@ from ._bytes import (
     _LF,
 )
 from .control import LanguageControl
-from ..mechanism import PrinterMechanism
 
 
 class CrmDecoder:

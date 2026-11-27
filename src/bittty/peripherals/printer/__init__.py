@@ -9,19 +9,6 @@ from __future__ import annotations
 
 from .carriage import PrinterMechanicalAction, PrinterMechanicalEvent
 from .hardcopy import HardcopyTerminal
-from .state import (
-    PrintDirection,
-    PrinterCharacterSet,
-    PrinterCharacterState,
-    PrinterColor,
-    PrinterDensity,
-    PrinterLanguage,
-    PrinterRendition,
-    PrinterScript,
-    PrinterSettings,
-    PrinterUnderline,
-    VirtualPrinterState,
-)
 from .models import (
     GENERIC_DEC_AND_IBM_PRINTER,
     GENERIC_DEC_PPL2_PRINTER,
@@ -41,6 +28,19 @@ from .pages import (
     PrinterRect,
     PrinterRenditionSpan,
     PrinterTextRun,
+)
+from .state import (
+    PrintDirection,
+    PrinterCharacterSet,
+    PrinterCharacterState,
+    PrinterColor,
+    PrinterDensity,
+    PrinterLanguage,
+    PrinterRendition,
+    PrinterScript,
+    PrinterSettings,
+    PrinterUnderline,
+    VirtualPrinterState,
 )
 from .virtual import PrinterUnsolicitedReports, VirtualPrinter
 

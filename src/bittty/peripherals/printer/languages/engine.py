@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .crm import CrmDecoder
-from .dec_ppl import DecPplParser
 from ..mechanism import PrinterMechanism
-from .ppds import PpdsParser
 from ..state import (
     PrinterLanguage,
     PrinterSettings,
     VirtualPrinterState,
     _PrinterReportCommand,
 )
+from .crm import CrmDecoder
+from .dec_ppl import DecPplParser
+from .ppds import PpdsParser
 
 
 class _PrinterLanguageEngine:

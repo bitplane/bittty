@@ -4,6 +4,20 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..mechanism import PrinterMechanism
+from ..state import (
+    _ASCII,
+    _ISO_LATIN_1,
+    PrintDirection,
+    PrinterCharacterSet,
+    PrinterColor,
+    PrinterDensity,
+    PrinterLanguage,
+    PrinterRendition,
+    PrinterScript,
+    PrinterUnderline,
+    _PrinterReportCommand,
+)
 from ._bytes import (
     _BASIC_CONTROLS,
     _C1_CSI,
@@ -23,20 +37,6 @@ from ._bytes import (
     _VTS,
 )
 from .control import LanguageControl
-from ..mechanism import PrinterMechanism
-from ..state import (
-    _ASCII,
-    _ISO_LATIN_1,
-    PrintDirection,
-    PrinterCharacterSet,
-    PrinterColor,
-    PrinterDensity,
-    PrinterLanguage,
-    PrinterRendition,
-    PrinterScript,
-    PrinterUnderline,
-    _PrinterReportCommand,
-)
 
 
 class DecPplParser:

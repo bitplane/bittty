@@ -2,13 +2,6 @@
 
 from __future__ import annotations
 
-
-from ._bytes import (
-    _ESC,
-    _IBM_BRACKET_LENGTH_COMMANDS,
-    _IBM_SPECIAL_BYTES,
-)
-from .control import LanguageControl
 from ..mechanism import PrinterMechanism
 from ..state import (
     PrintDirection,
@@ -17,6 +10,12 @@ from ..state import (
     PrinterScript,
     PrinterUnderline,
 )
+from ._bytes import (
+    _ESC,
+    _IBM_BRACKET_LENGTH_COMMANDS,
+    _IBM_SPECIAL_BYTES,
+)
+from .control import LanguageControl
 
 
 class PpdsParser:

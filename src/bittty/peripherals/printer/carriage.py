@@ -12,7 +12,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from .state import PrintDirection, PrinterLanguage, VirtualPrinterState
 from .pages import (
     PRINT_UNITS_PER_INCH,
     PrinterBitImage,
@@ -22,6 +21,7 @@ from .pages import (
     PrinterTextRun,
     _PrinterPageStore,
 )
+from .state import PrintDirection, PrinterLanguage, VirtualPrinterState
 
 _DECIPOINT = PRINT_UNITS_PER_INCH // 720
 _IBM_LINE_UNIT = PRINT_UNITS_PER_INCH // 216

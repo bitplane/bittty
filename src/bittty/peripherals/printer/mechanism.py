@@ -8,7 +8,6 @@ from .carriage import Carriage
 from .pages import PrinterDownloadedGlyph
 from .state import PrinterLanguage, PrinterSettings
 
-
 # Controls and DEL take no room on the paper: the head passes them by.
 _NON_PRINTABLE_BYTES = bytes(range(0x20)) + b"\x7f" + bytes(range(0x80, 0xA0))
 
