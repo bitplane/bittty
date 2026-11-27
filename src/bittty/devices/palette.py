@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
+from collections import deque
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
 from ..palette import RGB, build_256, format_rgb, parse_color_spec
+from ..parser.osc import DYNAMIC_COLORS
 from .base import Device
 
 if TYPE_CHECKING:
     from .board import Board
 
 _SPECIALS = ("foreground", "background", "cursor")
-
-_COLOR_STACK_MAX = 10  # bounded like xterm's other stacks (SGR, title): ten levels
 
 
 class PaletteDevice(Device):
@@ -29,31 +29,13 @@ class PaletteDevice(Device):
         self.reset()
         self.handlers = {
             "OSC_SET_PALETTE": self.set_palette,
-            "OSC_FOREGROUND": lambda op: self.set_or_query_special(op, "foreground", 10),
-            "OSC_BACKGROUND": lambda op: self.set_or_query_special(op, "background", 11),
-            "OSC_CURSOR": lambda op: self.set_or_query_special(op, "cursor", 12),
+            "OSC_DYNAMIC_COLOR": lambda op: self.dynamic_colors(*op.args),
+            "OSC_RESET_DYNAMIC_COLOR": lambda op: self.reset_dynamic_color(op.args[0]),
             "OSC_RESET_PALETTE": self.reset_palette,
-            "OSC_RESET_FOREGROUND": lambda op: self.reset_special("foreground"),
-            "OSC_RESET_BACKGROUND": lambda op: self.reset_special("background"),
-            "OSC_RESET_CURSOR": lambda op: self.reset_special("cursor"),
             "LINUX_PALETTE_SET": self.set_linux_palette,
             "LINUX_PALETTE_RESET": lambda op: self.reset(),
             "XTPUSHCOLORS": lambda op: self.push_colors(),
             "XTPOPCOLORS": lambda op: self.pop_colors(),
-            "OSC_MOUSE_FOREGROUND": lambda op: self.dynamic_color(op, "mouse_foreground", 13, "foreground"),
-            "OSC_MOUSE_BACKGROUND": lambda op: self.dynamic_color(op, "mouse_background", 14, "background"),
-            "OSC_HIGHLIGHT_BACKGROUND": lambda op: self.dynamic_color(op, "highlight_background", 17, "foreground"),
-            "OSC_HIGHLIGHT_FOREGROUND": lambda op: self.dynamic_color(op, "highlight_foreground", 19, "background"),
-            "OSC_RESET_MOUSE_FOREGROUND": lambda op: setattr(self, "mouse_foreground", None),
-            "OSC_RESET_MOUSE_BACKGROUND": lambda op: setattr(self, "mouse_background", None),
-            "OSC_RESET_HIGHLIGHT_BACKGROUND": lambda op: setattr(self, "highlight_background", None),
-            "OSC_RESET_HIGHLIGHT_FOREGROUND": lambda op: setattr(self, "highlight_foreground", None),
-            "OSC_TEK_FOREGROUND": lambda op: self.dynamic_color(op, "tek_foreground", 15, "foreground"),
-            "OSC_TEK_BACKGROUND": lambda op: self.dynamic_color(op, "tek_background", 16, "background"),
-            "OSC_TEK_CURSOR": lambda op: self.dynamic_color(op, "tek_cursor", 18, "cursor"),
-            "OSC_RESET_TEK_FOREGROUND": lambda op: setattr(self, "tek_foreground", None),
-            "OSC_RESET_TEK_BACKGROUND": lambda op: setattr(self, "tek_background", None),
-            "OSC_RESET_TEK_CURSOR": lambda op: setattr(self, "tek_cursor", None),
             "OSC_SPECIAL_COLOR": self.special_color,
             "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
             "OSC_RESET_SPECIAL_COLOR": lambda op: self.special_colors.clear(),
@@ -100,35 +82,38 @@ class PaletteDevice(Device):
         self.foreground = self._defaults.foreground
         self.background = self._defaults.background
         self.cursor = self._defaults.cursor
-        # Dynamic colours (OSC 13/14/17/19); None means "use the fg/bg fallback".
+        # The other dynamic colours (OSC 13-19); None reports the colour DYNAMIC_COLORS names.
         self.mouse_foreground: RGB | None = None
         self.mouse_background: RGB | None = None
         self.highlight_foreground: RGB | None = None
         self.highlight_background: RGB | None = None
-        self.tek_foreground: RGB | None = None  # OSC 15/16/18 Tektronix colours
+        self.tek_foreground: RGB | None = None
         self.tek_background: RGB | None = None
         self.tek_cursor: RGB | None = None
         self.special_colors: dict[int, RGB] = {}  # OSC 5 special-role colours
         self.special_color_enabled: dict[int, bool] = {}  # OSC 6
-        self.stack: list[tuple] = []  # XTPUSHCOLORS / XTPOPCOLORS
+        self.stack: deque[tuple] = deque(maxlen=10)  # XTPUSHCOLORS / XTPOPCOLORS, ten deep like xterm's
         for slot, rgb in self.board.palette_overrides.items():
             self._set_slot(slot, rgb)
 
-    def dynamic_color(self, operation: Operation, slot: str, cmd: int, fallback: str) -> None:
-        """OSC 13/14/17/19 — set, or (data == '?') query a dynamic colour with a fg/bg fallback."""
-        data = operation.args[0]
-        if data == "?":
-            rgb = getattr(self, slot) or getattr(self, fallback)
-            self._respond(f"{cmd};{format_rgb(rgb)}")
-            return
-        rgb = parse_color_spec(data)
-        if rgb is not None:
-            setattr(self, slot, rgb)
+    def dynamic_colors(self, number: int, data: str) -> None:
+        """OSC 10-19 — set, or (spec == '?') query, dynamic colour number and the ones after it."""
+        for number, spec in zip(range(number, 20), data.split(";")):
+            slot, unset = DYNAMIC_COLORS[number]
+            if spec == "?":
+                self._respond(f"{number};{format_rgb(getattr(self, slot) or getattr(self, unset))}")
+                continue
+            rgb = parse_color_spec(spec)
+            if rgb is not None:
+                setattr(self, slot, rgb)
+
+    def reset_dynamic_color(self, number: int) -> None:
+        """OSC 110-119 — unset a dynamic colour; the text colours return to the model's."""
+        slot, unset = DYNAMIC_COLORS[number]
+        setattr(self, slot, None if unset else getattr(self._defaults, slot))
 
     def push_colors(self) -> None:
-        """XTPUSHCOLORS — save the whole palette (256 entries plus fg/bg/cursor)."""
-        if len(self.stack) >= _COLOR_STACK_MAX:
-            self.stack.pop(0)  # evict the oldest rather than grow forever
+        """XTPUSHCOLORS — save the whole palette (256 entries plus fg/bg/cursor); the oldest of ten goes."""
         self.stack.append((list(self.colors), self.foreground, self.background, self.cursor))
 
     def pop_colors(self) -> None:
@@ -155,7 +140,7 @@ class PaletteDevice(Device):
         return None
 
     def _respond(self, body: str) -> None:
-        self.board.host.write(f"\033]{body}\007", flush=True)
+        self.board.host.write(f"\x1b]{body}\x07", flush=True)
 
     def set_palette(self, operation: Operation) -> None:
         """OSC 4 ; n ; spec [; n ; spec ...] — set or (spec == '?') query palette entries."""
@@ -175,16 +160,6 @@ class PaletteDevice(Device):
                 if rgb is not None:
                     self.colors[index] = rgb
 
-    def set_or_query_special(self, operation: Operation, slot: str, cmd: int) -> None:
-        """OSC 10/11/12 — set or (data == '?') query the fg/bg/cursor colour."""
-        data = operation.args[0]
-        if data == "?":
-            self._respond(f"{cmd};{format_rgb(getattr(self, slot))}")
-            return
-        rgb = parse_color_spec(data)
-        if rgb is not None:
-            setattr(self, slot, rgb)
-
     def reset_palette(self, operation: Operation) -> None:
         """OSC 104 — reset all palette entries, or just the listed indices."""
         data = operation.args[0].strip()
@@ -198,10 +173,6 @@ class PaletteDevice(Device):
                 continue
             if 0 <= index < 256:
                 self.colors[index] = self._default_colors[index]
-
-    def reset_special(self, slot: str) -> None:
-        """OSC 110/111/112 — reset the fg/bg/cursor colour to the model default."""
-        setattr(self, slot, getattr(self._defaults, slot))
 
     def set_linux_palette(self, operation: Operation) -> None:
         """ESC ] P nrrggbb — the linux console's own single-entry palette set."""

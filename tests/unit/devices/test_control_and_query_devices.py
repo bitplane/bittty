@@ -78,8 +78,8 @@ def test_palette_device_reports_osc_colors():
     transport = MemoryConnection()
     board.host.attach(transport)
 
-    board.handle_operation(Operation("OSC_FOREGROUND", ("?",), "\x1b]10;?\x07"))
-    board.handle_operation(Operation("OSC_BACKGROUND", ("?",), "\x1b]11;?\x07"))
+    board.handle_operation(Operation("OSC_DYNAMIC_COLOR", (10, "?"), "\x1b]10;?\x07"))
+    board.handle_operation(Operation("OSC_DYNAMIC_COLOR", (11, "?"), "\x1b]11;?\x07"))
 
     assert transport.data == [
         "\x1b]10;rgb:ffff/ffff/ffff\x07",
