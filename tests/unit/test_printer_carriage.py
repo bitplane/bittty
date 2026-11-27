@@ -728,3 +728,19 @@ def test_long_crm_tokens_split_across_lines_without_losing_the_source():
     assert (first.source, first.text, first.bounds.top) == (b"\x9b3l", "<CSI>", 0)
     assert (second.source, second.text, second.bounds.top) == (b"\x9b3l", "3l", 3600)
     assert printer.state.settings.control_representation is False
+
+
+def test_legacy_esc_2_clears_every_horizontal_tab_stop():
+    printer = VirtualPrinter(page_geometry=_cell_geometry(10, 2))
+    printer.write_bytes(b"\x1b2A\tB")
+
+    first, wrapped = printer.current_page.items
+    assert first.data == b"A"
+    assert (wrapped.data, wrapped.bounds.left, wrapped.bounds.top) == (b"B", 0, 3600)
+
+
+def test_legacy_esc_4_clears_every_vertical_tab_stop():
+    printer = VirtualPrinter(page_geometry=_cell_geometry(10, 5))
+    printer.write_bytes(b"\x1b4\vA")
+
+    assert printer.current_page.items[0].bounds.top == 4 * 3600

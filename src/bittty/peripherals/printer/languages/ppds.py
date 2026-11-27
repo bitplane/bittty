@@ -35,6 +35,7 @@ class PpdsParser:
         """Return every ProPrinter mode to power-on; the code page persists."""
         self._state = "ground"
         self._command = 0
+        self._payload = "discard"  # what the bytes after a length header are for
         self._expected = 0
         self._pending.clear()
         self._binary.clear()
@@ -188,20 +189,11 @@ class PpdsParser:
                 if len(self._pending) == 2:
                     count = self._pending[0] + self._pending[1] * 256
                     self._pending.clear()
+                    self._binary.clear()
                     self._expected = count
-                    if self._command == ord("\\"):
-                        self._state = "verbatim"
-                    elif self._command == ord("@"):
-                        self._state = "bracket-data"
-                    elif self._command in b"=KLYZg":
-                        self._binary.clear()
-                        self._state = "binary"
-                    else:
-                        self._state = "discard"
-                    if count == 0:
-                        self._state = "ground"
-                        if self._command == ord("="):
-                            self._mechanism.load_font(b"")
+                    self._state = self._payload if count else "ground"
+                    if not count and self._command == ord("="):
+                        self._mechanism.load_font(b"")
         return offset
 
     def _begin_escape(self, command: int) -> None:
@@ -232,7 +224,11 @@ class PpdsParser:
         elif command in b"BD":
             self._expected = 64 if command == ord("B") else 28
             self._state = "tab-list"
-        elif command in b"=KLYZ\\":
+        elif command in b"=KLYZ":
+            self._payload = "binary"
+            self._state = "length-header"
+        elif command == ord("\\"):
+            self._payload = "verbatim"
             self._state = "length-header"
         else:
             self._state = "escape" if command == _ESC else "ground"
@@ -340,11 +336,12 @@ class PpdsParser:
             if pending == b"?58l" and self._control.supports_proprinter_switching:
                 self._control.leave_ibm()
         elif not candidates:
-            # Bracketed PPDS commands (double-height, media and unit controls)
-            # are framed by a little-endian byte count. Consume their payload
-            # now so unsupported binary parameters never leak into text.
+            # Bracketed PPDS commands (highlights, graphics, media and unit controls)
+            # are framed by a little-endian byte count. Consume the payloads of the
+            # ones not modelled, so their binary parameters never leak into text.
             if len(pending) == 1 and byte in _IBM_BRACKET_LENGTH_COMMANDS:
                 self._command = byte
+                self._payload = {ord("@"): "bracket-data", ord("g"): "binary"}.get(byte, "discard")
                 self._pending.clear()
                 self._state = "length-header"
             else:
@@ -355,8 +352,6 @@ class PpdsParser:
         modes = bytes(self._pending)
         self._pending.clear()
         self._state = "ground"
-        if self._command != ord("@"):
-            return
         continuous = None
         if len(modes) >= 3:
             spacing = modes[2] >> 4

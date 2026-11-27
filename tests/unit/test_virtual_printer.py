@@ -760,3 +760,36 @@ def test_large_ordinary_write_takes_the_raw_fast_path():
     printer.write_bytes(payload)
     assert bytes(printer.trace) == payload
     assert printer.state == VirtualPrinterState(PrinterLanguage.DEC_PPL)
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        b"\x1b[T\x04\x00\x00\x00\x01\xb5",  # select a code page
+        b"\x1b[K\x02\x00\x01\x02",  # set initial conditions: not the ESC K bit image
+        b"\x1b[\\\x04\x00\x00\x00\x00\xb4",  # set vertical units: not the ESC \\ all-characters chart
+    ),
+)
+def test_ibm_bracketed_commands_not_modelled_swallow_their_counted_payload(command):
+    printer = VirtualPrinter(PrinterType.PROPRINTER)
+    printer.write_bytes(b"A" + command + b"B")
+
+    assert [item.data for item in printer.current_page.items] == [b"AB"]
+
+
+def test_ibm_form_length_in_inches_sets_the_page_and_zero_leaves_it():
+    printer = VirtualPrinter(PrinterType.PROPRINTER)
+    printer.write_bytes(b"\x1bC\x00\x00" + b"\n" * 6 + b"A")
+    assert printer.completed_pages == ()
+
+    printer.write_bytes(b"\x1bC\x00\x01" + b"\n" * 6 + b"B")  # one inch is six lines
+    assert len(printer.completed_pages) == 1
+    assert printer.current_page.items[0].data == b"B"
+
+
+def test_ibm_esc_caret_prints_one_character_from_the_all_characters_chart():
+    printer = VirtualPrinter(PrinterType.PROPRINTER)
+    printer.write_bytes(b"\x1b^\x03A")
+
+    (run,) = printer.current_page.items
+    assert (run.data, run.advance) == (b"\x03A", 2 * 2160)
