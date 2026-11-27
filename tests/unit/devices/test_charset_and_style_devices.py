@@ -21,8 +21,8 @@ def test_charset_device_handles_operations_and_reset():
     board = Board(width=10, height=3)
     charset = board.charset
 
-    charset.handle_operation(Operation("SCS_G1", ("0",), "\x1b)0"))
-    charset.handle_operation(Operation("SS3", raw="\x1bO"))
+    board.handle_operation(Operation("SCS_G1", ("0",), "\x1b)0"))
+    board.handle_operation(Operation("SS3", raw="\x1bO"))
 
     assert charset.g1_charset == "0"
     assert charset.single_shift == 3

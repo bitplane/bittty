@@ -38,11 +38,11 @@ def test_mode_device_keypad_operations_and_side_effects():
     board = Board(width=80, height=24)
     modes = board.modes
 
-    modes.handle_operation(Operation("DECKPAM", raw="\x1b="))
+    board.handle_operation(Operation("DECKPAM", raw="\x1b="))
     assert modes.application_keypad is True
     assert modes.numeric_keypad is False
 
-    modes.handle_operation(Operation("DECKPNM", raw="\x1b>"))
+    board.handle_operation(Operation("DECKPNM", raw="\x1b>"))
     assert modes.application_keypad is False
     assert modes.numeric_keypad is True
 

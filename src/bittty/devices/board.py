@@ -22,6 +22,7 @@ from ..parser import Parser
 from ..present import ChildExited, PresentEvent, ScreenChanged
 from ..pty import StdioPTY, UnixPTY, WindowsPTY
 from ..width import WidthPolicy
+from .base import Device
 from .blitter import Blitter
 from .charset import CharsetDevice
 from .comm import CommDevice
@@ -104,23 +105,8 @@ class Board:
         self.query = QueryDevice(self)
         self.macros = MacroDevice(self)
 
-        self.devices = {
-            "charset": self.charset,
-            "control": self.control,
-            "cursor": self.cursor,
-            "keyboard": self.keyboard,
-            "modes": self.modes,
-            "mouse": self.mouse,
-            "palette": self.palette,
-            "printer": self.printer,
-            "comm": self.comm,
-            "console": self.console,
-            "query": self.query,
-            "macros": self.macros,
-            "blitter": self.blitter,
-            "style": self.style,
-            "title": self.title,
-        }
+        # Every Device attribute above is a card in its slot; the registry is built from them.
+        self.devices = {name: card for name, card in vars(self).items() if isinstance(card, Device)}
 
         self.registry = self._build_registry()
         self.parser = Parser(self, feed_lock=self._output_lock)
@@ -264,10 +250,6 @@ class Board:
         else:
             charsets, self.modes.auto_wrap = self._ansi_state
             self.charset.restore(charsets)
-
-    def get_device(self, name: str):
-        """Return a plugged-in device by slot name."""
-        return self.devices[name]
 
     def handle_operation(self, operation: Operation) -> None:
         handler = self.registry.get(operation.name)
