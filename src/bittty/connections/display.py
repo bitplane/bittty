@@ -114,6 +114,23 @@ class DisplayPort:
             return None
         return board.cursor.display_x, board.cursor.y
 
+    # --- the console's timings, read by the terminal (chrome) when it arms its timers --- #
+
+    @property
+    def blank_timeout(self) -> int:
+        """Minutes without a key before the screen blanks (linux setterm 9, DECCRTSM); 0 never."""
+        return self.board.console.blank_timeout
+
+    @property
+    def powerdown_timeout(self) -> int:
+        """Minutes more, once blanked, before the monitor powers down (linux setterm 14); 0 never."""
+        return self.board.console.vesa_powerdown
+
+    @property
+    def cursor_blink_ms(self) -> int | None:
+        """How long each phase of the cursor's blink lasts (linux setterm 16), or None for the chrome's own."""
+        return self.board.console.cursor_blink_ms
+
     # --- what the terminal needs to decode its venue's input --- #
 
     @property

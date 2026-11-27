@@ -2,8 +2,9 @@
 
 Window state (XTWINOPS), the linux console's setterm registers, the bells, the
 answerback message, and the desktop settings a child sets by OSC (clipboard,
-working directory, pointer shape, font). A terminal (chrome) actuates them from
-the present events; the board only keeps them.
+working directory, pointer shape, font). A terminal (chrome) actuates them: from
+the present events, or for the screen saver and cursor timings, by reading them
+off the display port when it arms its timers.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import base64
 from typing import TYPE_CHECKING
 
 from .. import constants
+from ..parser.csi import param
 from ..present import (
     Bell,
     ClipboardChanged,
@@ -29,6 +31,13 @@ from .base import Device
 if TYPE_CHECKING:
     from ..operations import Operation
     from .board import Board
+
+# What DECSWBV's and DECSMBV's parameters sound like (VT520). The margin bell's 0 is high.
+_WARNING_VOLUME = dict.fromkeys((0, 1), "off") | dict.fromkeys((2, 3, 4), "low") | dict.fromkeys((5, 6, 7, 8), "high")
+_MARGIN_VOLUME = _WARNING_VOLUME | {0: "high"}
+
+# The linux console's power-on tone and cursor blink (vt.c).
+_BELL_HZ, _BELL_MS, _CURSOR_BLINK_MS = 750, 125, 200
 
 
 class ConsoleDevice(Device):
@@ -49,12 +58,11 @@ class ConsoleDevice(Device):
         self.window_fullscreen: bool = False
         self.window_position: tuple[int, int] = (0, 0)
         # linux console setterm hardware registers; a chrome with a display and speaker actuates these.
-        self.screen_blanked: bool = False
-        self.blank_timeout: int = board.model.blank_timeout  # minutes; 0 = never
-        self.bell_hz: int = 750
-        self.bell_ms: int = 125
-        self.vesa_powerdown: int = 0
-        self.cursor_blink_ms: int = 0
+        self.blank_timeout: int = board.model.blank_timeout  # minutes without a key before the screen blanks; 0 never
+        self.vesa_powerdown: int = 0  # minutes more before the monitor powers down; 0 never
+        self.bell_hz: int = _BELL_HZ
+        self.bell_ms: int = _BELL_MS
+        self.cursor_blink_ms: int | None = None  # None: the chrome's own rate
         self.default_underline_color: int | None = None
         self.default_dim_color: int | None = None
         self.warning_bell_volume: int = 8  # DECSWBV (0-8)
@@ -66,8 +74,8 @@ class ConsoleDevice(Device):
         self.handlers = {
             "C0_BEL": lambda op: self.bell(),
             "C0_ENQ": lambda op: self.send_answerback(),
-            "DECSWBV": lambda op: setattr(self, "warning_bell_volume", op.args[0]),
-            "DECSMBV": lambda op: setattr(self, "margin_bell_volume", op.args[0]),
+            "DECSWBV": lambda op: self.set_bell_volume("warning_bell_volume", op.args[0]),
+            "DECSMBV": lambda op: self.set_bell_volume("margin_bell_volume", op.args[0]),
             "XTWINOPS": self.handle_window_op,
             "LINUX_SETTERM": self.handle_setterm,
             "OSC_CLIPBOARD": self.handle_clipboard,
@@ -81,9 +89,18 @@ class ConsoleDevice(Device):
     # --- bells --- #
 
     def bell(self) -> None:
-        """Ring the terminal bell: pushed to the terminal (chrome) as a present event."""
+        """Ring the warning bell (BEL), at DECSWBV's volume."""
+        self._ring(_WARNING_VOLUME[self.warning_bell_volume])
+
+    def set_bell_volume(self, register: str, volume: int) -> None:
+        """DECSWBV / DECSMBV — a volume of 0-8; anything else is ignored."""
+        if volume in _WARNING_VOLUME:
+            setattr(self, register, volume)
+
+    def _ring(self, volume: str) -> None:
+        """Push the bell to the terminal (chrome) in the console's tone, and ask for the window."""
         modes = self.board.modes
-        self.board.present(Bell())
+        self.board.present(Bell(self.bell_hz, self.bell_ms, volume))
         if modes.bell_urgent:
             self.request_window("urgent")
         if modes.bell_raise:
@@ -115,7 +132,7 @@ class ConsoleDevice(Device):
             self._margin_bell_latch = None
         elif self._margin_bell_latch != latch:
             self._margin_bell_latch = latch
-            self.bell()
+            self._ring(_MARGIN_VOLUME[self.margin_bell_volume])
 
     # --- answerback --- #
 
@@ -265,30 +282,30 @@ class ConsoleDevice(Device):
     # --- linux setterm --- #
 
     def handle_setterm(self, operation: Operation) -> None:
-        """linux `setterm` CSI...] — update the console's hardware registers."""
+        """linux `setterm` CSI Ps ; Pn ] — the console's hardware registers, as vt.c's setterm_command
+        sets them: the timeouts top out at an hour, and a tone without its Pn goes back to the default."""
         params = operation.args[0]
-        op = params[0] if params and params[0] is not None else 0
-        arg = params[1] if len(params) > 1 and params[1] is not None else 0
+        op, arg = param(params, 0, 0), param(params, 1)
         board = self.board
         if op == 1:
-            self.default_underline_color = arg
+            self.default_underline_color = arg or 0
         elif op == 2:
-            self.default_dim_color = arg
+            self.default_dim_color = arg or 0
         elif op == 8:
             board.style.set_default()  # make current attributes the default
         elif op == 9:
-            self.blank_timeout = arg
+            self.blank_timeout = min(arg or 0, 60)
         elif op == 10:
-            self.bell_hz = arg
+            self.bell_hz = _BELL_HZ if arg is None else arg
         elif op == 11:
-            self.bell_ms = arg
+            self.bell_ms = _BELL_MS if arg is None else arg if arg < 2000 else 0
         elif op == 12:
-            board.present(ConsoleRequest("switch", arg))
+            board.present(ConsoleRequest("switch", arg or 0))
         elif op == 13:
-            self.screen_blanked = False
+            board.present(ConsoleRequest("unblank", 0))  # the blanking is the chrome's timer to stop
         elif op == 14:
-            self.vesa_powerdown = arg
+            self.vesa_powerdown = min(arg or 0, 60)
         elif op == 15:
             board.present(ConsoleRequest("previous", 0))
         elif op == 16:
-            self.cursor_blink_ms = arg
+            self.cursor_blink_ms = arg if arg is not None and 50 <= arg <= 65535 else _CURSOR_BLINK_MS
