@@ -60,6 +60,16 @@ def test_crm_is_set_up_only(model):
     assert _status(model, "3") == ["\x1b[3;2$y"] * 2
 
 
-def test_the_more_fix_is_kept_though_nothing_reads_it():
-    """xterm 407 stores its curses workaround (41) and reports it, and nothing else."""
+def test_the_more_fix_is_reported():
+    """xterm's curses workaround (41) is off at power-on and the host can set it."""
     assert _status(XTERM, "?41") == ["\x1b[?41;2$y", "\x1b[?41;1$y"]
+
+
+@pytest.mark.parametrize(("setup", "where"), [("", (1, 1)), ("\x1b[?41h", (1, 9))])
+def test_the_more_fix_wraps_before_a_tab(setup, where):
+    """A tab after a line exactly the screen's width: the leading tab is lost unless mode 41 wraps first."""
+    board = Board(width=20, height=3, model=XTERM)
+    board.feed_host_data((setup + "x" * 20 + "\tX").encode())
+    row, column = where
+    assert board.capture_text().splitlines()[1].index("X") == column - 1
+    assert board.cursor.y == row

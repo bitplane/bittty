@@ -93,7 +93,7 @@ know the mode, and DECRQM answers 0.
 | 36 | DEC | DECHEM - Hebrew Encoding Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 38 | DEC | DECTEK - Tektronix 4010/4014 Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 40 | xterm | Allow 80 ⇒ 132 mode | ✅ | off | off |  |  |  |  |  |  |  |  |  | off | off |  |
-| 41 | xterm | more(1) fix (kept and reported; nothing reads it) | X | off | off |  |  |  |  |  |  |  |  |  |  |  |  |
+| 41 | xterm | more(1) fix: a tab after a full line wraps first | ✅ | off | off |  |  |  |  |  |  |  |  |  |  |  |  |
 | 42 | DEC | DECNRCM - National Replacement Character Set Mode | ✅ | off | off |  |  | off | off | off | off |  |  |  |  |  |  |
 | 43 | VT340 | DECGEPM - Graphics Expanded Print Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 44 | VT340 | DECGPCM - Graphics Print Color Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |

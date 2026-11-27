@@ -311,7 +311,15 @@ class CursorDevice(Device):
         return right
 
     def horizontal_tab(self) -> None:
-        """Advance to the next horizontal tab stop; one with nowhere to go leaves a pending wrap (xterm)."""
+        """Advance to the next horizontal tab stop; one with nowhere to go leaves a pending wrap (xterm).
+
+        xterm's more(1) fix (mode 41) wraps a pending wrap first, as TabNext does: index, column 0,
+        then tab from there, so a full-width line followed by a tabbed one keeps its leading tab.
+        """
+        modes = self.board.modes
+        if modes.more_fix and modes.auto_wrap and self.wrap_pending:
+            self.line_feed()
+            self.x = 0
         column = self.display_x
         stop = self.next_tab_stop(column)
         if stop != column:
