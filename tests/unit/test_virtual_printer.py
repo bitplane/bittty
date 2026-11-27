@@ -21,6 +21,8 @@ from bittty.peripherals.printer import (
     PrinterLanguage,
     PrinterMechanicalAction,
     PrinterModel,
+    PrinterPageGeometry,
+    PrinterRect,
     PrinterRendition,
     PrinterScript,
     PrinterSettings,
@@ -322,26 +324,6 @@ def test_decupm_accepts_7_bit_and_c1_csi(introducer):
     assert printer.state.settings.direction is PrintDirection.BIDIRECTIONAL
 
 
-@pytest.mark.parametrize(
-    "mode, attribute",
-    (
-        (27, "proportional_spacing"),
-        (29, "pitch_from_font"),
-        (40, "carriage_return_new_line"),
-    ),
-)
-@pytest.mark.parametrize("introducer", (b"\x1b[", b"\x9b"))
-def test_low_cost_dec_ppl_modes_accept_7_bit_and_c1_csi(mode, attribute, introducer):
-    printer = VirtualPrinter()
-    assert getattr(printer.state.settings, attribute) is False
-
-    printer.write_bytes(introducer + f"?{mode}h".encode())
-    assert getattr(printer.state.settings, attribute) is True
-
-    printer.write_bytes(introducer + f"?{mode}l".encode())
-    assert getattr(printer.state.settings, attribute) is False
-
-
 def test_low_cost_dec_ppl_modes_support_ordered_parameter_lists():
     printer = VirtualPrinter()
     printer.write_bytes(b"\x1b[?27;999;29;40h")
@@ -355,33 +337,27 @@ def test_low_cost_dec_ppl_modes_support_ordered_parameter_lists():
     assert printer.state.settings.carriage_return_new_line is True
 
 
-@pytest.mark.parametrize("introducer", (b"\x1b[", b"\x9b"))
-def test_printer_autowrap_accepts_7_bit_and_c1_csi(introducer):
-    printer = VirtualPrinter()
-    assert printer.state.settings.autowrap is True
-
-    printer.write_bytes(introducer + b"?7l")
-    assert printer.state.settings.autowrap is False
-    printer.write_bytes(introducer + b"?7h")
-    assert printer.state.settings.autowrap is True
-
-
 @pytest.mark.parametrize(
-    "mode, attribute",
+    "mode, attribute, power_on",
     (
-        (3, "control_representation"),
-        (20, "line_feed_new_line"),
+        (b"3", "control_representation", False),
+        (b"11", "position_unit_mode", False),
+        (b"20", "line_feed_new_line", False),
+        (b"?7", "autowrap", True),
+        (b"?27", "proportional_spacing", False),
+        (b"?29", "pitch_from_font", False),
+        (b"?40", "carriage_return_new_line", False),
     ),
 )
 @pytest.mark.parametrize("introducer", (b"\x1b[", b"\x9b"))
-def test_standard_printer_modes_accept_7_bit_and_c1_csi(mode, attribute, introducer):
+def test_dec_ppl_modes_set_and_reset_through_7_bit_and_c1_csi(mode, attribute, power_on, introducer):
     printer = VirtualPrinter()
-    assert getattr(printer.state.settings, attribute) is False
+    assert getattr(printer.state.settings, attribute) is power_on
 
-    printer.write_bytes(introducer + f"{mode}h".encode())
+    printer.write_bytes(introducer + mode + b"h")
     assert getattr(printer.state.settings, attribute) is True
 
-    printer.write_bytes(introducer + f"{mode}l".encode())
+    printer.write_bytes(introducer + mode + b"l")
     assert getattr(printer.state.settings, attribute) is False
 
 
@@ -566,19 +542,6 @@ def test_decaupss_assigns_the_user_preference_character_set(sequence, expected):
     assert printer.state.settings.characters.user_preference == expected
 
 
-def test_character_and_rendition_commands_survive_every_stream_boundary():
-    payload = b"\x1b(0\x1b*%5\x1bn\x1bN\x1b[1;4;13;35mA\x1bP1!uA\x1b\\"
-    whole = VirtualPrinter()
-    whole.write_bytes(payload)
-
-    for boundary in range(len(payload) + 1):
-        streamed = VirtualPrinter()
-        streamed.write_bytes(payload[:boundary])
-        streamed.write_bytes(payload[boundary:])
-        assert streamed.current_page == whole.current_page
-        assert streamed.state == whole.state
-
-
 @pytest.mark.parametrize("reset", (b"\x1b[3l", b"\x9b3l"))
 def test_crm_shields_other_commands_until_its_own_reset(reset):
     printer = VirtualPrinter(PrinterType.DEC_AND_IBM)
@@ -593,16 +556,6 @@ def test_crm_shields_other_commands_until_its_own_reset(reset):
     assert printer.state.settings.autowrap is True
     assert printer.state.settings.control_representation is False
     assert printer.state.settings.line_feed_new_line is True
-
-
-@pytest.mark.parametrize("reset", (b"\x1b[3l", b"\x9b3l"))
-def test_crm_reset_survives_every_stream_boundary(reset):
-    for boundary in range(len(reset) + 1):
-        printer = VirtualPrinter()
-        printer.write_bytes(b"\x1b[3h")
-        printer.write_bytes(reset[:boundary])
-        printer.write_bytes(reset[boundary:])
-        assert printer.state.settings.control_representation is False
 
 
 def test_crm_reset_near_misses_are_inert_and_parser_resynchronises():
@@ -734,53 +687,38 @@ def test_osc_termination_resumes_command_parsing(terminator):
     assert printer.state.settings.direction is PrintDirection.UNIDIRECTIONAL
 
 
-@pytest.mark.parametrize(
-    "sequence, expected",
-    (
-        (
-            b"\x1b[?41h",
-            VirtualPrinterState(PrinterLanguage.DEC_PPL, PrinterSettings(direction=PrintDirection.UNIDIRECTIONAL)),
-        ),
-        (
-            b"\x9b?41h",
-            VirtualPrinterState(PrinterLanguage.DEC_PPL, PrinterSettings(direction=PrintDirection.UNIDIRECTIONAL)),
-        ),
-        (b"\x1b%=", VirtualPrinterState(PrinterLanguage.IBM_PROPRINTER)),
-    ),
-)
-def test_commands_survive_every_stream_boundary(sequence, expected):
-    for boundary in range(len(sequence) + 1):
-        printer = VirtualPrinter(PrinterType.DEC_AND_IBM)
-        printer.write_bytes(sequence[:boundary])
-        printer.write_bytes(sequence[boundary:])
-        assert printer.state == expected
+_THREE_BY_TWO = PrinterPageGeometry(3 * 2160, 2 * 3600, PrinterRect(0, 0, 3 * 2160, 2 * 3600))
 
 
 @pytest.mark.parametrize(
-    "mode, attribute",
+    "printer, payload",
     (
-        (27, "proportional_spacing"),
-        (29, "pitch_from_font"),
-        (40, "carriage_return_new_line"),
+        ({}, b"fragmented printable text"),
+        ({}, b"\x1b(0\x1b*%5\x1bn\x1bN\x1b[1;4;13;35mA\x1bP1!uA\x1b\\"),
+        ({}, b"\x1b[?27h\x1b[?29h\x1b[?40h"),
+        ({}, b"\x1b[2w\x1b[2z\x1b[2;8s\x1b[2;6r\x1b[3`\x1b[3dA\x1b[2aB"),
+        ({}, b"\x1b[3h\x1b[3l"),
+        ({}, b"\x1b[3h\x9b3l"),
+        ({}, b"\x1b[3hA\x1b[?41h\nB\x9b3lC"),
+        ({"page_geometry": _THREE_BY_TWO}, b"ABCDEFGHIJ"),
+        ({"device_type": PrinterType.DEC_AND_IBM}, b"\x1b[?41h"),
+        ({"device_type": PrinterType.DEC_AND_IBM}, b"\x9b?41h"),
+        ({"device_type": PrinterType.DEC_AND_IBM}, b"\x1b%=\x1b[?58l"),
+        ({"device_type": PrinterType.PROPRINTER}, b"A\x1bEbold\x1bF\x1bD\x05\x00\r\tB\x1bL\x03\x00\x1b\x0a\x00C"),
     ),
 )
-def test_low_cost_dec_ppl_modes_survive_every_stream_boundary(mode, attribute):
-    sequence = f"\x1b[?{mode}h".encode()
-    for boundary in range(len(sequence) + 1):
-        printer = VirtualPrinter()
-        printer.write_bytes(sequence[:boundary])
-        printer.write_bytes(sequence[boundary:])
-        assert getattr(printer.state.settings, attribute) is True
+def test_a_stream_prints_the_same_wherever_the_writes_split_it(printer, payload):
+    """Every byte boundary falls somewhere in some write: the parsers keep their place across them."""
+    whole = VirtualPrinter(**printer)
+    whole.write_bytes(payload)
 
-
-def test_ibm_exit_survives_every_stream_boundary():
-    sequence = b"\x1b[?58l"
-    for boundary in range(len(sequence) + 1):
-        printer = VirtualPrinter(PrinterType.DEC_AND_IBM)
-        printer.write_bytes(b"\x1b%=")
-        printer.write_bytes(sequence[:boundary])
-        printer.write_bytes(sequence[boundary:])
-        assert printer.state.language is PrinterLanguage.DEC_PPL
+    for boundary in range(len(payload) + 1):
+        streamed = VirtualPrinter(**printer)
+        streamed.write_bytes(payload[:boundary])
+        streamed.write_bytes(payload[boundary:])
+        assert streamed.completed_pages == whole.completed_pages
+        assert streamed.current_page == whole.current_page
+        assert streamed.state == whole.state
 
 
 def test_malformed_csi_is_bounded_and_parser_resynchronises():
