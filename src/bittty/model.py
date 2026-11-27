@@ -2,8 +2,10 @@
 
 A model captures the constants that distinguish one real terminal from
 another — starting with the Device Attributes (DA) responses used to identify
-the terminal to the host. Over time this grows to carry charset repertoire,
-colour depth, and which capabilities a board assembles.
+the terminal to the host — and its charset repertoire, colour depth, keymap and
+modes. Each model's modes are in one place, its `Repertoire`: the mode specs the
+host may change (devices/modes.py defines them), those set at power-on, and those
+it reports but the host cannot change.
 """
 
 from __future__ import annotations
@@ -21,21 +23,125 @@ from .keyboard.keymap import (
     XTERM_KEYMAP,
     KeyMap,
 )
-from .mode_profiles import (
-    BITTTY_MODE_CAPABILITIES,
-    KITTY_MODE_CAPABILITIES,
-    LINUX_MODE_CAPABILITIES,
-    SCREEN_MODE_CAPABILITIES,
-    TMUX_MODE_CAPABILITIES,
-    URXVT_MODE_CAPABILITIES,
-    VT100_MODE_CAPABILITIES,
-    VT102_MODE_CAPABILITIES,
-    VT220_MODE_CAPABILITIES,
-    VT320_MODE_CAPABILITIES,
-    VT420_MODE_CAPABILITIES,
-    VT510_MODE_CAPABILITIES,
-    VTE_MODE_CAPABILITIES,
-    XTERM_MODE_CAPABILITIES,
+from .devices.modes import (
+    ModeSpec,
+    AMBIGUOUS_WIDTH,
+    CRM,
+    DEC131TM,
+    DECAAM,
+    DECANM,
+    DECARM,
+    DECAWM,
+    DECBKM,
+    DECCANSM,
+    DECCAPSLK,
+    DECCKM,
+    DECCOLM,
+    DECCRTSM,
+    DECEKEM,
+    DECHCCM,
+    DECINLM,
+    DECKBUM,
+    DECKKDM,
+    DECKLHIM,
+    DECKPM,
+    DECLRMM,
+    DECLTM,
+    DECNCSM,
+    DECNKM,
+    DECNRCM,
+    DECNULM,
+    DECNUMLK,
+    DECOM,
+    DECOSCNM,
+    DECPCCM,
+    DECRLM,
+    DECSCLM,
+    DECSCNM,
+    DECSDM,
+    DECTCEM,
+    DECVCCM,
+    DECXRLM,
+    EBM,
+    FEAM,
+    FETM,
+    GATM,
+    GRAPHEME_CLUSTERING,
+    HEM,
+    INBAND_RESIZE,
+    IRM,
+    KAM,
+    KITTY_DECCOLM,
+    LNM,
+    MATM,
+    MINTTY_APPLICATION_ESCAPE,
+    MINTTY_ESCAPE_FS,
+    PUM,
+    RXVT_TOOLBAR,
+    SATM,
+    SIXEL_SCROLL_RIGHT,
+    SRM,
+    SRTM,
+    SYNC_OUTPUT,
+    TEXT_REFLOW,
+    TMUX_DECCOLM,
+    TSM,
+    TTM,
+    URXVT_MOUSE,
+    VEM,
+    XTERM_ALLOW_ALT_SCREEN,
+    XTERM_ALLOW_COLUMN,
+    XTERM_ALTERNATE_SCROLL,
+    XTERM_ALT_ESCAPE,
+    XTERM_ALT_SCREEN_1047,
+    XTERM_ALT_SCREEN_1049,
+    XTERM_ALT_SCREEN_47,
+    XTERM_BELL_RAISE,
+    XTERM_BELL_URGENT,
+    XTERM_BLINK_XOR,
+    XTERM_BRACKETED_PASTE,
+    XTERM_CJK_WIDTH,
+    XTERM_CURSOR_BLINK,
+    XTERM_DECCOLM,
+    XTERM_DELETE,
+    XTERM_EIGHT_BIT_INPUT,
+    XTERM_EMOJI_WIDTH,
+    XTERM_EXTENDED_REVERSE_WRAP,
+    XTERM_FAST_SCROLL,
+    XTERM_FOCUS,
+    XTERM_FONT_SHIFTING,
+    XTERM_HP_KEYS,
+    XTERM_KEEP_CLIPBOARD,
+    XTERM_KEEP_SELECTION,
+    XTERM_LEGACY_KEYS,
+    XTERM_LOGGING,
+    XTERM_MARGIN_BELL,
+    XTERM_META_ESCAPE,
+    XTERM_MORE_FIX,
+    XTERM_MOUSE_ANY,
+    XTERM_MOUSE_BUTTON,
+    XTERM_MOUSE_NORMAL,
+    XTERM_MOUSE_SGR,
+    XTERM_MOUSE_SGR_PIXELS,
+    XTERM_MOUSE_UTF8,
+    XTERM_MOUSE_X10,
+    XTERM_PRIVATE_COLOR_REGISTERS,
+    XTERM_PRIVATE_WIDTH,
+    XTERM_READLINE_NEWLINE,
+    XTERM_READLINE_QUOTING,
+    XTERM_REVERSE_WRAP,
+    XTERM_SAVE_CURSOR_1048,
+    XTERM_SCO_KEYS,
+    XTERM_SCROLLBAR,
+    XTERM_SCROLL_ON_KEY,
+    XTERM_SCROLL_ON_OUTPUT,
+    XTERM_SELECT_TO_CLIPBOARD,
+    XTERM_SPECIAL_MODIFIERS,
+    XTERM_START_BLINK,
+    XTERM_SUN_KEYS,
+    XTERM_TERMCAP_KEYS,
+    XTERM_UTF8,
+    XTERM_VT220_KEYS,
 )
 from .options import (
     DEC_DISPLAYED_EXTENT,
@@ -65,22 +171,113 @@ from .options import (
 from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults
 
 
-def _fixed(status: int, *modes: str) -> frozenset[tuple[bool, int, int]]:
-    """Modes reported permanently set (3) or reset (4); "?n" names a private mode."""
-    return frozenset((mode.startswith("?"), int(mode.lstrip("?")), status) for mode in modes)
+# xterm resources the chrome carries out.
+XTERM_CHROME_RESOURCES = frozenset({
+    XTERM_SCROLLBAR, XTERM_FONT_SHIFTING, XTERM_SCROLL_ON_OUTPUT, XTERM_SCROLL_ON_KEY, XTERM_FAST_SCROLL,
+    XTERM_KEEP_SELECTION, XTERM_SELECT_TO_CLIPBOARD, XTERM_KEEP_CLIPBOARD,
+})  # fmt: skip
+
+# Each model's repertoire: the modes its documentation lists that bittty implements.
+# What the VT100 and its successors share.
+_DEC_BASE_MODES = frozenset({LNM, DECCKM, DECANM, DECCOLM, DECSCLM, DECSCNM, DECOM, DECAWM, DECARM})
+VT100_MODES = _DEC_BASE_MODES | {DECINLM}  # its successors never list interlace
+VT102_MODES = _DEC_BASE_MODES | {IRM}
+VT220_MODES = VT102_MODES | {KAM, SRM, DECTCEM, DECNRCM}
+VT320_MODES = VT220_MODES | {DECNKM}
+VT420_MODES = VT320_MODES | {DECBKM, DECLRMM, DECPCCM}
+VT510_MODES = VT420_MODES | {
+    DECRLM, DECNCSM, DECCRTSM, DECAAM, DECCANSM, DECNULM, DECOSCNM, DECNUMLK, DECCAPSLK, DECKLHIM,
+}  # fmt: skip
+
+# xterm as Debian builds it (xterm 407): no HP or SCO function keys, and no DECNCSM.
+XTERM_MODES = XTERM_CHROME_RESOURCES | frozenset({
+    KAM, IRM, SRM, LNM, DECCKM, DECANM, XTERM_DECCOLM, DECSCLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10,
+    XTERM_CURSOR_BLINK, DECTCEM, XTERM_ALLOW_COLUMN, XTERM_MORE_FIX, DECNRCM, XTERM_MARGIN_BELL, XTERM_REVERSE_WRAP,
+    XTERM_ALT_SCREEN_47, DECNKM, DECBKM, DECLRMM, XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_FOCUS,
+    XTERM_MOUSE_UTF8, XTERM_MOUSE_SGR, XTERM_ALTERNATE_SCROLL, URXVT_MOUSE, XTERM_MOUSE_SGR_PIXELS,
+    XTERM_EIGHT_BIT_INPUT, XTERM_SPECIAL_MODIFIERS, XTERM_META_ESCAPE, XTERM_DELETE, XTERM_ALT_ESCAPE,
+    XTERM_BELL_URGENT, XTERM_BELL_RAISE, XTERM_EXTENDED_REVERSE_WRAP, XTERM_ALLOW_ALT_SCREEN, XTERM_ALT_SCREEN_1047,
+    XTERM_SAVE_CURSOR_1048, XTERM_ALT_SCREEN_1049, XTERM_TERMCAP_KEYS, XTERM_SUN_KEYS, XTERM_LEGACY_KEYS,
+    XTERM_VT220_KEYS, XTERM_BRACKETED_PASTE, XTERM_READLINE_QUOTING, XTERM_READLINE_NEWLINE,
+})  # fmt: skip
+
+LINUX_MODES = frozenset({
+    IRM, LNM, DECCKM, DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, DECTCEM, XTERM_MOUSE_NORMAL,
+})  # fmt: skip
+
+SCREEN_MODES = frozenset({
+    IRM, LNM, DECCKM, DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, DECTCEM, XTERM_ALT_SCREEN_47,
+    XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_MOUSE_SGR, XTERM_ALT_SCREEN_1047,
+    XTERM_SAVE_CURSOR_1048, XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE,
+})  # fmt: skip
+
+TMUX_MODES = frozenset({
+    IRM, DECCKM, TMUX_DECCOLM, DECOM, DECAWM, XTERM_CURSOR_BLINK, DECTCEM, XTERM_ALT_SCREEN_47, XTERM_MOUSE_NORMAL,
+    XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_FOCUS, XTERM_MOUSE_UTF8, XTERM_MOUSE_SGR, XTERM_ALT_SCREEN_1047,
+    XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE, SYNC_OUTPUT,
+})  # fmt: skip
+
+URXVT_MODES = frozenset({
+    IRM, LNM, DECCKM, DECANM, XTERM_DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, XTERM_CURSOR_BLINK, DECTCEM,
+    XTERM_ALLOW_COLUMN, XTERM_ALT_SCREEN_47, DECNKM, DECBKM, XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY,
+    XTERM_FOCUS, XTERM_MOUSE_UTF8, XTERM_MOUSE_SGR, URXVT_MOUSE, XTERM_ALT_SCREEN_1047, XTERM_SAVE_CURSOR_1048,
+    XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE,
+})  # fmt: skip
+
+VTE_MODES = frozenset({
+    IRM, DECCKM, XTERM_DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, DECTCEM, XTERM_ALLOW_COLUMN,
+    XTERM_ALT_SCREEN_47, DECNKM, DECLRMM, XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_FOCUS,
+    XTERM_MOUSE_SGR, XTERM_ALTERNATE_SCROLL, XTERM_META_ESCAPE, XTERM_ALT_SCREEN_1047, XTERM_SAVE_CURSOR_1048,
+    XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE,
+})  # fmt: skip
+
+KITTY_MODES = frozenset({
+    IRM, LNM, DECCKM, KITTY_DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_CURSOR_BLINK, DECTCEM, XTERM_ALT_SCREEN_47,
+    XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_FOCUS, XTERM_MOUSE_UTF8, XTERM_MOUSE_SGR,
+    URXVT_MOUSE, XTERM_ALT_SCREEN_1047, XTERM_SAVE_CURSOR_1048, XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE,
+    SYNC_OUTPUT,
+})  # fmt: skip
+
+# The native model keeps bittty extensions separate from the xterm profile. It relays pastes
+# as the outer terminal gave them, so it has none of xterm's readline paste modes.
+BITTTY_MODES = XTERM_MODES - {XTERM_READLINE_QUOTING, XTERM_READLINE_NEWLINE} | frozenset({
+    DECARM, DECRLM, DECNCSM, DECAAM, DECCANSM, DECNULM, DECNUMLK, DECCAPSLK, DECKLHIM, XTERM_HP_KEYS, XTERM_SCO_KEYS,
+    SYNC_OUTPUT, GRAPHEME_CLUSTERING, TEXT_REFLOW, INBAND_RESIZE, MINTTY_APPLICATION_ESCAPE, MINTTY_ESCAPE_FS,
+    AMBIGUOUS_WIDTH,
+})  # fmt: skip
+
+
+def _fixed(status: int, *modes: ModeSpec) -> dict[ModeSpec, int]:
+    """Modes the host cannot change, reporting this DECRQM status."""
+    return dict.fromkeys(modes, status)
 
 
 # The ECMA-48 modes DEC terminals (and xterm) never implemented: GATM, SRTM, VEM, HEM, PUM,
 # FEAM, FETM, MATM, TTM, SATM, TSM and EBM, permanently reset (VT420 user guide table 9-2).
 # CRM (show controls): "The host cannot change the setting of CRM. You can only change CRM
 # from set-up" (VT320 and VT420 user guides); bittty has no Set-Up, so it stays reset.
-SET_UP_CRM = _fixed(2, "3")
-UNIMPLEMENTED_ANSI_MODES = _fixed(4, "1", "5", "7", "10", "11", "13", "14", "15", "16", "17", "18", "19")
+SET_UP_CRM = _fixed(2, CRM)
+UNIMPLEMENTED_ANSI_MODES = _fixed(4, GATM, SRTM, VEM, HEM, PUM, FEAM, FETM, MATM, TTM, SATM, TSM, EBM)
 
 
 # The xterm resources it reports but the host cannot set: cursor blink, utf8, cjkWidth,
 # emojiWidth and privateWidth (xterm 407's values).
-XTERM_READ_ONLY_RESOURCES = _fixed(2, "?13", "?1021", "?1022") | _fixed(1, "?1020", "?1023")
+XTERM_READ_ONLY_RESOURCES = _fixed(2, XTERM_START_BLINK, XTERM_CJK_WIDTH, XTERM_EMOJI_WIDTH) | _fixed(
+    1, XTERM_UTF8, XTERM_PRIVATE_WIDTH
+)
+
+
+@dataclass(frozen=True)
+class Repertoire:
+    """A model's modes, in one place: those the host changes, how they power on, and those it cannot change."""
+
+    settable: frozenset[ModeSpec]  # the host sets and resets these (SM/RM, DECSET/DECRST)
+    # Set at power-on and RIS, against each mode's own default. One outside `settable` is a
+    # register the host can neither change nor ask about (the Linux console's Alt sends ESC).
+    power_on: frozenset[ModeSpec] = frozenset()
+    # Modes the host cannot change, by the DECRQM status they report: 1 or 2 for a setting
+    # made elsewhere (Set-Up, a resource), 3 permanently set, 4 permanently reset.
+    fixed: dict[ModeSpec, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -91,8 +288,6 @@ class Model:
     da1_response: str  # Primary Device Attributes (answer to CSI c)
     da2_response: str | None = None  # Secondary DA (CSI > c); None if unsupported
     da3_response: str | None = "\033P!|00000000\033\\"  # Tertiary DA (CSI = c); None if unsupported
-    # Backward-compatible subtractive override for custom Model callers.
-    unsupported_modes: frozenset[tuple[bool, int]] = frozenset()
     # Default colours (16 ANSI + fg/bg/cursor) this terminal presents.
     palette: PaletteDefaults = field(default=XTERM_PALETTE)
     # Charset designators this terminal recognises for SCS; None means "all".
@@ -101,9 +296,8 @@ class Model:
     color_depth: str = "truecolor"
     # How this terminal encodes function keys and keyboard modifiers.
     keymap: KeyMap = field(default=XTERM_KEYMAP)
-    # Semantic mode implementations this model assembles. Positive profiles
-    # allow different terminal families to give the same number different meanings.
-    mode_capabilities: frozenset[str] = BITTTY_MODE_CAPABILITIES
+    # The modes this terminal has; its options add to them (see settable_modes).
+    modes: Repertoire = Repertoire(BITTTY_MODES)
     # TERM-compatible name reported by XTGETTCAP; defaults to the model name.
     term_name: str | None = None
     # The terminfo entry the child is told it runs on (TERM); defaults to the model name.
@@ -116,9 +310,6 @@ class Model:
     # DEC hardware uses 0 for a valid DECRQSS request; modern emulators use 1.
     decrqss_valid_is_one: bool = True
     udk_capacity: int = 4096  # byte budget for downloaded function-key strings
-    # Private-mode registers this terminal sets at power-on (and RIS), beyond each mode's own
-    # default. A register outside the mode repertoire is fixed: the host cannot change it.
-    power_on_modes: frozenset[int] = frozenset()
     # DECSSDT at power-on and RIS (0 none, 1 indicator); the status line needs DEC_STATUS_LINE.
     status_line_type: int = 0
     # Bytes of macro memory (DECDMAC); None: no macro reports at all. xterm answers with none.
@@ -128,9 +319,6 @@ class Model:
     # The keyboard DSR's Ptyp for a VT and an enhanced PC layout; () is the VT220's report of
     # the language alone, and None no report at all.
     keyboard_types: tuple[int, ...] | None = None
-    # Modes the host cannot change, as (private, number, status): DECRQM reports them
-    # permanently set (3) or reset (4).
-    fixed_modes: frozenset[tuple[bool, int, int]] = frozenset()
     # Minutes without activity before the screen blanks at power-on; 0 never (the VT510's CRT saver).
     blank_timeout: int = 0
     # Whether resizing re-wraps soft-wrapped lines (VTE and kitty always do).
@@ -149,11 +337,9 @@ class Model:
         return {"TERM": self.term} | ({"COLORTERM": "truecolor"} if self.color_depth == "truecolor" else {})
 
     @property
-    def capabilities(self) -> frozenset[str]:
-        """Everything this terminal implements: its own repertoire plus its options."""
-        if not self.options:
-            return self.mode_capabilities
-        return self.mode_capabilities.union(*(option.mode_capabilities for option in self.options))
+    def settable_modes(self) -> frozenset[ModeSpec]:
+        """The modes the host may set and reset: the model's own plus its options'."""
+        return self.modes.settable.union(*(option.modes for option in self.options))
 
     @property
     def provides(self) -> frozenset[str]:
@@ -181,21 +367,24 @@ XTERM = Model(
     terminfo="xterm-256color",
     da1_response="\033[?62;1;6;8;9;15;18;21;22;23c",
     da2_response="\033[>1;10;0c",
-    mode_capabilities=XTERM_MODE_CAPABILITIES,
     options=frozenset({XTERM_PRINTER_PIPE, LOCATOR_PORT}),
     control_capabilities=EDITING
     | frozenset(
         {DEC_KEYBOARD_LEDS, DEC_USER_KEYS, XTERM_MODIFY_KEYS, XTERM_EXTRAS, DEC_DISPLAYED_EXTENT, DEC_EXTENDED_CPR}
         | {XTERM_PASTE}
     ),
-    power_on_modes=frozenset({1034}),  # eightBitInput
-    # Captured from xterm 407: DEC modes it knows but cannot change, and its one permanent set.
-    fixed_modes=UNIMPLEMENTED_ANSI_MODES
-    | _fixed(4, "?8", "?10", "?11", "?16", "?46", "?53", "?59", "?60", "?61", "?64", "?68", "?73", "?81")
-    | _fixed(3, "?14")
-    | _fixed(2, "3", "?80", "?8452")  # CRM, and the sixel modes of a build without sixel
-    | _fixed(1, "?1070")
-    | XTERM_READ_ONLY_RESOURCES,
+    modes=Repertoire(
+        XTERM_MODES,
+        power_on=frozenset({XTERM_EIGHT_BIT_INPUT}),
+        # Captured from xterm 407: DEC modes it knows but cannot change, and its one permanent set.
+        fixed=UNIMPLEMENTED_ANSI_MODES
+        | _fixed(4, DECARM, RXVT_TOOLBAR, DECLTM, DECEKEM, XTERM_LOGGING, DEC131TM, DECKKDM, DECHCCM, DECVCCM)
+        | _fixed(4, DECPCCM, DECKBUM, DECXRLM, DECKPM)
+        | _fixed(3, XTERM_BLINK_XOR)
+        | _fixed(2, CRM, DECSDM, SIXEL_SCROLL_RIGHT)  # CRM, and the sixel modes of a build without sixel
+        | _fixed(1, XTERM_PRIVATE_COLOR_REGISTERS)
+        | XTERM_READ_ONLY_RESOURCES,
+    ),
     # The sets of xterm's default VT4xx level (charproc.c scs_table): not the VT100's
     # alternate ROMs nor JIS Roman, nor the VT5xx sets.
     charsets=frozenset(
@@ -213,7 +402,6 @@ BITTTY = Model(
     da1_response="\033[?62;1;2;6;8;9;15;18;21;22;23c",
     term_name="xterm",
     da2_response=XTERM.da2_response,
-    mode_capabilities=BITTTY_MODE_CAPABILITIES,
     keymap=BITTTY_KEYMAP,
     options=frozenset({VT510_PRINTER_PORT, VT510_COMM_PORTS, LOCATOR_PORT}),
     control_capabilities=EDITING
@@ -233,8 +421,11 @@ BITTTY = Model(
             DEC_EXTENDED_CPR,
         }
     ),
-    power_on_modes=frozenset({1036, 1039, 2028}),  # Alt and Meta send ESC; text reflow
-    fixed_modes=XTERM_READ_ONLY_RESOURCES,
+    modes=Repertoire(
+        BITTTY_MODES,
+        power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE, TEXT_REFLOW}),
+        fixed=XTERM_READ_ONLY_RESOURCES,
+    ),
     macro_space=6144,
     upss="%5",
     keyboard_types=(4, 5),
@@ -245,7 +436,7 @@ VT100 = Model(
     da1_response="\033[?1;2c",  # VT100 with Advanced Video Option
     da2_response=None,  # secondary DA was introduced with the VT220
     da3_response=None,
-    mode_capabilities=VT100_MODE_CAPABILITIES,
+    modes=Repertoire(VT100_MODES),
     # VT100 knows ASCII, UK, DEC Special Graphics and the alternate ROM sets;
     # DEC Supplemental and the national replacement sets arrived with the VT220.
     charsets=frozenset({"B", "A", "0", "1", "2"}),
@@ -259,7 +450,7 @@ VT102 = Model(
     da1_response="\033[?6c",  # VT102 user guide
     da2_response=None,
     da3_response=None,
-    mode_capabilities=VT102_MODE_CAPABILITIES,
+    modes=Repertoire(VT102_MODES),
     charsets=VT100.charsets,
     color_depth="monochrome",
     keymap=VT100_KEYMAP,
@@ -272,7 +463,7 @@ VT220 = Model(
     da1_response="\033[?62;1;2;6;8;9c",
     da2_response="\033[>1;10;0c",
     da3_response=None,
-    mode_capabilities=VT220_MODE_CAPABILITIES,
+    modes=Repertoire(VT220_MODES),
     # VT220 adds DEC Supplemental ("<") and the national replacement sets over
     # the VT100, but DEC Technical (">") is a later (VT240/VT330) charset.
     charsets=frozenset(
@@ -294,7 +485,6 @@ VT320 = Model(
     da1_response="\033[?63;1;2;6;8;9c",
     da2_response="\033[>24;10;0c",
     da3_response=None,
-    mode_capabilities=VT320_MODE_CAPABILITIES,
     charsets=VT220.charsets | {"%5", ">", "96A", "9", "`", "%6"},
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
@@ -303,15 +493,13 @@ VT320 = Model(
     decrqss_valid_is_one=False,
     upss="%5",
     keyboard_types=(),  # the language alone, as the VT220 reports it
-    fixed_modes=_fixed(4, "10") | SET_UP_CRM,  # HEM
-    power_on_modes=frozenset({4}),  # smooth scroll
+    modes=Repertoire(VT320_MODES, power_on=frozenset({DECSCLM}), fixed=_fixed(4, HEM) | SET_UP_CRM),
 )
 
 VT420 = Model(
     name="vt420",
     da1_response="\033[?64;1;2;6;8;9;15;18;21c",  # not 19: bittty has one session
     da2_response="\033[>41;10;0c",
-    mode_capabilities=VT420_MODE_CAPABILITIES,
     charsets=VT320.charsets,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
@@ -330,8 +518,9 @@ VT420 = Model(
     keyboard_types=(1, 1),  # LK401
     macro_space=6144,  # the VT510's figure: the VT420 guide does not give one
     page_memory=((24, 6), (25, 5), (36, 4), (48, 3), (72, 2)),  # a single session
-    fixed_modes=UNIMPLEMENTED_ANSI_MODES | SET_UP_CRM | _fixed(4, "?60"),  # DECHCCM
-    power_on_modes=frozenset({4}),  # smooth scroll
+    modes=Repertoire(
+        VT420_MODES, power_on=frozenset({DECSCLM}), fixed=UNIMPLEMENTED_ANSI_MODES | SET_UP_CRM | _fixed(4, DECHCCM)
+    ),
 )
 
 VT510 = Model(
@@ -339,7 +528,6 @@ VT510 = Model(
     da1_response="\033[?64;1;2;7;8;9;15;18;21;44;45;46c",
     da2_response="\033[>61;10;0c",
     da3_response=None,
-    mode_capabilities=VT510_MODE_CAPABILITIES,
     charsets=VT220.charsets
     | {"%5", ">", "f", "9", "`", "96A", "96B", "96F", "96H", "96L", "96M"}
     | {"&4", '"?', '"4', "%0", '">', "%=", "&5", "%3", "%2"},  # the VT5xx sets
@@ -363,8 +551,9 @@ VT510 = Model(
     decrqss_valid_is_one=False,
     status_line_type=1,  # the indicator, the Set-Up default
     page_memory=((24, 3), (25, 2), (36, 2)),  # DECSLPP; any other page size is a single page
-    fixed_modes=UNIMPLEMENTED_ANSI_MODES | SET_UP_CRM | _fixed(4, "?60"),  # as the VT420
-    power_on_modes=frozenset({4}),  # smooth scroll
+    modes=Repertoire(
+        VT510_MODES, power_on=frozenset({DECSCLM}), fixed=UNIMPLEMENTED_ANSI_MODES | SET_UP_CRM | _fixed(4, DECHCCM)
+    ),
     macro_space=6144,  # "6 Kbytes of memory available for the storage of macros"
     upss="%5",
     keyboard_types=(4, 5),  # LK450, PCXAL
@@ -377,12 +566,13 @@ LINUX = Model(
     da1_response="\033[?6c",  # the linux console identifies as a VT102
     da2_response=None,
     da3_response=None,
-    mode_capabilities=LINUX_MODE_CAPABILITIES,
     charsets=frozenset({"B", "A", "0", "U"}),
     color_depth="256",
     palette=VGA_PALETTE,
     keymap=LINUX_KEYMAP,
-    power_on_modes=frozenset({1036, 1039}),  # keyboard.c KBD_DEFMODE sets VC_META: Alt sends ESC
+    modes=Repertoire(
+        LINUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
+    ),  # keyboard.c KBD_DEFMODE sets VC_META: Alt sends ESC
 )
 
 # GNU screen — a VT100+AVO emulator; keymap and colours from terminfo (screen-256color).
@@ -393,7 +583,7 @@ SCREEN = Model(
     da1_response="\033[?1;2c",
     da2_response="\033[>83;0;0c",
     da3_response=None,
-    mode_capabilities=SCREEN_MODE_CAPABILITIES,
+    modes=Repertoire(SCREEN_MODES),
     color_depth="256",
     keymap=SCREEN_KEYMAP,
 )
@@ -405,10 +595,11 @@ TMUX = Model(
     da1_response="\033[?1;2;4c",
     da2_response="\033[>84;0;0c",
     da3_response=None,
-    mode_capabilities=TMUX_MODE_CAPABILITIES,
     color_depth="256",
     keymap=TMUX_KEYMAP,
-    power_on_modes=frozenset({1036, 1039}),  # Alt/Meta is always an ESC prefix
+    modes=Repertoire(
+        TMUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
+    ),  # Alt/Meta is always an ESC prefix
 )
 
 # rxvt-unicode — keymap and colours from terminfo (rxvt-unicode-256color). DA1 is VT100+AVO;
@@ -419,7 +610,7 @@ URXVT = Model(
     da1_response="\033[?1;2c",
     da2_response="\033[>85;0;0c",
     da3_response=None,
-    mode_capabilities=URXVT_MODE_CAPABILITIES,
+    modes=Repertoire(URXVT_MODES),
     color_depth="256",
     keymap=URXVT_KEYMAP,
 )
@@ -433,7 +624,7 @@ GNOME = Model(
     da1_response="\033[?61;1;21;22;28c",
     da2_response="\033[>61;8400;1c",
     da3_response=None,
-    mode_capabilities=VTE_MODE_CAPABILITIES,
+    modes=Repertoire(VTE_MODES),
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
     reflows=True,
@@ -448,12 +639,13 @@ KITTY = Model(
     da1_response="\033[?62;52;c",
     da2_response="\033[>1;4000;45c",
     da3_response=None,
-    mode_capabilities=KITTY_MODE_CAPABILITIES,
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
     control_capabilities=EDITING | {KITTY_KEYBOARD},
     reflows=True,
-    power_on_modes=frozenset({1036, 1039}),  # legacy text keys: Alt sends ESC
+    modes=Repertoire(
+        KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
+    ),  # legacy text keys: Alt sends ESC
 )
 
 DEFAULT = BITTTY

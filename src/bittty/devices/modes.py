@@ -1,14 +1,23 @@
-"""Declarative ANSI/DEC modes resolved through model capability profiles."""
+"""The modes: every ANSI and DEC private mode bittty knows, and the device that keeps them.
+
+A mode is set and reset with SM/RM (ANSI) or DECSET/DECRST (private), and asked about with
+DECRQM. Each one is a ModeSpec below: its number, who defined it, what it means and what
+setting it does. A spec is the mode's identity; a model's repertoire (model.py) is a set of
+them. Mode numbers are not unique across terminal families, so several specs can share a
+number (DECCOLM has four), and a model may hold only one of them.
+
+A spec with no behaviour is a mode bittty knows of but does not implement: it is recorded so
+that the mode table (docs/DEC_private.md, generated from this module) is complete, and so a
+model can name it among the modes it reports but the host cannot change.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import Enum
-from operator import attrgetter
 from typing import TYPE_CHECKING
 
-from .. import mode_profiles as mp
 from ..keyboard.styles import KeyboardStyle
 from ..operations import Operation
 from ..present import (
@@ -29,22 +38,6 @@ from .base import Device
 
 if TYPE_CHECKING:
     from .board import Board
-
-
-class ModeEffect(Enum):
-    """Derived chrome state that may need reconciliation after a mode change."""
-
-    MOUSE_CAPTURE = "mouse-capture"
-    CURSOR = "cursor"
-    CURSOR_BLINK = "cursor-blink"
-    REVERSE = "reverse"
-    SYNC = "sync"
-    WIDTH = "width"
-    GRAPHEME = "grapheme"
-    KEYBOARD_LOCK = "keyboard-lock"
-    KEYBOARD_INDICATOR = "keyboard-indicator"
-    CHROME_RESOURCES = "chrome-resources"
-    SMOOTH_SCROLL = "smooth-scroll"
 
 
 class MouseProtocol(Enum):
@@ -68,29 +61,36 @@ class MouseEncoding(Enum):
     URXVT = "urxvt"
 
 
-DefaultValue = bool | Callable[["ModeDevice"], bool]
+# What the chrome is told when a mode changes: the event for the current state, or None
+# when this terminal has nothing to say. See the tell_* functions below.
+Tell = Callable[["ModeDevice"], PresentEvent | None]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class ModeSpec:
-    """One semantic capability and its numbered representation."""
+    """One mode: its number, who defined it, what it means, and what setting it does."""
 
-    capability: str
     number: int
-    private: bool
-    attr: str | None = None  # device flag this mode drives, if any
-    default: DefaultValue = False  # underlying attr value at power-on
+    origin: str  # who defined it: ECMA-48, DEC, xterm, rxvt, ...
+    description: str
+    attr: str | None = None  # the device register this mode drives, if any
+    private: bool = True
+    default: bool = False  # the register's value at power-on
     invert: bool = False  # "set" stores the negation (modes 12, 66)
-    queryable: bool = False  # DECRQM reports this mode's state
     apply_fn: Callable[[ModeDevice, bool], None] | None = None  # side effect
     status_fn: Callable[[ModeDevice], int] | None = None  # custom DECRQM status
-    effects: frozenset[ModeEffect] = frozenset()
-    save_fn: Callable[[ModeDevice], None] | None = None
+    tells: Tell | None = None  # what the chrome hears when it changes
+    save_fn: Callable[[ModeDevice], None] | None = None  # XTSAVE, for a mode that is an action
     restore_fn: Callable[[ModeDevice], None] | None = None
 
     @property
     def key(self) -> tuple[bool, int]:
         return (self.private, self.number)
+
+    @property
+    def implemented(self) -> bool:
+        """Whether setting it does something; otherwise bittty only knows of it."""
+        return (self.attr, self.apply_fn, self.status_fn) != (None, None, None)
 
     def apply(self, device: ModeDevice, value: bool) -> None:
         if self.attr is not None:
@@ -102,9 +102,63 @@ class ModeSpec:
         """DECRQM status: 1 = set, 2 = reset, 0 = not recognised."""
         if self.status_fn is not None:
             return self.status_fn(device)
-        if self.queryable and self.attr is not None:
+        if self.attr is not None:
             return 1 if getattr(device, self.attr) != self.invert else 2
         return 0
+
+
+# --- what the chrome is told --- #
+
+
+def tell_mouse_capture(device: ModeDevice) -> MouseCaptureChanged:
+    return MouseCaptureChanged(device.board.mouse.capture())
+
+
+def tell_cursor_visibility(device: ModeDevice) -> CursorVisibilityChanged:
+    return CursorVisibilityChanged(device.cursor_visible)
+
+
+def tell_cursor_blink(device: ModeDevice) -> CursorBlinkChanged:
+    return CursorBlinkChanged(device.cursor_blinking)
+
+
+def tell_reverse_screen(device: ModeDevice) -> ReverseScreenChanged:
+    return ReverseScreenChanged(device.reverse_screen)
+
+
+def tell_sync_output(device: ModeDevice) -> SyncOutputChanged:
+    return SyncOutputChanged(device.synchronized_output)
+
+
+def tell_ambiguous_width(device: ModeDevice) -> AmbiguousWidthChanged | None:
+    """1 or 2, on a terminal with mode 8840; nothing on one that cannot change it."""
+    if not device.recognizes(True, 8840):
+        return None
+    return AmbiguousWidthChanged(2 if _ambiguous_width_double(device) else 1)
+
+
+def tell_grapheme_clustering(device: ModeDevice) -> GraphemeClusteringChanged:
+    return GraphemeClusteringChanged(device.grapheme_clustering)
+
+
+def tell_keyboard_lock(device: ModeDevice) -> KeyboardLockChanged:
+    return KeyboardLockChanged(device.keyboard_locked)
+
+
+def tell_keyboard_indicators(device: ModeDevice) -> KeyboardIndicatorChanged | None:
+    """The keyboard LEDs (num, caps, scroll); nothing on a terminal with no LEDs to speak of."""
+    keyboard = device.board.keyboard
+    if not keyboard.leds_fitted and not device.recognizes(True, 110):
+        return None
+    return KeyboardIndicatorChanged(*keyboard.indicator_lights())
+
+
+def tell_chrome_resources(device: ModeDevice) -> ChromeResourcesChanged:
+    return ChromeResourcesChanged(device.chrome_resources())
+
+
+def tell_smooth_scroll(device: ModeDevice) -> SmoothScrollChanged:
+    return SmoothScrollChanged(device.smooth_scroll)
 
 
 # --- side effects for modes that do more than flip a flag --- #
@@ -139,12 +193,11 @@ def _restore_keyboard_style(device: ModeDevice) -> None:
     device.board.keyboard.style = device.board.keyboard.saved_style
 
 
-def _keyboard_style(capability: str, number: int, style: KeyboardStyle) -> ModeSpec:
+def _keyboard_style(number: int, description: str, style: KeyboardStyle) -> ModeSpec:
     return ModeSpec(
-        capability,
         number,
-        True,
-        queryable=True,
+        "xterm",
+        description,
         apply_fn=lambda d, enabled: setattr(d.board.keyboard, "style", style if enabled else KeyboardStyle.DEFAULT),
         status_fn=_status_of(lambda d: d.board.keyboard.style is style),
         save_fn=_save_keyboard_style,
@@ -153,12 +206,13 @@ def _keyboard_style(capability: str, number: int, style: KeyboardStyle) -> ModeS
 
 
 def _mouse_mode(
-    capability: str,
     number: int,
+    origin: str,
+    description: str,
     attr: str,
     member: MouseProtocol | MouseEncoding,
     off: MouseProtocol | MouseEncoding,
-    effects: frozenset[ModeEffect],
+    tells: Tell | None,
 ) -> ModeSpec:
     """One of a mutually exclusive mouse selection: setting selects it, resetting deselects it only if selected."""
 
@@ -168,22 +222,33 @@ def _mouse_mode(
             setattr(mouse, attr, member if enabled else off)
 
     return ModeSpec(
-        capability,
         number,
-        True,
-        queryable=True,
+        origin,
+        description,
         apply_fn=apply,
         status_fn=_status_of(lambda device: getattr(device.board.mouse, attr) is member),
-        effects=effects,
+        tells=tells,
     )
 
 
-def _mouse_protocol(capability: str, number: int, protocol: MouseProtocol) -> ModeSpec:
-    return _mouse_mode(capability, number, "protocol", protocol, MouseProtocol.OFF, _MOUSE_EFFECT)
+def _mouse_protocol(number: int, description: str, protocol: MouseProtocol) -> ModeSpec:
+    return _mouse_mode(number, "xterm", description, "protocol", protocol, MouseProtocol.OFF, tell_mouse_capture)
 
 
-def _mouse_encoding(capability: str, number: int, encoding: MouseEncoding) -> ModeSpec:
-    return _mouse_mode(capability, number, "encoding", encoding, MouseEncoding.LEGACY, frozenset())
+def _mouse_encoding(number: int, origin: str, description: str, encoding: MouseEncoding) -> ModeSpec:
+    return _mouse_mode(number, origin, description, "encoding", encoding, MouseEncoding.LEGACY, None)
+
+
+def _chrome_resource(number: int, origin: str, description: str, name: str, default: bool) -> ModeSpec:
+    """An xterm resource the chrome carries out: the board keeps it, reports it and tells the chrome."""
+    return ModeSpec(
+        number,
+        origin,
+        description + " (a chrome resource: kept, reported and passed to the chrome)",
+        "chrome_" + name.replace("-", "_"),
+        default=default,
+        tells=tell_chrome_resources,
+    )
 
 
 def _set_delete_mode(device: ModeDevice, value: bool) -> None:
@@ -306,9 +371,6 @@ def _crt_saver(device: ModeDevice, value: bool) -> None:
     device.board.console.blank_timeout = 30 if value else 0
 
 
-_crt_saver_status = _status_of(lambda device: bool(device.board.console.blank_timeout))
-
-
 def _ambiguous_width(device: ModeDevice, value: bool) -> None:
     device.board.blitter.set_ambiguous_width(2 if value else 1)
 
@@ -329,14 +391,8 @@ def _ignore_null(device: ModeDevice, value: bool) -> None:
     device.board.printer.set_ignore_null(value)
 
 
-_ignore_null_status = _status_of(lambda device: device.board.printer.configuration.ignore_null)
-
-
 def _conceal_answerback(device: ModeDevice, value: bool) -> None:
     device.board.console.set_answerback_concealed(value)
-
-
-_conceal_answerback_status = _status_of(lambda device: device.board.console.answerback_concealed)
 
 
 def _inband_resize(device: ModeDevice, value: bool) -> None:
@@ -348,336 +404,342 @@ def _margin_bell(device: ModeDevice, value: bool) -> None:
     device.board.console.reset_margin_bell()
 
 
-_MOUSE_EFFECT = frozenset({ModeEffect.MOUSE_CAPTURE})
+# --- ANSI modes (ECMA-48), set with SM and reset with RM --- #
+# Autowrap and cursor visibility are DEC *private* 7 and 25, not ANSI.
 
-# Every implemented semantic capability. Models select these by capability ID.
-MODE_SPECS: tuple[ModeSpec, ...] = (
-    # ANSI modes (autowrap and cursor visibility are DEC *private* 7/25, not ANSI)
-    ModeSpec(
-        mp.ANSI_KEYBOARD_ACTION,
-        2,
-        False,
-        "keyboard_locked",
-        queryable=True,
-        effects=frozenset({ModeEffect.KEYBOARD_LOCK}),
-    ),
-    ModeSpec(mp.ANSI_INSERT, 4, False, "insert_mode", queryable=True),
-    ModeSpec(mp.ANSI_SEND_RECEIVE, 12, False, "local_echo", invert=True, queryable=True),
-    ModeSpec(mp.ANSI_NEWLINE, 20, False, "linefeed_newline_mode", queryable=True),
-    # DEC private modes
-    ModeSpec(mp.DEC_CURSOR_APPLICATION, 1, True, "cursor_application_mode", queryable=True),
-    ModeSpec(mp.DEC_ANSI, 2, True, "ansi_mode", default=True, queryable=True, apply_fn=_decanm),
-    ModeSpec(mp.DEC_COLUMN_MODE, 3, True, apply_fn=_dec_deccolm, status_fn=_column_status),
-    ModeSpec(mp.XTERM_COLUMN_MODE, 3, True, apply_fn=_xterm_deccolm, status_fn=_column_status),
-    ModeSpec(mp.TMUX_COLUMN_MODE, 3, True, apply_fn=_tmux_deccolm, status_fn=_tmux_column_status),
-    ModeSpec(
-        mp.KITTY_COLUMN_MODE,
-        3,
-        True,
-        "column_mode",
-        queryable=True,
-        apply_fn=_kitty_deccolm,
-    ),
-    ModeSpec(
-        mp.DEC_REVERSE_SCREEN,
-        5,
-        True,
-        "reverse_screen",
-        queryable=True,
-        effects=frozenset({ModeEffect.REVERSE}),
-    ),
-    ModeSpec(
-        mp.DEC_SMOOTH_SCROLL, 4, True, "smooth_scroll", queryable=True, effects=frozenset({ModeEffect.SMOOTH_SCROLL})
-    ),
-    ModeSpec(mp.DEC_ORIGIN, 6, True, "origin_mode", queryable=True),
-    ModeSpec(mp.DEC_RIGHT_TO_LEFT, 34, True, "right_to_left", queryable=True, apply_fn=_right_to_left),
-    # CRT settings the chrome carries out; it reads them here and from board.console.blank_timeout.
-    ModeSpec(mp.DEC_INTERLACE, 9, True, "interlace", queryable=True),
-    ModeSpec(mp.DEC_CRT_SAVER, 97, True, apply_fn=_crt_saver, status_fn=_crt_saver_status),
-    ModeSpec(mp.DEC_OVERSCAN, 106, True, "overscan", queryable=True),
-    ModeSpec(mp.DEC_AUTOWRAP, 7, True, "auto_wrap", default=True, queryable=True),
-    ModeSpec(mp.DEC_AUTO_REPEAT, 8, True, "auto_repeat", default=True, queryable=True),
-    ModeSpec(mp.MINTTY_APPLICATION_ESCAPE, 7727, True, "application_escape", queryable=True),
-    ModeSpec(mp.MINTTY_ESCAPE_FS, 7728, True, "escape_sends_fs", queryable=True),
-    _mouse_protocol(mp.XTERM_MOUSE_X10, 9, MouseProtocol.X10),
-    ModeSpec(
-        mp.XTERM_CURSOR_BLINK,
-        12,
-        True,
-        "cursor_blinking",
-        queryable=True,
-        effects=frozenset({ModeEffect.CURSOR_BLINK}),
-    ),
-    ModeSpec(mp.DEC_PRINT_FORM_FEED, 18, True, **_register(_printer, "print_form_feed")),
-    ModeSpec(mp.DEC_PRINT_EXTENT, 19, True, **_register(_printer, "print_extent")),
-    ModeSpec(
-        mp.DEC_CURSOR_VISIBLE,
-        25,
-        True,
-        "cursor_visible",
-        default=True,
-        queryable=True,
-        effects=frozenset({ModeEffect.CURSOR}),
-    ),
-    ModeSpec(mp.DEC_NATIONAL_CHARSET, 42, True, "national_charset_mode", queryable=True),
-    ModeSpec(mp.XTERM_MARGIN_BELL, 44, True, "margin_bell", queryable=True, apply_fn=_margin_bell),
-    # xterm's curses workaround (the more(1) fix): xterm 407 keeps and reports it, and nothing reads it.
-    ModeSpec(mp.XTERM_MORE_FIX, 41, True, "more_fix", queryable=True),
-    ModeSpec(mp.XTERM_REVERSE_WRAP, 45, True, "reverse_wraparound", queryable=True),
-    ModeSpec(
-        mp.XTERM_ALT_SCREEN_47,
-        47,
-        True,
-        apply_fn=_alt_screen,
-        status_fn=_alt_screen_status,
-        effects=_MOUSE_EFFECT,
-    ),
-    ModeSpec(mp.DEC_NUMERIC_KEYPAD, 66, True, "numeric_keypad", default=True, invert=True, queryable=True),
-    ModeSpec(mp.DEC_BACKARROW, 67, True, "backarrow_key_sends_bs", queryable=True),
-    ModeSpec(
-        mp.DEC_LEFT_RIGHT_MARGINS,
-        69,
-        True,
-        "left_right_margin_mode",
-        queryable=True,
-        apply_fn=_declrmm,
-    ),
-    ModeSpec(
-        mp.DEC_PAGE_COUPLING,
-        64,
-        True,
-        "page_cursor_coupling",
-        default=True,
-        queryable=True,
-        apply_fn=_page_coupling,
-    ),
-    ModeSpec(mp.DEC_TRANSMIT_RATE_LIMIT, 73, True, **_host_line_mode("rate_limited")),
-    ModeSpec(mp.DEC_NO_CLEAR_COLUMN, 95, True, "no_clear_column_mode", queryable=True),
-    ModeSpec(mp.DEC_AUTO_ANSWERBACK, 100, True, "auto_answerback", queryable=True),
-    ModeSpec(mp.DEC_MODEM_CONTROL, 99, True, **_host_line_mode("modem_control")),
-    ModeSpec(
-        mp.DEC_CONCEAL_ANSWERBACK,
-        101,
-        True,
-        apply_fn=_conceal_answerback,
-        status_fn=_conceal_answerback_status,
-    ),
-    # The printer configuration holds this one; the printer's reset clears it on DECSTR too.
-    ModeSpec(mp.DEC_IGNORE_NULL, 102, True, apply_fn=_ignore_null, status_fn=_ignore_null_status),
-    ModeSpec(mp.DEC_HALF_DUPLEX, 103, True, **_host_line_mode("half_duplex")),
-    # Keyboard indicators: 108/109 are keyboard state the host may drive; 110
-    # selects whether the LEDs show that state or DECLL-loaded host indications.
-    ModeSpec(
-        mp.DEC_NUMLOCK,
-        108,
-        True,
-        "num_lock_mode",
-        queryable=True,
-        effects=frozenset({ModeEffect.KEYBOARD_INDICATOR}),
-    ),
-    ModeSpec(
-        mp.DEC_CAPSLOCK,
-        109,
-        True,
-        "caps_lock_mode",
-        queryable=True,
-        effects=frozenset({ModeEffect.KEYBOARD_INDICATOR}),
-    ),
-    ModeSpec(
-        mp.DEC_LED_HOST_INDICATOR,
-        110,
-        True,
-        "led_host_indicator_mode",
-        queryable=True,
-        effects=frozenset({ModeEffect.KEYBOARD_INDICATOR}),
-    ),
-    _mouse_protocol(mp.XTERM_MOUSE_NORMAL, 1000, MouseProtocol.NORMAL),
-    ModeSpec(mp.XTERM_FOCUS, 1004, True, "focus_reporting", queryable=True),
-    _mouse_protocol(mp.XTERM_MOUSE_BUTTON, 1002, MouseProtocol.BUTTON),
-    _mouse_protocol(mp.XTERM_MOUSE_ANY, 1003, MouseProtocol.ANY),
-    _mouse_encoding(mp.XTERM_MOUSE_UTF8, 1005, MouseEncoding.UTF8),
-    _mouse_encoding(mp.XTERM_MOUSE_SGR, 1006, MouseEncoding.SGR),
-    _mouse_encoding(mp.XTERM_MOUSE_SGR_PIXELS, 1016, MouseEncoding.SGR_PIXELS),
-    ModeSpec(
-        mp.XTERM_ALTERNATE_SCROLL,
-        1007,
-        True,
-        "alternate_scroll_mode",
-        queryable=True,
-        effects=_MOUSE_EFFECT,
-    ),
-    _mouse_encoding(mp.URXVT_MOUSE, 1015, MouseEncoding.URXVT),
-    ModeSpec(mp.XTERM_EIGHT_BIT_INPUT, 1034, True, "eight_bit_input", queryable=True),
-    ModeSpec(
-        mp.XTERM_SPECIAL_MODIFIERS,
-        1035,
-        True,
-        "special_modifiers",
-        default=True,
-        queryable=True,
-    ),
-    ModeSpec(mp.XTERM_META_ESCAPE, 1036, True, "meta_sends_escape", queryable=True),
-    # A keyboard setting in xterm, not terminal state: RIS and DECSTR keep it.
-    ModeSpec(
-        mp.XTERM_DELETE,
-        1037,
-        True,
-        queryable=True,
-        apply_fn=_set_delete_mode,
-        status_fn=_status_of(lambda d: d.board.keyboard.delete_sends_del),
-        save_fn=_save_delete,
-        restore_fn=_restore_delete,
-    ),
-    ModeSpec(mp.XTERM_ALT_ESCAPE, 1039, True, "alt_sends_escape", queryable=True),
-    ModeSpec(mp.XTERM_BELL_URGENT, 1042, True, "bell_urgent", queryable=True),
-    ModeSpec(mp.XTERM_BELL_RAISE, 1043, True, "bell_raise", queryable=True),
-    ModeSpec(
-        mp.XTERM_ALT_SCREEN_1047,
-        1047,
-        True,
-        apply_fn=_alt_screen,
-        status_fn=_alt_screen_status,
-        effects=_MOUSE_EFFECT,
-    ),
-    ModeSpec(
-        mp.XTERM_SAVE_CURSOR_1048,
-        1048,
-        True,
-        apply_fn=_save_restore_cursor,
-        save_fn=_save_cursor_mode,
-        restore_fn=_restore_cursor_mode,
-    ),
-    ModeSpec(
-        mp.XTERM_ALT_SCREEN_1049,
-        1049,
-        True,
-        apply_fn=_alt_screen_and_cursor,
-        status_fn=_alt_screen_status,
-        effects=_MOUSE_EFFECT,
-    ),
-    # Extended modes with implemented board or chrome behaviour.
-    ModeSpec(mp.XTERM_ALLOW_COLUMN, 40, True, "allow_column_mode", queryable=True),
-    ModeSpec(mp.XTERM_EXTENDED_REVERSE_WRAP, 1045, True, "extended_reverse_wraparound", queryable=True),
-    ModeSpec(
-        mp.XTERM_ALLOW_ALT_SCREEN,
-        1046,
-        True,
-        "allow_alt_screen",
-        default=True,
-        queryable=True,
-        apply_fn=_allow_alt_screen,
-        effects=_MOUSE_EFFECT,
-    ),
-    ModeSpec(mp.XTERM_BRACKETED_PASTE, 2004, True, "bracketed_paste", queryable=True),
-    ModeSpec(
-        mp.INBAND_RESIZE,
-        2048,
-        True,
-        "inband_resize",
-        queryable=True,
-        apply_fn=_inband_resize,
-    ),
-    ModeSpec(
-        mp.XTERM_SYNC_OUTPUT,
-        2026,
-        True,
-        "synchronized_output",
-        queryable=True,
-        effects=frozenset({ModeEffect.SYNC}),
-    ),
-    ModeSpec(
-        mp.UNICODE_GRAPHEME_CLUSTERING,
-        2027,
-        True,
-        "grapheme_clustering",
-        queryable=True,
-        apply_fn=_grapheme_clustering,
-        effects=frozenset({ModeEffect.GRAPHEME}),
-    ),
-    ModeSpec(
-        mp.UNICODE_AMBIGUOUS_WIDTH,
-        8840,
-        True,
-        apply_fn=_ambiguous_width,
-        status_fn=_status_of(_ambiguous_width_double),
-        effects=frozenset({ModeEffect.WIDTH}),
-    ),
+GATM = ModeSpec(1, "ECMA-48", "GATM - Guarded Area Transfer Mode", private=False)
+KAM = ModeSpec(
+    2,
+    "ECMA-48",
+    "KAM - Keyboard Action Mode (locks the keyboard)",
+    "keyboard_locked",
+    private=False,
+    tells=tell_keyboard_lock,
 )
+CRM = ModeSpec(3, "ECMA-48", "CRM - Control Representation Mode (show controls; DEC: Set-Up only)", private=False)
+IRM = ModeSpec(4, "ECMA-48", "IRM - Insertion Replacement Mode", "insert_mode", private=False)
+SRTM = ModeSpec(5, "ECMA-48", "SRTM - Status Report Transfer Mode", private=False)
+ERM = ModeSpec(6, "ECMA-48", "ERM - Erasure Mode", private=False)
+VEM = ModeSpec(7, "ECMA-48", "VEM - Line Editing Mode", private=False)
+BDSM = ModeSpec(8, "ECMA-48", "BDSM - Bi-Directional Support Mode", private=False)
+DCSM = ModeSpec(9, "ECMA-48", "DCSM - Device Component Select Mode", private=False)
+HEM = ModeSpec(10, "ECMA-48", "HEM - Character Editing Mode", private=False)
+PUM = ModeSpec(11, "ECMA-48", "PUM - Positioning Unit Mode", private=False)
+SRM = ModeSpec(12, "ECMA-48", "SRM - Send/Receive Mode (reset: local echo)", "local_echo", private=False, invert=True)
+FEAM = ModeSpec(13, "ECMA-48", "FEAM - Format Effector Action Mode", private=False)
+FETM = ModeSpec(14, "ECMA-48", "FETM - Format Effector Transfer Mode", private=False)
+MATM = ModeSpec(15, "ECMA-48", "MATM - Multiple Area Transfer Mode", private=False)
+TTM = ModeSpec(16, "ECMA-48", "TTM - Transfer Termination Mode", private=False)
+SATM = ModeSpec(17, "ECMA-48", "SATM - Selected Area Transfer Mode", private=False)
+TSM = ModeSpec(18, "ECMA-48", "TSM - Tabulation Stop Mode", private=False)
+EBM = ModeSpec(19, "ECMA-48", "EBM - Editing Boundary Mode", private=False)
+LNM = ModeSpec(20, "ECMA-48", "LNM - Line Feed/New Line Mode", "linefeed_newline_mode", private=False)
+GRCM = ModeSpec(21, "ECMA-48", "GRCM - Graphic Rendition Combination Mode", private=False)
+ZDM = ModeSpec(22, "ECMA-48", "ZDM - Zero Default Mode", private=False)
 
 
-MODE_SPECS += (
-    ModeSpec(mp.CONTOUR_TEXT_REFLOW, 2028, True, "text_reflow", queryable=True),
-    ModeSpec(mp.XTERM_READLINE_QUOTING, 2005, True, "readline_quoting", queryable=True),
-    ModeSpec(mp.XTERM_READLINE_NEWLINE, 2006, True, "readline_newline", queryable=True),
-    _keyboard_style(mp.XTERM_SUN_KEYS, 1051, KeyboardStyle.SUN),
-    _keyboard_style(mp.XTERM_HP_KEYS, 1052, KeyboardStyle.HP),
-    _keyboard_style(mp.XTERM_SCO_KEYS, 1053, KeyboardStyle.SCO),
-    _keyboard_style(mp.XTERM_LEGACY_KEYS, 1060, KeyboardStyle.LEGACY),
-    _keyboard_style(mp.XTERM_VT220_KEYS, 1061, KeyboardStyle.VT220),
-    _keyboard_style(mp.XTERM_TERMCAP_KEYS, 1050, KeyboardStyle.TERMCAP),
+# --- DEC private modes, set with DECSET and reset with DECRST --- #
+
+DECCKM = ModeSpec(1, "DEC", "DECCKM - Cursor Keys Mode", "cursor_application_mode")
+DECANM = ModeSpec(
+    2, "DEC", "DECANM - ANSI/VT52 Mode (xterm's fifteen VT52 controls and keys)", "ansi_mode", default=True,
+    apply_fn=_decanm,
+)  # fmt: skip
+DECCOLM = ModeSpec(
+    3, "DEC", "DECCOLM - Column Mode (80 or 132 columns)", apply_fn=_dec_deccolm, status_fn=_column_status
 )
-
-# xterm resources the chrome carries out, by mode: (capability, name, xterm 407's default).
-# The board keeps them and tells the chrome which are enabled.
-CHROME_RESOURCES = {
-    30: (mp.XTERM_SCROLLBAR, "scrollbar", False),
-    35: (mp.XTERM_FONT_SHIFTING, "font-shifting", True),
-    1010: (mp.XTERM_SCROLL_ON_OUTPUT, "scroll-on-output", True),
-    1011: (mp.XTERM_SCROLL_ON_KEY, "scroll-on-key", False),
-    1014: (mp.XTERM_FAST_SCROLL, "fast-scroll", True),
-    1040: (mp.XTERM_KEEP_SELECTION, "keep-selection", True),
-    1041: (mp.XTERM_SELECT_TO_CLIPBOARD, "select-to-clipboard", False),
-    1044: (mp.XTERM_KEEP_CLIPBOARD, "keep-clipboard", False),
-}
-
-
-def _chrome_attr(name: str) -> str:
-    return "chrome_" + name.replace("-", "_")
-
-
-MODE_SPECS += tuple(
-    ModeSpec(
-        capability,
-        number,
-        True,
-        _chrome_attr(name),
-        default=default,
-        queryable=True,
-        effects=frozenset({ModeEffect.CHROME_RESOURCES}),
-    )
-    for number, (capability, name, default) in CHROME_RESOURCES.items()
+XTERM_DECCOLM = ModeSpec(
+    3, "xterm", "DECCOLM - Column Mode, honoured only while mode 40 allows it", apply_fn=_xterm_deccolm,
+    status_fn=_column_status,
+)  # fmt: skip
+TMUX_DECCOLM = ModeSpec(
+    3, "tmux", "DECCOLM - Column Mode: clears and homes, but never resizes", apply_fn=_tmux_deccolm,
+    status_fn=_tmux_column_status,
+)  # fmt: skip
+KITTY_DECCOLM = ModeSpec(
+    3, "kitty", "DECCOLM - Column Mode: setting clears and homes, but never resizes", "column_mode",
+    apply_fn=_kitty_deccolm,
+)  # fmt: skip
+DECSCLM = ModeSpec(
+    4, "DEC", "DECSCLM - Scrolling Mode (the chrome animates; on_smooth_scroll)", "smooth_scroll",
+    tells=tell_smooth_scroll,
+)  # fmt: skip
+DECSCNM = ModeSpec(
+    5, "DEC", "DECSCNM - Screen Mode (light or dark screen)", "reverse_screen", tells=tell_reverse_screen
 )
+DECOM = ModeSpec(6, "DEC", "DECOM - Origin Mode", "origin_mode")
+DECAWM = ModeSpec(7, "DEC", "DECAWM - Auto Wrap Mode", "auto_wrap", default=True)
+DECARM = ModeSpec(
+    8, "DEC", "DECARM - Auto Repeat Mode (explicit repeat events; hardware timing deferred)", "auto_repeat",
+    default=True,
+)  # fmt: skip
+# CRT settings the chrome carries out; it reads them here and from board.console.blank_timeout.
+DECINLM = ModeSpec(9, "DEC", "DECINLM - Interlace Mode (VT100; a CRT setting the chrome reads)", "interlace")
+XTERM_MOUSE_X10 = _mouse_protocol(9, "X10 Mouse Tracking (presses only)", MouseProtocol.X10)
+DECEDM = ModeSpec(10, "DEC", "DECEDM - Editing Mode")
+RXVT_TOOLBAR = ModeSpec(10, "rxvt", "Show toolbar")
+DECLTM = ModeSpec(11, "DEC", "DECLTM - Line Transmit Mode")
+DECKANAM = ModeSpec(12, "DEC", "DECKANAM - Katakana Shift Mode")
+XTERM_CURSOR_BLINK = ModeSpec(12, "xterm", "Blinking cursor", "cursor_blinking", tells=tell_cursor_blink)
+DECSCFDM = ModeSpec(13, "DEC", "DECSCFDM - Space Compression/Field Delimiter Mode")
+XTERM_START_BLINK = ModeSpec(13, "xterm", "Start blinking cursor (the cursorBlink resource)")
+DECTEM = ModeSpec(14, "DEC", "DECTEM - Transmit Execution Mode")
+XTERM_BLINK_XOR = ModeSpec(14, "xterm", "Enable XOR of blinking cursor control sequence and menu")
+DECEKEM = ModeSpec(16, "DEC", "DECEKEM - Edit Key Execution Mode")
+DECPFF = ModeSpec(18, "DEC", "DECPFF - Print Form Feed", **_register(_printer, "print_form_feed"))
+DECPEX = ModeSpec(19, "DEC", "DECPEX - Printer Extent", **_register(_printer, "print_extent"))
+OV1 = ModeSpec(20, "DEC", "OV1 - Overstrike")
+BA1 = ModeSpec(21, "DEC", "BA1 - Local BASIC")
+BA2 = ModeSpec(22, "DEC", "BA2 - Host BASIC")
+PK1 = ModeSpec(23, "DEC", "PK1 - Programmable Keypad")
+AH1 = ModeSpec(24, "DEC", "AH1 - Auto Hardcopy")
+DECTCEM = ModeSpec(
+    25, "DEC", "DECTCEM - Text Cursor Enable Mode", "cursor_visible", default=True, tells=tell_cursor_visibility
+)
+XTERM_SCROLLBAR = _chrome_resource(30, "rxvt", "Show scrollbar", "scrollbar", False)
+DECRLM = ModeSpec(34, "DEC", "DECRLM - Cursor Right to Left Mode", "right_to_left", apply_fn=_right_to_left)
+DECHEBM = ModeSpec(35, "DEC", "DECHEBM - Hebrew (Keyboard) Mode")
+XTERM_FONT_SHIFTING = _chrome_resource(35, "rxvt", "Enable font-shifting functions", "font-shifting", True)
+DECHEM = ModeSpec(36, "DEC", "DECHEM - Hebrew Encoding Mode")
+DECTEK = ModeSpec(38, "DEC", "DECTEK - Tektronix 4010/4014 Mode")
+XTERM_ALLOW_COLUMN = ModeSpec(40, "xterm", "Allow 80 ⇒ 132 mode", "allow_column_mode")
+# xterm's curses workaround (the more(1) fix): xterm 407 keeps and reports it, and nothing reads it.
+XTERM_MORE_FIX = ModeSpec(41, "xterm", "more(1) fix (kept and reported; nothing reads it)", "more_fix")
+DECNRCM = ModeSpec(42, "DEC", "DECNRCM - National Replacement Character Set Mode", "national_charset_mode")
+DECGEPM = ModeSpec(43, "VT340", "DECGEPM - Graphics Expanded Print Mode")
+DECGPCM = ModeSpec(44, "VT340", "DECGPCM - Graphics Print Color Mode")
+XTERM_MARGIN_BELL = ModeSpec(44, "xterm", "Turn on margin bell", "margin_bell", apply_fn=_margin_bell)
+DECGPCS = ModeSpec(45, "VT340", "DECGPCS - Graphics Print Color Syntax")
+XTERM_REVERSE_WRAP = ModeSpec(45, "xterm", "Reverse-wraparound mode", "reverse_wraparound")
+DECGPBM = ModeSpec(46, "VT340", "DECGPBM - Graphics Print Background Mode")
+XTERM_LOGGING = ModeSpec(46, "xterm", "Start logging")
+DECGRPM = ModeSpec(47, "VT340", "DECGRPM - Graphics Rotated Print Mode")
+XTERM_ALT_SCREEN_47 = ModeSpec(
+    47, "xterm", "Use Alternate Screen Buffer", apply_fn=_alt_screen, status_fn=_alt_screen_status,
+    tells=tell_mouse_capture,
+)  # fmt: skip
+DECTHAIM = ModeSpec(49, "DEC", "DECTHAIM - Thai Input Mode")
+DECTHAICM = ModeSpec(50, "DEC", "DECTHAICM - Thai Cursor Mode")
+DECBWRM = ModeSpec(51, "DEC", "DECBWRM - Black/White Reversal Mode")
+DECOPM = ModeSpec(52, "DEC", "DECOPM - Origin Placement Mode")
+DEC131TM = ModeSpec(53, "DEC", "DEC131TM - VT131 Transmit Mode")
+DECBPM = ModeSpec(55, "DEC", "DECBPM - Bold Page Mode")
+DECNAKB = ModeSpec(57, "DEC", "DECNAKB - Greek/N-A Keyboard Mapping Mode")
+DECKKDM = ModeSpec(59, "DEC", "DECKKDM - Kanji/Katakana Display Mode")
+DECHCCM = ModeSpec(60, "DEC", "DECHCCM - Horizontal Cursor Coupling Mode")
+DECVCCM = ModeSpec(61, "DEC", "DECVCCM - Vertical Cursor Coupling Mode")
+DECPCCM = ModeSpec(
+    64, "DEC", "DECPCCM - Page Cursor Coupling Mode", "page_cursor_coupling", default=True, apply_fn=_page_coupling
+)
+DECBCMM = ModeSpec(65, "DEC", "DECBCMM - Business Color Matching Mode")
+DECNKM = ModeSpec(66, "DEC", "DECNKM - Numeric Keypad Mode", "numeric_keypad", default=True, invert=True)
+DECBKM = ModeSpec(67, "DEC", "DECBKM - Backarrow Key Mode", "backarrow_key_sends_bs")
+DECKBUM = ModeSpec(68, "DEC", "DECKBUM - Keyboard Usage Mode")
+DECLRMM = ModeSpec(
+    69, "DEC", "DECLRMM - Left Right Margin Mode (the VT420's DECVSSM, Vertical Split Screen Mode)",
+    "left_right_margin_mode", apply_fn=_declrmm,
+)  # fmt: skip
+DECFPM = ModeSpec(70, "DEC", "DECFPM - Force Plot Mode")
+DECXRLM = ModeSpec(
+    73, "DEC", "DECXRLM - Transmission Rate Limiting (held with the host line's settings and offered to its connection)",
+    **_host_line_mode("rate_limited"),
+)  # fmt: skip
+DECSDM = ModeSpec(80, "DEC", "DECSDM - Sixel Display Mode")
+DECKPM = ModeSpec(81, "DEC", "DECKPM - Key Position Mode")
+WY_52_LINE = ModeSpec(83, "WY-370", "52 line")
+WY_ENAT = ModeSpec(84, "WY-370", "Erasable/nonerasable WYENAT Off attribute select")
+WY_REPLACEMENT_COLOR = ModeSpec(85, "WY-370", "Replacement character color")
+DECTHAISCM = ModeSpec(90, "DEC", "DECTHAISCM - Thai Space Compensating Mode")
+DECNCSM = ModeSpec(95, "DEC", "DECNCSM - No Clearing Screen on Column Change Mode", "no_clear_column_mode")
+DECRLCM = ModeSpec(96, "DEC", "DECRLCM - Right to Left Copy Mode")
+DECCRTSM = ModeSpec(
+    97, "DEC", "DECCRTSM - CRT Save Mode (drives board.console.blank_timeout)", apply_fn=_crt_saver,
+    status_fn=_status_of(lambda device: bool(device.board.console.blank_timeout)),
+)  # fmt: skip
+DECARSM = ModeSpec(98, "DEC", "DECARSM - Auto Resize Mode")
+DECMCM = ModeSpec(
+    99, "DEC", "DECMCM - Modem Control Mode (held with the host line's settings and offered to its connection)",
+    **_host_line_mode("modem_control"),
+)  # fmt: skip
+DECAAM = ModeSpec(100, "DEC", "DECAAM - Auto Answerback Mode", "auto_answerback")
+DECCANSM = ModeSpec(
+    101, "DEC", "DECCANSM - Conceal Answerback Message Mode", apply_fn=_conceal_answerback,
+    status_fn=_status_of(lambda device: device.board.console.answerback_concealed),
+)  # fmt: skip
+# The printer configuration holds this one; the printer's reset clears it on DECSTR too.
+DECNULM = ModeSpec(
+    102, "DEC", "DECNULM - Ignore Null Mode", apply_fn=_ignore_null,
+    status_fn=_status_of(lambda device: device.board.printer.configuration.ignore_null),
+)  # fmt: skip
+DECHDPXM = ModeSpec(
+    103, "DEC", "DECHDPXM - Half Duplex Mode (held with the host line's settings and offered to its connection)",
+    **_host_line_mode("half_duplex"),
+)  # fmt: skip
+DECESKM = ModeSpec(104, "DEC", "DECESKM - Secondary Keyboard Language Mode")
+DECOSCNM = ModeSpec(106, "DEC", "DECOSCNM - Overscan Mode (a CRT setting the chrome reads)", "overscan")
+# Keyboard indicators: 108/109 are keyboard state the host may drive; 110
+# selects whether the LEDs show that state or DECLL-loaded host indications.
+DECNUMLK = ModeSpec(108, "DEC", "DECNUMLK - NumLock Mode", "num_lock_mode", tells=tell_keyboard_indicators)
+DECCAPSLK = ModeSpec(109, "DEC", "DECCAPSLK - Caps Lock Mode", "caps_lock_mode", tells=tell_keyboard_indicators)
+DECKLHIM = ModeSpec(
+    110, "DEC", "DECKLHIM - Keyboard LEDs Host Indicator Mode", "led_host_indicator_mode",
+    tells=tell_keyboard_indicators,
+)  # fmt: skip
+DECFWM = ModeSpec(111, "DEC", "DECFWM - Framed Windows Mode")
+DECRPL = ModeSpec(112, "DEC", "DECRPL - Review Previous Lines Mode")
+DECHWUM = ModeSpec(113, "DEC", "DECHWUM - Host Wake-Up Mode")
+DECATCUM = ModeSpec(114, "DEC", "DECATCUM - Alternate Text Color Underline Mode")
+DECATCBM = ModeSpec(115, "DEC", "DECATCBM - Alternate Text Color Blink Mode")
+DECBBSM = ModeSpec(116, "DEC", "DECBBSM - Bold and Blink Style Mode")
+DECECM = ModeSpec(117, "DEC", "DECECM - Erase Color Mode")
 
-MODE_BY_CAPABILITY = {mode.capability: mode for mode in MODE_SPECS}
-if len(MODE_BY_CAPABILITY) != len(MODE_SPECS):
-    raise RuntimeError("duplicate mode capability ID")
-if frozenset(MODE_BY_CAPABILITY) != mp.ALL_MODE_CAPABILITIES:
-    raise RuntimeError("mode capability profile and implementation registry differ")
-if any((mode.save_fn is None) != (mode.restore_fn is None) for mode in MODE_SPECS):
-    raise RuntimeError("mode save and restore hooks must be declared together")
+
+# --- xterm and the emulators after it --- #
+
+XTERM_MOUSE_NORMAL = _mouse_protocol(1000, "Send Mouse X & Y on button press", MouseProtocol.NORMAL)
+XTERM_MOUSE_HILITE = ModeSpec(1001, "xterm", "Use Hilite Mouse Tracking")
+XTERM_MOUSE_BUTTON = _mouse_protocol(1002, "Use Cell Motion Mouse Tracking", MouseProtocol.BUTTON)
+XTERM_MOUSE_ANY = _mouse_protocol(1003, "Use All Motion Mouse Tracking", MouseProtocol.ANY)
+XTERM_FOCUS = ModeSpec(1004, "xterm", "Send FocusIn/FocusOut events", "focus_reporting")
+XTERM_MOUSE_UTF8 = _mouse_encoding(1005, "xterm", "Enable UTF-8 Mouse Mode", MouseEncoding.UTF8)
+XTERM_MOUSE_SGR = _mouse_encoding(1006, "xterm", "Enable SGR Mouse Mode", MouseEncoding.SGR)
+XTERM_ALTERNATE_SCROLL = ModeSpec(
+    1007, "xterm", "Enable Alternate Scroll Mode", "alternate_scroll_mode", tells=tell_mouse_capture
+)
+XTERM_SCROLL_ON_OUTPUT = _chrome_resource(1010, "rxvt", "Scroll to bottom on tty output", "scroll-on-output", True)
+XTERM_SCROLL_ON_KEY = _chrome_resource(1011, "rxvt", "Scroll to bottom on key press", "scroll-on-key", False)
+XTERM_FAST_SCROLL = _chrome_resource(1014, "xterm", "Enable fastScroll resource", "fast-scroll", True)
+URXVT_MOUSE = _mouse_encoding(1015, "urxvt", "Enable urxvt Mouse Mode", MouseEncoding.URXVT)
+XTERM_MOUSE_SGR_PIXELS = _mouse_encoding(1016, "xterm", "Enable SGR Mouse PixelMode", MouseEncoding.SGR_PIXELS)
+XTERM_UTF8 = ModeSpec(1020, "xterm", "The utf8 resource (read-only)")
+RXVT_BOLD_INTENSE = ModeSpec(1021, "rxvt", "Bold/italic implies high intensity")
+XTERM_CJK_WIDTH = ModeSpec(1021, "xterm", "The cjkWidth resource (read-only)")
+XTERM_EMOJI_WIDTH = ModeSpec(1022, "xterm", "The emojiWidth resource (read-only)")
+XTERM_PRIVATE_WIDTH = ModeSpec(1023, "xterm", "The privateWidth resource (read-only)")
+XTERM_EIGHT_BIT_INPUT = ModeSpec(1034, "xterm", 'Interpret "meta" key', "eight_bit_input")
+XTERM_SPECIAL_MODIFIERS = ModeSpec(
+    1035, "xterm", "Enable special modifiers for Alt and NumLock keys", "special_modifiers", default=True
+)
+XTERM_META_ESCAPE = ModeSpec(1036, "xterm", "Send ESC when Meta modifies a key", "meta_sends_escape")
+# A keyboard setting in xterm, not terminal state: RIS and DECSTR keep it.
+XTERM_DELETE = ModeSpec(
+    1037, "xterm", "Send DEL from the editing-keypad Delete key", apply_fn=_set_delete_mode,
+    status_fn=_status_of(lambda d: d.board.keyboard.delete_sends_del), save_fn=_save_delete,
+    restore_fn=_restore_delete,
+)  # fmt: skip
+XTERM_ALT_ESCAPE = ModeSpec(1039, "xterm", "Send ESC when Alt modifies a key", "alt_sends_escape")
+XTERM_KEEP_SELECTION = _chrome_resource(1040, "xterm", "Keep selection even if not highlighted", "keep-selection", True)
+XTERM_SELECT_TO_CLIPBOARD = _chrome_resource(1041, "xterm", "Use the CLIPBOARD selection", "select-to-clipboard", False)
+XTERM_BELL_URGENT = ModeSpec(
+    1042, "xterm", "Enable Urgency window manager hint when Control-G is received", "bell_urgent"
+)
+XTERM_BELL_RAISE = ModeSpec(1043, "xterm", "Enable raising of the window when Control-G is received", "bell_raise")
+XTERM_KEEP_CLIPBOARD = _chrome_resource(
+    1044, "xterm", "Reuse the most recent data copied to CLIPBOARD", "keep-clipboard", False
+)
+XTERM_EXTENDED_REVERSE_WRAP = ModeSpec(
+    1045, "xterm", "Extended Reverse-wraparound mode (XTREVWRAP2)", "extended_reverse_wraparound"
+)
+XTERM_ALLOW_ALT_SCREEN = ModeSpec(
+    1046, "xterm", "Enable switching to/from Alternate Screen Buffer", "allow_alt_screen", default=True,
+    apply_fn=_allow_alt_screen, tells=tell_mouse_capture,
+)  # fmt: skip
+XTERM_ALT_SCREEN_1047 = ModeSpec(
+    1047, "xterm", "Use Alternate Screen Buffer", apply_fn=_alt_screen, status_fn=_alt_screen_status,
+    tells=tell_mouse_capture,
+)  # fmt: skip
+XTERM_SAVE_CURSOR_1048 = ModeSpec(
+    1048, "xterm", "Save cursor as in DECSC", apply_fn=_save_restore_cursor, save_fn=_save_cursor_mode,
+    restore_fn=_restore_cursor_mode,
+)  # fmt: skip
+XTERM_ALT_SCREEN_1049 = ModeSpec(
+    1049, "xterm", "Save cursor as in DECSC and use alternate screen buffer", apply_fn=_alt_screen_and_cursor,
+    status_fn=_alt_screen_status, tells=tell_mouse_capture,
+)  # fmt: skip
+XTERM_TERMCAP_KEYS = _keyboard_style(1050, "Set terminfo/termcap function-key mode", KeyboardStyle.TERMCAP)
+XTERM_SUN_KEYS = _keyboard_style(1051, "Set Sun function-key mode", KeyboardStyle.SUN)
+XTERM_HP_KEYS = _keyboard_style(1052, "Set HP function-key mode", KeyboardStyle.HP)
+XTERM_SCO_KEYS = _keyboard_style(1053, "Set SCO function-key mode", KeyboardStyle.SCO)
+XTERM_LEGACY_KEYS = _keyboard_style(1060, "Set legacy keyboard emulation, i.e, X11R6", KeyboardStyle.LEGACY)
+XTERM_VT220_KEYS = _keyboard_style(1061, "Set VT220 keyboard emulation", KeyboardStyle.VT220)
+XTERM_PRIVATE_COLOR_REGISTERS = ModeSpec(1070, "xterm", "Use private color registers for each graphic")
+VTE_ARROW_SWAP = ModeSpec(1243, "VTE", "Arrow keys swapping (BiDi)")
+ITERM_KEY_UP = ModeSpec(1337, "iTerm2", "Report Key Up")
+XTERM_READLINE_BUTTON_1 = ModeSpec(2001, "xterm", "Enable readline mouse button-1")
+XTERM_READLINE_BUTTON_2 = ModeSpec(2002, "xterm", "Enable readline mouse button-2")
+XTERM_READLINE_BUTTON_3 = ModeSpec(2003, "xterm", "Enable readline mouse button-3")
+XTERM_BRACKETED_PASTE = ModeSpec(2004, "xterm", "Set bracketed paste mode", "bracketed_paste")
+XTERM_READLINE_QUOTING = ModeSpec(
+    2005, "xterm", "Enable readline character-quoting (the xterm model's pastes)", "readline_quoting"
+)
+XTERM_READLINE_NEWLINE = ModeSpec(
+    2006, "xterm", "Enable readline newline pasting (the xterm model's pastes)", "readline_newline"
+)
+SYNC_OUTPUT = ModeSpec(
+    2026, "Contour", "Synchronized Output (the chrome holds its repaint)", "synchronized_output",
+    tells=tell_sync_output,
+)  # fmt: skip
+MINTTY_REWRAP_2027 = ModeSpec(2027, "mintty", "Rewrap on resize (deprecated)")
+GRAPHEME_CLUSTERING = ModeSpec(
+    2027, "Contour", "Grapheme cluster processing (stdio destination-gated)", "grapheme_clustering",
+    apply_fn=_grapheme_clustering, tells=tell_grapheme_clustering,
+)  # fmt: skip
+TEXT_REFLOW = ModeSpec(
+    2028, "Contour", "Text reflow (bittty, on by default; gnome and kitty always reflow)", "text_reflow"
+)
+CONTOUR_PASSIVE_MOUSE = ModeSpec(2029, "Contour", "Passive Mouse Tracking")
+CONTOUR_SELECTION_REPORT = ModeSpec(2030, "Contour", "Report grid cell selection")
+CONTOUR_PALETTE_UPDATES = ModeSpec(2031, "Contour", "Color palette updates")
+INBAND_RESIZE = ModeSpec(
+    2048, "@rockorager", "In-Band Window Resize Notifications", "inband_resize", apply_fn=_inband_resize
+)
+VTE_BOX_MIRROR = ModeSpec(2500, "VTE", "Mirror box drawing characters")
+VTE_BIDI_AUTODETECT = ModeSpec(2501, "VTE", "BiDi autodetection")
+MINTTY_AMBIGUOUS_REPORT = ModeSpec(7700, "mintty", "Ambiguous width reporting")
+MINTTY_SCROLL_MARKERS = ModeSpec(7711, "mintty", "Scroll markers (prompt start)")
+MINTTY_REWRAP = ModeSpec(7723, "mintty", "Rewrap on resize")
+MINTTY_APPLICATION_ESCAPE = ModeSpec(
+    7727, "mintty", "Application escape key mode (bittty profile)", "application_escape"
+)
+MINTTY_ESCAPE_FS = ModeSpec(
+    7728, "mintty", "Send ^\\ instead of the standard ^[ for the ESC key (bittty profile)", "escape_sends_fs"
+)
+MINTTY_GRAPHICS_POSITION = ModeSpec(7730, "mintty", "Graphics position")
+MINTTY_ALT_WHEEL = ModeSpec(7765, "mintty", "Alt-modified mousewheel mode")
+MINTTY_SCROLLBAR = ModeSpec(7766, "mintty", "Show/hide scrollbar")
+MINTTY_FONT_REPORT = ModeSpec(7767, "mintty", "Font change reporting")
+MINTTY_SIXEL_POSITION = ModeSpec(7780, "mintty", "Graphics position")
+MINTTY_SHORTCUTS = ModeSpec(7783, "mintty", "Shortcut key mode")
+MINTTY_WHEEL_REPORT = ModeSpec(7786, "mintty", "Mousewheel reporting")
+MINTTY_APPLICATION_WHEEL = ModeSpec(7787, "mintty", "Application mousewheel mode")
+MINTTY_BIDI_LINE = ModeSpec(7796, "mintty", "BiDi on current line")
+TERATERM_TTCTH = ModeSpec(8200, "Tera Term", "TTCTH")
+SIXEL_SCROLL_RIGHT = ModeSpec(8452, "xterm/RLogin", "Sixel scrolling leaves cursor to right of graphic")
+DRCS_MAPPING = ModeSpec(8800, "DRCSTerm", "enable/disable character mapping service")
+AMBIGUOUS_WIDTH = ModeSpec(
+    8840, "Tanasinn", "Treat ambiguous width characters as double-width", apply_fn=_ambiguous_width,
+    status_fn=_status_of(_ambiguous_width_double), tells=tell_ambiguous_width,
+)  # fmt: skip
+CONPTY_WIN32_INPUT = ModeSpec(9001, "conpty", "win32-input-mode")
+KITTY_CTRL_C = ModeSpec(19997, "Kitty", "Handle Ctrl-C/Ctrl-Z mode")
+MINTTY_BIDI = ModeSpec(77096, "mintty", "BiDi")
+FOOT_IME = ModeSpec(737769, "foot", "Input Method Editor (IME) mode")
 
 
-def resolve_mode_specs(
-    capabilities: frozenset[str],
-    unsupported: frozenset[tuple[bool, int]] = frozenset(),
-    *,
-    specs: tuple[ModeSpec, ...] = MODE_SPECS,
-) -> dict[tuple[bool, int], ModeSpec]:
-    """Resolve semantic capabilities to one collision-free numbered repertoire."""
-    registry = {mode.capability: mode for mode in specs}
-    if len(registry) != len(specs):
-        raise ValueError("duplicate mode capability ID")
-    unknown = capabilities.difference(registry)
-    if unknown:
-        raise ValueError(f"unknown mode capabilities: {', '.join(sorted(unknown))}")
+# Every mode above, in the order defined: naming each once is the point.
+MODES: tuple[ModeSpec, ...] = tuple(value for value in tuple(vars().values()) if isinstance(value, ModeSpec))
+
+# Everything the chrome can be told, in the order a full reconcile tells it.
+TELLS: tuple[Tell, ...] = tuple(dict.fromkeys(spec.tells for spec in MODES if spec.tells is not None))
+
+
+def resolve_mode_specs(specs: Iterable[ModeSpec]) -> dict[tuple[bool, int], ModeSpec]:
+    """Number a repertoire: each mode by its (private, number), which only one of them may claim."""
     resolved: dict[tuple[bool, int], ModeSpec] = {}
     for spec in specs:
-        if spec.capability not in capabilities or spec.key in unsupported:
-            continue
-        previous = resolved.get(spec.key)
-        if previous is not None:
-            raise ValueError(f"mode {spec.key} is claimed by both {previous.capability!r} and {spec.capability!r}")
-        resolved[spec.key] = spec
+        previous = resolved.setdefault(spec.key, spec)
+        if previous is not spec:
+            raise ValueError(f"mode {spec.key} is claimed by both {previous.description!r} and {spec.description!r}")
     return resolved
 
 
@@ -687,23 +749,24 @@ _ACTION_MODES = frozenset({(True, 2), (True, 3), (True, 47), (True, 1047), (True
 
 
 class ModeDevice(Device):
-    """Owns terminal mode state and applies mode operations via the mode table."""
+    """Owns terminal mode state and applies mode operations via the model's repertoire."""
 
     def __init__(self, board: Board) -> None:
         self.board = board
-        self._modes = resolve_mode_specs(board.model.capabilities, board.model.unsupported_modes)
-        self._runtime_mode_status = {(private, number): status for private, number, status in board.model.fixed_modes}
+        model = board.model
+        self._modes = resolve_mode_specs(model.settable_modes)
+        self._runtime_mode_status = {spec.key: status for spec, status in model.modes.fixed.items()}
         # None marks an action-mode whose save/restore hooks own the snapshot.
         self._saved_private_modes: dict[int, bool | None] = {}
         self._batch_depth = 0
-        self._pending_effects: set[ModeEffect] = set()
+        self._pending: set[Tell | None] = set()
         self._set_defaults()
-        # Edge-trigger cache: the state each present event last carried (absent = never sent).
+        # Edge-trigger cache: the event each tell last sent (absent = never sent).
         # The chrome starts knowing two of them: its resources at their defaults, and
         # its keyboard LEDs all off, so a DECLL write that leaves them dark emits nothing.
-        self._last: dict[ModeEffect, object] = {
-            ModeEffect.CHROME_RESOURCES: self.chrome_resources(),
-            ModeEffect.KEYBOARD_INDICATOR: (False, False, False),
+        self._last: dict[Tell, PresentEvent] = {
+            tell_chrome_resources: tell_chrome_resources(self),
+            tell_keyboard_indicators: KeyboardIndicatorChanged(False, False, False),
         }
         self.handlers = {
             "SM": self.apply_mode_operation,
@@ -717,16 +780,11 @@ class ModeDevice(Device):
         }
 
     def _set_defaults(self) -> None:
-        """Restore declared mode defaults and the non-mode keypad registers."""
-        initialized: set[str] = set()
-        power_on = self.board.model.power_on_modes
-        for spec in MODE_SPECS:
-            if spec.attr is None or spec.attr in initialized:
-                continue
-            default = spec.default(self) if callable(spec.default) else spec.default
-            default = default or (spec.private and spec.number in power_on)
-            setattr(self, spec.attr, default)
-            initialized.add(spec.attr)
+        """Restore every mode register to its power-on value, and the non-mode keypad register."""
+        power_on = self.board.model.modes.power_on
+        for spec in MODES:
+            if spec.attr is not None:
+                setattr(self, spec.attr, spec.default or spec in power_on)
 
         # DECKPAM/DECKPNM are escape controls, not SM/RM modes.
         self.application_keypad = False
@@ -771,65 +829,61 @@ class ModeDevice(Device):
 
     # --- applying modes --- #
 
-    def _apply(self, private: bool, param: int | None, value: bool) -> frozenset[ModeEffect]:
-        if param is None:
-            return frozenset()
-        key = (private, param)
-        mode = self._modes.get(key)
-        if mode is not None and self._runtime_mode_status.get(key) not in (0, 3, 4):
-            mode.apply(self, value)
-            return mode.effects
-        return frozenset()
+    def _apply(self, private: bool, param: int | None, value: bool) -> Tell | None:
+        """Apply one mode the host may change, returning what the chrome should be told."""
+        mode = self._modes.get((private, param))
+        if mode is None or self._runtime_mode_status.get(mode.key) in (0, 3, 4):
+            return None
+        mode.apply(self, value)
+        return mode.tells
 
     def _apply_values(self, private: bool, values: Iterable[tuple[int | None, bool]]) -> None:
         self._batch_depth += 1
         try:
             for param, value in values:
-                self._pending_effects.update(self._apply(private, param, value))
+                self._pending.add(self._apply(private, param, value))
         finally:
             self._batch_depth -= 1
-        if self._batch_depth == 0 and self._pending_effects:
-            pending = frozenset(self._pending_effects)
-            self._pending_effects.clear()
+        if self._batch_depth == 0 and self._pending:
+            pending = tuple(self._pending)
+            self._pending.clear()
             self.reconcile(*pending)
 
     def _apply_many(self, private: bool, params: tuple[int | None, ...], value: bool) -> None:
         self._apply_values(private, ((param, value) for param in params))
 
-    def reconcile(self, *effects: ModeEffect, force: bool = False) -> None:
-        """Reconcile typed derived chrome state, batching during mode lists."""
+    def reconcile(self, *tells: Tell | None, force: bool = False) -> None:
+        """Tell the chrome what changed (on an edge, unless forced), batching during mode lists."""
         if self._batch_depth:
-            self._pending_effects.update(effects)
+            self._pending.update(tells)
             return
-        requested = frozenset(effects)
-        for effect in ModeEffect:
-            if effect in requested:
-                self._emit_effect(effect, force=force)
+        for tell in TELLS:
+            if tell in tells:
+                self._tell(tell, force=force)
 
     def reconcile_all(self, *, force: bool = False) -> None:
-        """Reconcile every chrome-facing mode effect."""
-        self.reconcile(*ModeEffect, force=force)
+        """Tell the chrome everything the modes drive."""
+        self.reconcile(*TELLS, force=force)
 
-    def _emit_effect(self, effect: ModeEffect, *, force: bool = False) -> None:
-        state_of, event = _EFFECT_EVENTS[effect]
-        state = state_of(self)
-        if state is None or (not force and self._last.get(effect) == state):
+    def _tell(self, tell: Tell, *, force: bool = False) -> None:
+        event = tell(self)
+        if event is None or (not force and self._last.get(tell) == event):
             return
-        self._last[effect] = state
-        self.board.present(event(state))
+        self._last[tell] = event
+        self.board.present(event)
 
     def chrome_resources(self) -> frozenset[str]:
         """The chrome resources this terminal has that are enabled."""
         return frozenset(
-            name
-            for number, (_, name, _) in CHROME_RESOURCES.items()
-            if (True, number) in self._modes and getattr(self, _chrome_attr(name))
+            spec.attr.removeprefix("chrome_").replace("_", "-")
+            for spec in self._modes.values()
+            if spec.tells is tell_chrome_resources and getattr(self, spec.attr)
         )
 
     def set_cursor_blinking(self, enabled: bool) -> None:
         """Set cursor blink state and notify the attached terminal on an edge."""
         self.cursor_blinking = enabled
-        self.reconcile(ModeEffect.CURSOR_BLINK)
+        self.reconcile(tell_cursor_blink)
 
     def set_grapheme_capability(self, capability: str) -> None:
         """Apply the destination's mode-2027 policy without changing the model repertoire."""
@@ -857,7 +911,7 @@ class ModeDevice(Device):
 
         # A newly attached/reprobed destination must receive the current state
         # even when the logical mode itself did not change.
-        self.reconcile(ModeEffect.GRAPHEME, force=True)
+        self.reconcile(tell_grapheme_clustering, force=True)
 
     def set_ansi_modes(self, params: tuple[int | None, ...], set_mode: bool) -> None:
         self._apply_many(False, params, set_mode)
@@ -927,34 +981,3 @@ class ModeDevice(Device):
             return self._runtime_mode_status[key]
         entry = self._modes.get(key)
         return entry.status(self) if entry is not None else 0
-
-
-def _ambiguous_width_state(device: ModeDevice) -> int | None:
-    """1 or 2, on a terminal with mode 8840; None on one that cannot change it."""
-    if not device.recognizes(True, 8840):
-        return None
-    return 2 if _ambiguous_width_double(device) else 1
-
-
-def _indicator_state(device: ModeDevice) -> tuple[bool, bool, bool] | None:
-    """The keyboard LEDs (num, caps, scroll); None on a terminal with no LEDs to speak of."""
-    keyboard = device.board.keyboard
-    if not keyboard.leds_fitted and not device.recognizes(True, 110):
-        return None
-    return keyboard.indicator_lights()
-
-
-# Each chrome-facing effect: the state it reports (None: nothing to report) and its event.
-_EFFECT_EVENTS: dict[ModeEffect, tuple[Callable[[ModeDevice], object], Callable[[object], PresentEvent]]] = {
-    ModeEffect.MOUSE_CAPTURE: (lambda device: device.board.mouse.capture(), MouseCaptureChanged),
-    ModeEffect.CURSOR: (attrgetter("cursor_visible"), CursorVisibilityChanged),
-    ModeEffect.CURSOR_BLINK: (attrgetter("cursor_blinking"), CursorBlinkChanged),
-    ModeEffect.REVERSE: (attrgetter("reverse_screen"), ReverseScreenChanged),
-    ModeEffect.SYNC: (attrgetter("synchronized_output"), SyncOutputChanged),
-    ModeEffect.WIDTH: (_ambiguous_width_state, AmbiguousWidthChanged),
-    ModeEffect.GRAPHEME: (attrgetter("grapheme_clustering"), GraphemeClusteringChanged),
-    ModeEffect.KEYBOARD_LOCK: (attrgetter("keyboard_locked"), KeyboardLockChanged),
-    ModeEffect.KEYBOARD_INDICATOR: (_indicator_state, lambda lights: KeyboardIndicatorChanged(*lights)),
-    ModeEffect.CHROME_RESOURCES: (ModeDevice.chrome_resources, ChromeResourcesChanged),
-    ModeEffect.SMOOTH_SCROLL: (attrgetter("smooth_scroll"), SmoothScrollChanged),
-}

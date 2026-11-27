@@ -45,12 +45,12 @@ DECPFF because you unplugged the printer.
 
 ## Tier 1: installed options
 
-Capabilities are semantic identifiers (`mode_profiles.py`) that models select by repertoire,
-and models compose by set union (`VT220 = VT100 | {...}`). `options.py` extends that
-composition to hardware:
+A mode is a `ModeSpec` (`devices/modes.py`), and a model's repertoire is a set of them,
+composed by set union (`VT220_MODES = VT102_MODES | {...}` in `model.py`). `options.py`
+extends that composition to hardware:
 
 ```python
-Model.capabilities = mode_capabilities | ⋃(option.mode_capabilities)
+Model.settable_modes = model.modes.settable | ⋃(option.modes)
 ```
 
 An `Option` carries what it contributes to the mode repertoire and, where it is a port, the
@@ -135,7 +135,7 @@ The locator is *not* peripheral #2, though: the hardware on the far end is the u
 hand, so it is a device plus a port and leaves `peripherals/` empty. `LOCATOR_PORT` is the
 option, and it is the case that proved the tier model generalises past the printer — because
 DECELR, DECSLE, DECRQLP and DECEFR are **control functions, not modes**. An option therefore
-carries two kinds of capability: `mode_capabilities`, resolved through the mode table, and
+carries two kinds of capability: `modes`, the mode specs it adds to the repertoire, and
 `provides`, which gates whether a device registers its handlers at all.
 
 That distinction buys a faithful three-way that a single flag could not express:

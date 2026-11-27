@@ -39,7 +39,7 @@ from ..options import (
     XTERM_PASTE,
 )
 from ..present import ScreenChanged
-from .modes import ModeEffect
+from .modes import tell_keyboard_indicators
 
 if TYPE_CHECKING:
     from ..operations import Operation
@@ -215,7 +215,7 @@ class KeyboardDevice(Device):
                     self.led_caps = False
                 case 23:
                     self.led_scroll = False
-        self.board.modes.reconcile(ModeEffect.KEYBOARD_INDICATOR)
+        self.board.modes.reconcile(tell_keyboard_indicators)
 
     def indicator_lights(self) -> tuple[bool, bool, bool]:
         """What the keyboard LEDs display: (num, caps, scroll).

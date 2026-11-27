@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from .. import constants
 from ..options import DEC_LOCATOR, XTERM_EXTRAS
 from ..present import PointerModeChanged
-from .modes import ModeEffect, MouseEncoding, MouseProtocol
+from .modes import MouseEncoding, MouseProtocol, tell_mouse_capture
 
 if TYPE_CHECKING:
     from ..operations import Operation
@@ -82,7 +82,7 @@ class MouseDevice(Device):
 
     def _select(self, protocol: MouseProtocol) -> None:
         self.protocol = protocol
-        self.board.modes.reconcile(ModeEffect.MOUSE_CAPTURE)
+        self.board.modes.reconcile(tell_mouse_capture)
 
     # --- DEC locator control functions --- #
 

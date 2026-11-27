@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .connections import PrinterStatus
-from .mode_profiles import HOST_LINE_MODE_CAPABILITIES, PRINTER_PORT_MODE_CAPABILITIES
+from .devices.modes import DECHDPXM, DECMCM, DECPEX, DECPFF, DECXRLM, ModeSpec
 
 
 @dataclass(frozen=True)
@@ -63,14 +63,20 @@ XTERM_MODIFY_KEYS = "xterm.modify-keys"  # key modifier resources beyond modifyO
 class Option:
     """One hardware option installed in a terminal.
 
-    Options compose by union: a model's active repertoire is its own capability
-    set plus everything its options contribute.
+    Options compose by union: the modes a model's host may set are its own plus
+    everything its options contribute.
     """
 
     name: str
-    mode_capabilities: frozenset[str] = field(default_factory=frozenset)
+    modes: frozenset[ModeSpec] = field(default_factory=frozenset)  # the modes it adds
     provides: frozenset[str] = field(default_factory=frozenset)
     printer: PrinterCapabilities | None = None
+
+
+# A printer port brings its print modes, and the serial host ports their line's
+# communication modes: a terminal without the port does not recognise them at all.
+PRINTER_PORT_MODES = frozenset({DECPFF, DECPEX})
+HOST_LINE_MODES = frozenset({DECXRLM, DECMCM, DECHDPXM})
 
 
 # --- printer ports --------------------------------------------------------- #
@@ -79,19 +85,19 @@ class Option:
 
 DEC_PRINTER_PORT = Option(
     "dec-printer-port",
-    mode_capabilities=PRINTER_PORT_MODE_CAPABILITIES,
+    modes=PRINTER_PORT_MODES,
     printer=PrinterCapabilities(configuration=False),
 )
 
 VT510_PRINTER_PORT = Option(
     "vt510-printer-port",
-    mode_capabilities=PRINTER_PORT_MODE_CAPABILITIES,
+    modes=PRINTER_PORT_MODES,
     printer=PrinterCapabilities(),
 )
 
 XTERM_PRINTER_PIPE = Option(
     "xterm-printer-pipe",
-    mode_capabilities=PRINTER_PORT_MODE_CAPABILITIES,
+    modes=PRINTER_PORT_MODES,
     printer=PrinterCapabilities(configuration=False, disconnected_status=PrinterStatus.NOT_READY),
 )
 
@@ -110,6 +116,6 @@ LOCATOR_PORT = Option("locator-port", provides=frozenset({DEC_LOCATOR}))
 
 VT510_COMM_PORTS = Option(
     "vt510-comm-ports",
-    mode_capabilities=HOST_LINE_MODE_CAPABILITIES,
+    modes=HOST_LINE_MODES,
     provides=frozenset({DEC_HOST_LINE}),
 )
