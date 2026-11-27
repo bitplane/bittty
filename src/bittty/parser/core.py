@@ -11,7 +11,6 @@ from .dcs import parse_dcs_operation
 from .escape import ESCAPE_OPERATION_NAMES, parse_charset_operation, parse_escape_operation, parse_hash_operation
 from .osc import parse_osc_operation
 
-
 # -------------------------
 # Unified 7-bit + 8-bit tokens (GROUND only)
 # Order matters: specific before generic.

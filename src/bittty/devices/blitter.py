@@ -761,11 +761,13 @@ class Blitter(Device):
 
     def _scroll_rows(self, top: int, lines: int) -> None:
         """Scroll the margins' rows from `top` to the bottom of the region up `lines` (down if negative)."""
-        style = self.board.style
-        # A line feed scrolls, so it is hot: without a background colour, build no Style.
-        background = PLAIN if style.current.bg is None else style.background()
         self.current_page.scroll(
-            top, self.scroll_bottom, lines, left=self.left_margin, right=self.right_margin, style=background
+            top,
+            self.scroll_bottom,
+            lines,
+            left=self.left_margin,
+            right=self.right_margin,
+            style=self.board.style.background(),
         )
 
     def _shift_line_segment(self, y: int, x0: int, right: int, columns: int, style: Style) -> None:

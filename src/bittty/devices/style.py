@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..operations import Operation
 from ..style import Style
+from ..video import PLAIN
 from .base import Device
 
 if TYPE_CHECKING:
@@ -98,4 +99,4 @@ class StyleDevice(Device):
     def background(self) -> Style:
         """What erasing paints: the active background colour and nothing else."""
         bg = self.current.bg
-        return Style(bg=bg) if bg is not None and bg.mode != "default" else Style()
+        return Style(bg=bg) if bg is not None and bg.mode != "default" else PLAIN
