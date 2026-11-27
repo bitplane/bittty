@@ -1,8 +1,12 @@
+import pytest
+
 from bittty import Board
 from bittty.style import parse_sgr_sequence
 
+RED = parse_sgr_sequence("\x1b[31m")
 
-def test_write_cell_no_auto_wrap():
+
+def test_without_autowrap_the_last_column_takes_each_character():
     board = Board(width=5, height=5)
     board.modes.auto_wrap = False
     board.cursor.x = 4
@@ -14,7 +18,7 @@ def test_write_cell_no_auto_wrap():
     assert board.blitter.current_page.get_line_text(0) == "    b"
 
 
-def test_write_cell_clip_at_width():
+def test_without_autowrap_a_cursor_past_the_edge_writes_the_last_column():
     board = Board(width=5, height=5)
     board.modes.auto_wrap = False
     board.cursor.x = 5  # Set cursor beyond width
@@ -24,171 +28,48 @@ def test_write_cell_clip_at_width():
     assert board.blitter.current_page.get_line_text(0) == "    X"
 
 
-def test_write_cell_overwrite_at_end_of_line():
-    board = Board(width=10, height=5)
-    board.blitter.current_page.set(0, 0, "abc")
-    board.cursor.x = 3
-    board.cursor.y = 0
-    board.blitter.write_text("X")
-    assert board.blitter.current_page.get_line_text(0) == "abcX      "
-
-
-def test_write_cell_overwrite_empty_line():
-    board = Board(width=10, height=5)
-    board.cursor.x = 0
-    board.cursor.y = 0
-    board.blitter.write_text("A")
-    assert board.blitter.current_page.get_line_text(0) == "A         "
-
-
-def test_write_cell_overwrite_with_style():
-    board = Board(width=10, height=5)
-    parser = board.parser
-    board.blitter.current_page.set(0, 0, "12345")
-    board.cursor.x = 2
-    board.cursor.y = 0
-    parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_cell(2, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_insert_with_style():
-    board = Board(width=10, height=5)
-    parser = board.parser
-    board.modes.insert_mode = True
-    board.blitter.current_page.set(0, 0, "12345")
-    board.cursor.x = 2
-    board.cursor.y = 0
-    parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "12X345    "
-    assert board.blitter.current_page.get_cell(2, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_insert_at_end_of_line():
-    board = Board(width=10, height=5)
-    parser = board.parser
-    board.modes.insert_mode = True
-    board.blitter.current_page.set(0, 0, "123")
-    board.cursor.x = 5
-    board.cursor.y = 0
-    parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "123  X    "
-    assert board.blitter.current_page.get_cell(5, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_overwrite_at_start_of_line():
-    board = Board(width=10, height=5)
-    parser = board.parser
-    board.blitter.current_page.set(0, 0, "12345")
-    board.cursor.x = 0
-    board.cursor.y = 0
-    parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "X2345     "
-    assert board.blitter.current_page.get_cell(0, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_insert_and_truncate():
-    board = Board(width=5, height=5)
-    parser = board.parser
-    board.modes.insert_mode = True
-    board.blitter.current_page.set(0, 0, "12345")
-    board.cursor.x = 2
-    board.cursor.y = 0
-    parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "12X34"
-    assert board.blitter.current_page.get_cell(2, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_overwrite_at_start_of_line_with_style():
-    board = Board(width=10, height=5)
-    board.blitter.current_page.set(0, 0, "12345")
-    board.cursor.x = 0
+@pytest.mark.parametrize(
+    ("width", "insert", "before", "x", "after"),
+    [
+        (10, False, "", 0, "X         "),
+        (10, False, "12345", 0, "X2345     "),
+        (10, False, "12345", 2, "12X45     "),
+        (10, False, "abc", 3, "abcX      "),
+        (10, False, "0123456789", 5, "01234X6789"),
+        (10, False, "abc", 5, "abc  X    "),
+        (10, True, "", 0, "X         "),
+        (10, True, "0123456789", 0, "X012345678"),
+        (10, True, "12345", 2, "12X345    "),
+        (10, True, "0123456789", 5, "01234X5678"),
+        (10, True, "012345678", 9, "012345678X"),
+        (10, True, "abc", 5, "abc  X    "),
+        (5, True, "12345", 2, "12X34"),
+    ],
+    ids=[
+        "overwrite-empty-line",
+        "overwrite-at-start",
+        "overwrite-in-text",
+        "overwrite-just-past-text",
+        "overwrite-in-middle",
+        "overwrite-beyond-text",
+        "insert-into-empty-line",
+        "insert-at-start",
+        "insert-in-text",
+        "insert-in-middle",
+        "insert-at-last-column",
+        "insert-beyond-text",
+        "insert-pushes-off-the-edge",
+    ],
+)
+def test_a_styled_character_overwrites_or_inserts_at_the_cursor(width, insert, before, x, after):
+    board = Board(width=width, height=5)
+    board.modes.insert_mode = insert
+    board.blitter.current_page.set(0, 0, before)
+    board.cursor.x = x
     board.cursor.y = 0
     board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "X2345     "
-    assert board.blitter.current_page.get_cell(0, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_overwrite_middle_of_line_with_style():
-    board = Board(width=10, height=5)
-    board.blitter.current_page.set(0, 0, "0123456789")
-    board.cursor.x = 5
-    board.cursor.y = 0
-    board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "01234X6789"
-    assert board.blitter.current_page.get_cell(5, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_insert_middle_of_line_with_style():
-    board = Board(width=10, height=5)
-    board.modes.insert_mode = True
-    board.blitter.current_page.set(0, 0, "0123456789")
-    board.cursor.x = 5
-    board.cursor.y = 0
-    board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "01234X5678"
-    assert board.blitter.current_page.get_cell(5, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_insert_at_start_of_line_with_style():
-    board = Board(width=10, height=5)
-    board.modes.insert_mode = True
-    board.blitter.current_page.set(0, 0, "0123456789")
-    board.cursor.x = 0
-    board.cursor.y = 0
-    board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "X012345678"
-    assert board.blitter.current_page.get_cell(0, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_insert_at_end_of_line_with_style():
-    board = Board(width=10, height=5)
-    board.modes.insert_mode = True
-    board.blitter.current_page.set(0, 0, "012345678")
-    board.cursor.x = 9
-    board.cursor.y = 0
-    board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "012345678X"
-    assert board.blitter.current_page.get_cell(9, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_insert_into_empty_line_with_style():
-    board = Board(width=10, height=5)
-    board.modes.insert_mode = True
-    board.cursor.x = 0
-    board.cursor.y = 0
-    board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "X         "
-    assert board.blitter.current_page.get_cell(0, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_overwrite_into_empty_line_with_style():
-    board = Board(width=10, height=5)
-    board.cursor.x = 0
-    board.cursor.y = 0
-    board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "X         "
-    assert board.blitter.current_page.get_cell(0, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_overwrite_beyond_end_of_line_with_style():
-    board = Board(width=10, height=5)
-    board.blitter.current_page.set(0, 0, "abc")
-    board.cursor.x = 5
-    board.cursor.y = 0
-    board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "abc  X    "
-    assert board.blitter.current_page.get_cell(5, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
-
-
-def test_write_cell_insert_beyond_end_of_line_with_style():
-    board = Board(width=10, height=5)
-    board.modes.insert_mode = True
-    board.blitter.current_page.set(0, 0, "abc")
-    board.cursor.x = 5
-    board.cursor.y = 0
-    board.parser.feed("\x1b[31mX")
-    assert board.blitter.current_page.get_line_text(0) == "abc  X    "
-    assert board.blitter.current_page.get_cell(5, 0) == (parse_sgr_sequence("\x1b[31m"), "X")
+    assert board.blitter.current_page.get_line_text(0) == after
+    assert board.blitter.current_page.get_cell(x, 0) == (RED, "X")
 
 
 def test_long_print_run_wraps_across_lines():

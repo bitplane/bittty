@@ -23,10 +23,10 @@ def test_control_device_shift_and_tab_stop_controls():
     board = Board(width=12, height=4)
 
     board.handle_operation(Operation("C0_SO", raw=constants.SO))
-    assert board.charset.current_charset == 1
+    assert board.charset.gl == 1
 
     board.handle_operation(Operation("C0_SI", raw=constants.SI))
-    assert board.charset.current_charset == 0
+    assert board.charset.gl == 0
 
     board.cursor.set_position(3, 0)
     board.handle_operation(Operation("HTS", raw="\x1bH"))

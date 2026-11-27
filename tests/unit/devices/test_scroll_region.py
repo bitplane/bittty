@@ -17,7 +17,7 @@ def test_scroll_up_within_region():
     board.blitter.set_scroll_region(3, 7)
 
     # Scroll up by 1 within the region
-    board.blitter.scroll_up(1)
+    board.blitter.scroll(1)
 
     # Lines 0-2 should be unchanged
     assert board.blitter.current_page.get_line_text(0) == "Line 0    "
@@ -48,7 +48,7 @@ def test_scroll_down_within_region():
     board.blitter.set_scroll_region(3, 7)
 
     # Scroll down by 1 within the region
-    board.blitter.scroll_down(1)
+    board.blitter.scroll(-1)
 
     # Lines 0-2 should be unchanged
     assert board.blitter.current_page.get_line_text(0) == "Line 0    "
@@ -109,7 +109,7 @@ def test_multiple_scroll_regions():
 
     # Set first scroll region (top half)
     board.blitter.set_scroll_region(0, 4)
-    board.blitter.scroll_up(1)
+    board.blitter.scroll(1)
 
     # Top half should be scrolled
     assert board.blitter.current_page.get_line_text(0) == "Line 1    "
@@ -121,7 +121,7 @@ def test_multiple_scroll_regions():
 
     # Change scroll region to bottom half
     board.blitter.set_scroll_region(5, 9)
-    board.blitter.scroll_up(1)
+    board.blitter.scroll(1)
 
     # Top half should remain as it was
     assert board.blitter.current_page.get_line_text(0) == "Line 1    "

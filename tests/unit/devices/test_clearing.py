@@ -4,6 +4,7 @@ from bittty.constants import (
     ERASE_FROM_CURSOR_TO_END,
     ERASE_FROM_START_TO_CURSOR,
 )
+from bittty.style import Style, parse_sgr_sequence
 
 
 def test_clear_rect():
@@ -13,7 +14,6 @@ def test_clear_rect():
             board.blitter.current_page.set_cell(x, y, "X")
 
     board.blitter.clear_rect(2, 1, 5, 3)
-    from bittty.style import Style
 
     for y in range(5):
         for x in range(10):
@@ -27,10 +27,9 @@ def test_clear_rect_with_style():
     board = Board(width=10, height=5)
     for y in range(5):
         for x in range(10):
-            board.blitter.current_page.set_cell(x, y, "X", f"\x1b[{31 + y}m")
+            board.blitter.current_page.set_cell(x, y, "X", parse_sgr_sequence(f"\x1b[{31 + y}m"))
 
-    board.blitter.clear_rect(2, 1, 5, 3, "\x1b[33m")
-    from bittty.style import parse_sgr_sequence
+    board.blitter.clear_rect(2, 1, 5, 3, parse_sgr_sequence("\x1b[33m"))
 
     yellow_style = parse_sgr_sequence("\x1b[33m")
     for y in range(5):

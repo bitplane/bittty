@@ -231,10 +231,10 @@ class QueryDevice(Device):
         sflag = _bit_field(
             board.modes.origin_mode, charset.single_shift == 2, charset.single_shift == 3, cursor.wrap_pending
         )
-        scss = _bit_field(*(designation.startswith("96") for designation in charset.charset_array))
-        designations = "".join(designation.removeprefix("96") for designation in charset.charset_array)
+        scss = _bit_field(*(designation.startswith("96") for designation in charset.g_sets))
+        designations = "".join(designation.removeprefix("96") for designation in charset.g_sets)
         position = f"{cursor.y + 1};{cursor.display_x + 1};{board.blitter.page_number}"
-        shifts = f"{charset.current_charset};{charset.gr}"
+        shifts = f"{charset.gl};{charset.gr}"
         return f"{position};{srend};{satt};{sflag};{shifts};{scss};{designations}"
 
     def restore_cursor_information(self, operation: Operation) -> None:
@@ -253,7 +253,7 @@ class QueryDevice(Device):
             bold=bold, underline=underline, blink=blink, reverse=reverse, protected=_flags_of(satt, 1)[0]
         )
         charset.single_shift = {2: 2, 4: 3}.get(sflag & 6)
-        charset.current_charset, charset.gr = gl, gr
+        charset.gl, charset.gr = gl, gr
         for index, (designator, is_96) in enumerate(zip(designators[:4], _flags_of(scss, 4))):
             charset.designate(index, ("96" if is_96 else "") + designator)
 

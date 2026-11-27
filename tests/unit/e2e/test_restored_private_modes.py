@@ -12,15 +12,15 @@ def test_decnrcm_gates_national_charset_designation():
     board, parser = _term(width=20)
 
     parser.feed("\x1b(K@[")
-    assert board.charset.g0_charset == "B"
+    assert board.charset.g_sets[0] == "B"
     assert board.blitter.current_page.get_line_text(0).startswith("@[")
 
     parser.feed("\r\x1b[?42h@[")
-    assert board.charset.g0_charset == "B"  # an ignored designation is not retroactive
+    assert board.charset.g_sets[0] == "B"  # an ignored designation is not retroactive
     assert board.blitter.current_page.get_line_text(0).startswith("@[")
 
     parser.feed("\r\x1b(K@[")
-    assert board.charset.g0_charset == "K"
+    assert board.charset.g_sets[0] == "K"
     assert board.blitter.current_page.get_line_text(0).startswith("§Ä")
 
 

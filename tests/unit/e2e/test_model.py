@@ -71,15 +71,15 @@ def test_model_charset_repertoire():
     # the designation and stays on ASCII, while xterm accepts it.
     xterm = Board(width=80, height=24)
     xterm.parser.feed("\x1b(<")  # SCS G0 -> DEC Supplemental
-    assert xterm.charset.g0_charset == "<"
+    assert xterm.charset.g_sets[0] == "<"
 
     vt100 = Board(width=80, height=24, model=VT100)
     Parser(vt100).feed("\x1b(<")
-    assert vt100.charset.g0_charset == "B"  # unsupported -> ignored
+    assert vt100.charset.g_sets[0] == "B"  # unsupported -> ignored
 
     # ...but a charset the VT100 does know still designates.
     Parser(vt100).feed("\x1b(0")  # DEC Special Graphics
-    assert vt100.charset.g0_charset == "0"
+    assert vt100.charset.g_sets[0] == "0"
 
 
 def _fkey(model, num, modifiers=KeyModifiers.NONE):
@@ -120,9 +120,9 @@ def test_vt220_is_distinct_across_every_axis():
     # Charsets: it knows DEC Supplemental ("<", a VT220 addition) but not DEC
     # Technical (">", a later set).
     parser.feed("\x1b(<")
-    assert vt220.charset.g0_charset == "<"
+    assert vt220.charset.g_sets[0] == "<"
     parser.feed("\x1b)>")  # DEC Technical -> ignored
-    assert vt220.charset.g1_charset == "B"
+    assert vt220.charset.g_sets[1] == "B"
 
     # Colour: a base VT220 is monochrome, so SGR colour is dropped.
     parser.feed("\x1b[31m")

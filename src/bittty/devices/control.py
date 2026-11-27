@@ -25,8 +25,8 @@ class ControlDevice(Device):
             "C0_FF": lambda op: self.cursor.line_feed(print_trigger="\x0c"),
             "C0_CR": lambda op: self.cursor.carriage_return(),
             "C0_CRLF": lambda op: self.carriage_return_line_feed(),
-            "C0_SO": lambda op: self.charset.shift_out(),
-            "C0_SI": lambda op: self.charset.shift_in(),
+            "C0_SO": lambda op: self.charset.locking_shift(1),
+            "C0_SI": lambda op: self.charset.locking_shift(0),
             "C0_DEL": lambda op: None,
             "IND": lambda op: self.cursor.line_feed(),
             "RI": lambda op: self.cursor.reverse_index(),
@@ -39,7 +39,7 @@ class ControlDevice(Device):
             # VT52 mode's own controls (the rest reuse the ANSI operations)
             "VT52_CUP": lambda op: self.cursor.vt52_position(*op.args),
             "VT52_IDENTIFY": lambda op: self.board.host.write("\x1b/Z", flush=True),  # a VT52 emulated by a VT100
-            "VT52_GRAPHICS": lambda op: self.charset.set_g0_charset("vt52" if op.args[0] else "B"),
+            "VT52_GRAPHICS": lambda op: self.charset.vt52_graphics(op.args[0]),
             "VT52_EXIT": lambda op: self.board.modes.set_mode(2, True, private=True),
         }
 

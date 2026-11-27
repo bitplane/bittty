@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..style import Style
 from .base import Device
+from .charset import POWER_ON_CHARSETS
 
 if TYPE_CHECKING:
     from .board import Board
@@ -21,7 +22,7 @@ class SavedCursor:
     wrap_pending: bool = False
     style: Style = Style()  # the rendition, with DECSCA protection
     origin_mode: bool = False
-    charsets: tuple = (0, 2, ("B", "B", "B", "B"))  # GL, GR and the G0-G3 designations
+    charsets: tuple = POWER_ON_CHARSETS  # GL, GR and the G0-G3 designations
 
 
 class CursorDevice(Device):

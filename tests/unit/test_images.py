@@ -2,9 +2,12 @@
 
 from bittty import Board, MemoryConnection
 from bittty.image import Band, Image, Placement
+from bittty.style import parse_sgr_sequence
 from bittty.terminals import Terminal
 from bittty.terminals.scrollback import MemoryScrollback, ScrollbackLine
 from bittty.video import Video
+
+_RED = parse_sgr_sequence("\x1b[41m")
 
 
 def _placement(rows=2, column=0, cell=(10, 20)):
@@ -56,7 +59,7 @@ def test_bands_scroll_up_with_their_rows():
     page = Video(5, 3)
     placement = _placement(rows=2)
     page.place(1, placement)
-    page.scroll_region_up(0, 2, 1)
+    page.scroll(0, 2, 1)
     assert _bands(page) == [((placement, 0),), ((placement, 1),), ()]
 
 
@@ -64,7 +67,7 @@ def test_bands_scroll_down_with_their_rows():
     page = Video(5, 3)
     placement = _placement(rows=2)
     page.place(0, placement)
-    page.scroll_region_down(0, 2, 1)
+    page.scroll(0, 2, -1)
     assert _bands(page) == [(), ((placement, 0),), ((placement, 1),)]
 
 
@@ -72,7 +75,7 @@ def test_bands_scroll_within_a_region():
     page = Video(5, 4)
     placement = _placement(rows=1)
     page.place(2, placement)
-    page.scroll_region_up(1, 2, 1)
+    page.scroll(1, 2, 1)
     assert _bands(page) == [(), ((placement, 0),), (), ()]
 
 
@@ -80,8 +83,8 @@ def test_bands_scroll_with_a_coloured_full_width_rectangle():
     page = Video(5, 3)
     placement = _placement(rows=1)
     page.place(1, placement)
-    page.scroll_rectangle_up(0, 2, 1, style_or_ansi="\x1b[41m")
-    page.scroll_rectangle_down(0, 2, 2, style_or_ansi="\x1b[41m")
+    page.scroll(0, 2, 1, style=_RED)
+    page.scroll(0, 2, -2, style=_RED)
     assert _bands(page) == [(), (), ((placement, 0),)]
 
 
@@ -90,7 +93,7 @@ def test_a_part_width_rectangle_leaves_bands_on_their_rows():
     page = Video(5, 3)
     placement = _placement(rows=1)
     page.place(1, placement)
-    page.scroll_rectangle_up(0, 2, 1, left=1, right=3)
+    page.scroll(0, 2, 1, left=1, right=3)
     assert _bands(page) == [(), ((placement, 0),), ()]
 
 
@@ -98,9 +101,9 @@ def test_the_whole_page_scrolls_bands():
     page = Video(5, 3)
     placement = _placement(rows=1)
     page.place(1, placement)
-    page.scroll_up(1)
+    page.scroll(0, page.height - 1, 1)
     assert _bands(page) == [((placement, 0),), (), ()]
-    page.scroll_down(2)
+    page.scroll(0, page.height - 1, -2)
     assert _bands(page) == [(), (), ((placement, 0),)]
 
 

@@ -69,7 +69,7 @@ def test_clear_rect():
     board = Board(width=5, height=5)
     for y in range(5):
         for x in range(5):
-            board.blitter.current_page.set_cell(x, y, "X", "\x1b[31m")
+            board.blitter.current_page.set_cell(x, y, "X", parse_sgr_sequence("\x1b[31m"))
 
     board.blitter.clear_rect(1, 1, 3, 3)
 

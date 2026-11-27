@@ -175,13 +175,6 @@ def test_a_double_width_line_still_arriving_takes_rows_by_its_width():
     assert len(store.width(4)) == 2
 
 
-def test_forgetting_the_head_of_a_double_width_line_still_arriving_takes_its_rows_too():
-    store = MemoryScrollback(10)
-    for row in ("aaaa", "bbbb", "cccc", "dddd"):
-        store.append(_double(row), wrapped=True)
-    assert _text(store.width(8)) == ["cccc", "dddd"]
-
-
 def test_a_view_follows_the_store():
     store = _store("one")
     view = store.width(10)
@@ -219,11 +212,12 @@ def test_empty_lines_count_against_the_budget():
     assert store.end - store.first == 10
 
 
-def test_a_line_longer_than_the_budget_keeps_its_newest_rows():
+@pytest.mark.parametrize(("make", "width"), [(_line, 4), (_double, 8)], ids=["single-width", "double-width"])
+def test_a_line_longer_than_the_budget_keeps_its_newest_rows(make, width):
     store = MemoryScrollback(10)
     for row in ("aaaa", "bbbb", "cccc", "dddd"):
-        store.append(_line(row), wrapped=True)
-    assert _text(store.width(4)) == ["cccc", "dddd"]
+        store.append(make(row), wrapped=True)
+    assert _text(store.width(width)) == ["cccc", "dddd"]
 
 
 def test_a_row_wider_than_the_whole_budget_is_still_held():
@@ -310,28 +304,17 @@ def test_a_line_kept_loses_its_trailing_blanks():
     assert len(terminal.scrollback.line(0)) == 2
 
 
-def test_the_view_starts_live():
+@pytest.mark.parametrize(
+    ("rows", "offset", "shown"),
+    [(0, 0, ["3", "4", "5"]), (-1, 1, ["2", "3", "4"]), (-10, 2, ["1", "2", "3"])],
+    ids=["live", "one-row-back", "stopped-at-the-oldest-row"],
+)
+def test_scrolling_back_shows_history_above_the_screen(rows, offset, shown):
     board, terminal = _terminal()
     board.feed_host_data(b"1\r\n2\r\n3\r\n4\r\n5")
-    assert terminal.view_offset() == 0
-    assert _text(terminal.view_rows()) == ["3", "4", "5"]
-
-
-def test_scrolling_back_shows_history_above_the_screen():
-    board, terminal = _terminal()
-    board.feed_host_data(b"1\r\n2\r\n3\r\n4\r\n5")
-    terminal.scroll_view(-1)
-    assert terminal.view_offset() == 1
-    assert _text(terminal.view_rows()) == ["2", "3", "4"]
-
-
-def test_scrolling_back_stops_at_the_oldest_row_and_forward_at_the_live_screen():
-    board, terminal = _terminal()
-    board.feed_host_data(b"1\r\n2\r\n3\r\n4\r\n5")
-    terminal.scroll_view(-10)
-    assert _text(terminal.view_rows()) == ["1", "2", "3"]
-    terminal.scroll_view(10)
-    assert terminal.view_top is None
+    terminal.scroll_view(rows)
+    assert terminal.view_offset() == offset
+    assert _text(terminal.view_rows()) == shown
 
 
 def test_the_view_holds_still_as_output_arrives():
@@ -359,14 +342,6 @@ def test_a_view_on_lines_since_forgotten_shows_the_oldest_held():
     assert _text(terminal.view_rows())[0] == str(terminal.scrollback.first + 1)
 
 
-def test_scroll_to_bottom_returns_to_the_live_screen():
-    board, terminal = _terminal()
-    board.feed_host_data(b"1\r\n2\r\n3\r\n4\r\n5")
-    terminal.scroll_view(-1)
-    terminal.scroll_to_bottom()
-    assert terminal.view_top is None
-
-
 def test_ed_3_clears_the_store_and_returns_to_the_live_screen():
     board, terminal = _terminal()
     board.feed_host_data(b"1\r\n2\r\n3\r\n4\r\n5")
@@ -376,13 +351,18 @@ def test_ed_3_clears_the_store_and_returns_to_the_live_screen():
     assert len(terminal.scrollback.width(10)) == 0
 
 
-@pytest.mark.parametrize("back", [lambda t: t.scroll_view(1), Terminal.scroll_to_bottom], ids=["scroll", "bottom"])
+@pytest.mark.parametrize(
+    "back",
+    [lambda t: t.scroll_view(1), lambda t: t.scroll_view(10), Terminal.scroll_to_bottom],
+    ids=["scroll", "scroll-past-the-live-screen", "bottom"],
+)
 def test_coming_back_to_the_live_screen_damages_every_row(back):
     board, terminal = _terminal()
     board.feed_host_data(b"1\r\n2\r\n3\r\n4\r\n5")
     terminal.damaged_rows()
     terminal.scroll_view(-1)
     back(terminal)
+    assert terminal.view_top is None
     assert list(terminal.damaged_rows()) == [0, 1, 2]
 
 
@@ -401,18 +381,24 @@ def stdio(monkeypatch):
     return terminal, wire
 
 
-def test_shift_page_up_pages_back_keeping_a_row_and_page_down_pages_forward(stdio):
+@pytest.mark.parametrize(
+    ("back", "forward", "offset"),
+    [(b"\x1b[5;2~", b"\x1b[6;2~", 2), (b"\x1b[<64;1;1M", b"\x1b[<65;1;1M", 3)],
+    ids=["shift-page-up-keeps-a-row", "the-wheel-scrolls-three-rows-a-notch"],
+)
+def test_scrolling_history_back_and_forward_never_reaches_the_child(stdio, back, forward, offset):
     terminal, wire = stdio
-    terminal.handle_input(b"\x1b[5;2~")
-    assert terminal.view_offset() == 2
-    terminal.handle_input(b"\x1b[6;2~")
+    terminal.handle_input(back)
+    assert terminal.view_offset() == offset
+    terminal.handle_input(forward)
     assert terminal.view_top is None
     assert wire.data == []
 
 
-def test_a_key_release_does_not_page(stdio):
+@pytest.mark.parametrize("released", [b"\x1b[5;2:3~", b"\x1b[<64;1;1m"], ids=["key", "wheel"])
+def test_a_release_does_not_scroll(stdio, released):
     terminal, wire = stdio
-    terminal.handle_input(b"\x1b[5;2:3~")
+    terminal.handle_input(released)
     assert terminal.view_top is None
     assert wire.data == []
 
@@ -463,21 +449,6 @@ def test_with_a_scrollback_the_mouse_is_captured_from_the_start_for_the_wheel(st
     terminal.setup_terminal()
     assert "\x1b[?1000h\x1b[?1006h" in capsys.readouterr().out
     assert terminal.host_mouse_mode == "basic"
-
-
-def test_the_wheel_scrolls_history_three_rows_a_notch(stdio):
-    terminal, wire = stdio
-    terminal.handle_input(b"\x1b[<64;1;1M")
-    assert terminal.view_offset() == 3
-    terminal.handle_input(b"\x1b[<65;1;1M")
-    assert terminal.view_top is None
-    assert wire.data == []
-
-
-def test_a_wheel_release_does_not_scroll(stdio):
-    terminal, _ = stdio
-    terminal.handle_input(b"\x1b[<64;1;1m")
-    assert terminal.view_top is None
 
 
 def test_clicks_still_reach_the_board_which_sends_the_child_none_it_did_not_ask_for(stdio):

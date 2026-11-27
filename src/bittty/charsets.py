@@ -1,47 +1,25 @@
-"""Character set mappings for terminal emulation."""
+"""Character set mappings for terminal emulation.
 
-# DEC Special Graphics (ESC ( 0)
-# Box drawing and special symbols
-DEC_SPECIAL_GRAPHICS = {
-    "j": "┘",  # Lower right corner
-    "k": "┐",  # Upper right corner
-    "l": "┌",  # Upper left corner
-    "m": "└",  # Lower left corner
-    "n": "┼",  # Crossing lines
-    "q": "─",  # Horizontal line
-    "t": "├",  # Left T
-    "u": "┤",  # Right T
-    "v": "┴",  # Bottom T
-    "w": "┬",  # Top T
-    "x": "│",  # Vertical line
-    "a": "▒",  # Checkerboard
-    "`": "◆",  # Diamond
-    "f": "°",  # Degree symbol
-    "g": "±",  # Plus/minus
-    "~": "·",  # Bullet
-    "o": "⎺",  # Scan line 1
-    "p": "⎻",  # Scan line 3
-    "r": "⎼",  # Scan line 5
-    "s": "⎽",  # Scan line 7
-    "0": "█",  # Solid block (was ▮)
-    "_": " ",  # Non-breaking space
-    "{": "π",  # Pi
-    "}": "£",  # Pound sterling
-    "|": "≠",  # Not equal
-    "h": "█",  # NL indicator
-    "i": "█",  # VT indicator
-    "e": "█",  # LF indicator
-    "d": "█",  # CR indicator
-    "c": "█",  # FF indicator
-    "b": "█",  # HT indicator
-    "y": "≤",  # Less than or equal
-    "z": "≥",  # Greater than or equal
-}
+Each set maps the code a G-set is invoked for to the character it shows, written as a row of
+its chart: a string of positions zipped with a string of what each one shows. A position left
+showing itself is left out, so text passes through it unchanged.
+"""
+
+_RESERVED = "␦"  # a reserved position, shown as a reversed "?" (as xterm's charsets.h renders them)
+_GL94 = "".join(chr(code) for code in range(0x21, 0x7F))  # the 94 positions of a 94-character set
+
+
+def _chart(positions: str, shown: str) -> dict[str, str]:
+    """A set from its chart row: the character each position shows, leaving out those that show themselves."""
+    return {code: char for code, char in zip(positions, shown, strict=True) if code != char}
+
+
+# DEC Special Graphics (ESC ( 0): box drawing and symbols over 5/15-7/14. The scan lines are
+# 1, 3, 5 and 7 (o-s), and the HT, FF, CR, LF, NL and VT indicators (b-e, h, i) show as blocks.
+DEC_SPECIAL_GRAPHICS = _chart("_`abcdefghijklmnopqrstuvwxyz{|}~", " ◆▒████°±██┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·") | {"0": "█"}
 
 # DEC Supplemental Graphic (ESC ( %5): the upper half of the DEC multinational set, so GL
-# code c shows c + 0x80, save DEC's own glyphs and the reserved positions (a reversed "?",
-# as xterm's charsets.h renders them).
-_RESERVED = "\u2426"
+# code c shows c + 0x80, save DEC's own glyphs and the reserved positions.
 DEC_SUPPLEMENTAL = {chr(code): chr(code + 0x80) for code in range(0x21, 0x7F)} | {
     "(": "¤",
     "W": "Œ",
@@ -55,7 +33,7 @@ DEC_SUPPLEMENTAL = {chr(code): chr(code + 0x80) for code in range(0x21, 0x7F)} |
 def _iso_upper_half(codec: str) -> dict:
     """An ISO 8859 upper half as a 96-character set: GL code c shows the codepage's c + 0x80."""
     return {
-        chr(code): bytes([code + 0x80]).decode(codec, errors="replace").replace("\ufffd", _RESERVED)
+        chr(code): bytes([code + 0x80]).decode(codec, errors="replace").replace("�", _RESERVED)
         for code in range(0x20, 0x80)
     }
 
@@ -71,456 +49,114 @@ ISO_SETS = {
     "96M": _iso_upper_half("iso8859_9"),  # ISO Latin-5 Supplemental
 }
 
-# The VT5xx sets, from xterm's charsets.h (checked against xterm 407 at VT525 level);
-# a reserved position shows as a reversed "?".
-_GL94 = [chr(code) for code in range(0x21, 0x7F)]
+# The VT5xx sets, from xterm's charsets.h (checked against xterm 407 at VT525 level).
 
 # DEC Cyrillic (ESC ( & 4)
-DEC_CYRILLIC = dict(
-    zip(_GL94, "␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦юабцдефгхийклмнопярстужвьызшэщчъЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЫЗШЭЩЧ")
+DEC_CYRILLIC = _chart(
+    _GL94, "␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦юабцдефгхийклмнопярстужвьызшэщчъЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЫЗШЭЩЧ"
 )
 
 # DEC Greek Supplemental (ESC ( " ?)
-DEC_GREEK_SUPPLEMENTAL = dict(
-    zip(_GL94, "¡¢£␦¥␦§¤©ª«␦␦␦␦°±²³␦µ¶·␦¹º»¼½␦¿ϊΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟ␦ΠΡΣΤΥΦΧΨΩάέήί␦όϋαβγδεζηθικλμνξο␦πρστυφχψωςύώ΄␦")
+DEC_GREEK_SUPPLEMENTAL = _chart(
+    _GL94, "¡¢£␦¥␦§¤©ª«␦␦␦␦°±²³␦µ¶·␦¹º»¼½␦¿ϊΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟ␦ΠΡΣΤΥΦΧΨΩάέήί␦όϋαβγδεζηθικλμνξο␦πρστυφχψωςύώ΄␦"
 )
 
 # DEC Hebrew Supplemental (ESC ( " 4)
-DEC_HEBREW_SUPPLEMENTAL = dict(
-    zip(_GL94, "¡¢£␦¥␦§¨©×«␦␦␦␦°±²³␦µ¶·␦¹÷»¼½␦¿␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦אבגדהוזחטיךכלםמןנסעףפץצקרשת␦␦␦␦")
+DEC_HEBREW_SUPPLEMENTAL = _chart(
+    _GL94, "¡¢£␦¥␦§¨©×«␦␦␦␦°±²³␦µ¶·␦¹÷»¼½␦¿␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦␦אבגדהוזחטיךכלםמןנסעףפץצקרשת␦␦␦␦"
 )
 
 # DEC Turkish Supplemental (ESC ( % 0)
-DEC_TURKISH_SUPPLEMENTAL = dict(
-    zip(_GL94, "¡¢£␦¥␦§¨©ª«␦␦İ␦°±²³␦µ¶·␦¹º»¼½ı¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏĞÑÒÓÔÕÖŒØÙÚÛÜŸŞßàáâãäåæçèéêëìíîïğñòóôõöœøùúûüÿş")
+DEC_TURKISH_SUPPLEMENTAL = _chart(
+    _GL94, "¡¢£␦¥␦§¨©ª«␦␦İ␦°±²³␦µ¶·␦¹º»¼½ı¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏĞÑÒÓÔÕÖŒØÙÚÛÜŸŞßàáâãäåæçèéêëìíîïğñòóôõöœøùúûüÿş"
 )
 
-# Greek National Replacement Character Set (ESC ( " >)
-GREEK_NATIONAL = {
-    "a": "Α",
-    "b": "Β",
-    "c": "Γ",
-    "d": "Δ",
-    "e": "Ε",
-    "f": "Ζ",
-    "g": "Η",
-    "h": "Θ",
-    "i": "Ι",
-    "j": "Κ",
-    "k": "Λ",
-    "l": "Μ",
-    "m": "Ν",
-    "n": "Χ",
-    "o": "Ο",
-    "p": "Π",
-    "q": "Ρ",
-    "r": "Σ",
-    "s": "Τ",
-    "t": "Υ",
-    "u": "Φ",
-    "v": "Ξ",
-    "w": "Ψ",
-    "x": "Ω",
-    "y": "␦",
-    "z": "␦",
-}
+# DEC Technical (ESC ( >), a row of its chart per line; a position showing itself (3/8-3/11,
+# 5/2, 5/4, 5/5, 6/13 and 7/5) is undefined.
+DEC_TECHNICAL = _chart(
+    _GL94,
+    "√┌─⌠⌡│⌈⌊⌉⌋⎛⎝⎞⎠⎨"  # 2/1-2/15
+    "⎬⎲⎳╲╱┐┘❭89:;≤≠≥∫"  # 3/0-3/15
+    "∴∝∞÷Δ∇ΦΓ∼≃Θ×Λ⇔⇒≡"  # 4/0-4/15
+    "ΠΨRΣTU√ΩΞΥ⊂⊃∩∪∧∨"  # 5/0-5/15
+    "¬αβχδεφγηιθκλmν∂"  # 6/0-6/15
+    "πψρστuƒωξυζ←↑→↓",  # 7/0-7/14
+)
 
-# Hebrew National Replacement Character Set (ESC ( % =)
-HEBREW_NATIONAL = {
-    "`": "א",
-    "a": "ב",
-    "b": "ג",
-    "c": "ד",
-    "d": "ה",
-    "e": "ו",
-    "f": "ז",
-    "g": "ח",
-    "h": "ט",
-    "i": "י",
-    "j": "ך",
-    "k": "כ",
-    "l": "ל",
-    "m": "ם",
-    "n": "מ",
-    "o": "ן",
-    "p": "נ",
-    "q": "ס",
-    "r": "ע",
-    "s": "ף",
-    "t": "פ",
-    "u": "ץ",
-    "v": "צ",
-    "w": "ק",
-    "x": "ר",
-    "y": "ש",
-    "z": "ת",
-}
-
-# Russian National Replacement Character Set (ESC ( & 5)
-RUSSIAN_NATIONAL = {
-    "`": "Ю",
-    "a": "А",
-    "b": "Б",
-    "c": "Ц",
-    "d": "Д",
-    "e": "Е",
-    "f": "Ф",
-    "g": "Г",
-    "h": "Х",
-    "i": "И",
-    "j": "Й",
-    "k": "К",
-    "l": "Л",
-    "m": "М",
-    "n": "Н",
-    "o": "О",
-    "p": "П",
-    "q": "Я",
-    "r": "Р",
-    "s": "С",
-    "t": "Т",
-    "u": "У",
-    "v": "Ж",
-    "w": "В",
-    "x": "Ь",
-    "y": "Ы",
-    "z": "З",
-    "{": "Ш",
-    "|": "Э",
-    "}": "Щ",
-    "~": "Ч",
-}
-
-# SCS (Serbo-Croatian) National Replacement Character Set (ESC ( % 3)
-SCS_NATIONAL = {"@": "Ž", "[": "Š", "\\": "Đ", "]": "Ć", "^": "Č", "`": "ž", "{": "š", "|": "đ", "}": "ć", "~": "č"}
-
-# Turkish National Replacement Character Set (ESC ( % 2)
-TURKISH_NATIONAL = {
-    "&": "ğ",
-    "@": "İ",
-    "[": "Ş",
-    "\\": "Ö",
-    "]": "Ç",
-    "^": "Ü",
-    "`": "Ğ",
-    "{": "ş",
-    "|": "ö",
-    "}": "ç",
-    "~": "ü",
-}
-
-# UK National Replacement Character Set (ESC ( A)
-# Only differs from ASCII in one position
-UK_NATIONAL = {
-    "#": "£",  # Pound sign replaces hash
-}
-
-# Norwegian/Danish National Character Set (ESC ( E, 6 or `)
-DANISH_NORWEGIAN = {
-    "@": "Ä",
-    "[": "Æ",
-    "\\": "Ø",
-    "]": "Å",
-    "^": "Ü",
-    "`": "ä",
-    "{": "æ",
-    "|": "ø",
-    "}": "å",
-    "~": "ü",
-}
-
-# Dutch National Character Set (ESC ( 4)
-DUTCH_NATIONAL = {
-    "#": "£",
-    "@": "¾",
-    "[": "ĳ",
-    "\\": "½",
-    "]": "|",
-    "`": "`",
-    "{": "¨",
-    "|": "ƒ",
-    "}": "¼",
-    "~": "´",
-}
-
-# Finnish National Character Set (ESC ( C or ESC ( 5)
-FINNISH_NATIONAL = {
-    "[": "Ä",
-    "\\": "Ö",
-    "]": "Å",
-    "^": "Ü",
-    "`": "é",
-    "{": "ä",
-    "|": "ö",
-    "}": "å",
-    "~": "ü",
-}
-
-# French National Character Set (ESC ( R)
-FRENCH_NATIONAL = {
-    "#": "£",
-    "@": "à",
-    "[": "°",
-    "\\": "ç",
-    "]": "§",
-    "`": "`",
-    "{": "é",
-    "|": "ù",
-    "}": "è",
-    "~": "¨",
-}
-
-# French Canadian National Character Set (ESC ( Q)
-FRENCH_CANADIAN = {
-    "@": "à",
-    "[": "â",
-    "\\": "ç",
-    "]": "ê",
-    "^": "î",
-    "`": "ô",
-    "{": "é",
-    "|": "ù",
-    "}": "è",
-    "~": "û",
-}
-
-# German National Character Set (ESC ( K)
-GERMAN_NATIONAL = {
-    "@": "§",
-    "[": "Ä",
-    "\\": "Ö",
-    "]": "Ü",
-    "{": "ä",
-    "|": "ö",
-    "}": "ü",
-    "~": "ß",
-}
-
-# Italian National Character Set (ESC ( Y)
-ITALIAN_NATIONAL = {
-    "#": "£",
-    "@": "§",
-    "[": "°",
-    "\\": "ç",
-    "]": "é",
-    "`": "ù",
-    "{": "à",
-    "|": "ò",
-    "}": "è",
-    "~": "ì",
-}
-
-# Japanese Roman Character Set (ESC ( J)
-JAPANESE_ROMAN = {
-    "\\": "¥",
-    "~": "¯",
-}
-
-# Portuguese National Character Set (ESC ( % 6)
-PORTUGUESE_NATIONAL = {
-    "[": "Ã",
-    "\\": "Ç",
-    "]": "Õ",
-    "{": "ã",
-    "|": "ç",
-    "}": "õ",
-}
-
-# Spanish National Character Set (ESC ( Z)
-SPANISH_NATIONAL = {
-    "#": "£",
-    "@": "§",
-    "[": "¡",
-    "\\": "Ñ",
-    "]": "¿",
-    "{": "°",
-    "|": "ñ",
-    "}": "ç",
-}
-
-# Swedish National Character Set (ESC ( H or ESC ( 7)
-SWEDISH_NATIONAL = {
-    "@": "É",
-    "[": "Ä",
-    "\\": "Ö",
-    "]": "Å",
-    "^": "Ü",
-    "`": "é",
-    "{": "ä",
-    "|": "ö",
-    "}": "å",
-    "~": "ü",
-}
-
-# Swiss National Character Set (ESC ( =)
-SWISS_NATIONAL = {
-    "#": "ù",
-    "@": "à",
-    "[": "é",
-    "\\": "ç",
-    "]": "ê",
-    "^": "î",
-    "_": "è",
-    "`": "ô",
-    "{": "ä",
-    "|": "ö",
-    "}": "ü",
-    "~": "û",
-}
-
-# DEC Technical Character Set (ESC ( >)
-# Mathematical and technical symbols for VT330+
-DEC_TECHNICAL = {
-    # Row 2 (0x21-0x2F) - Mathematical operators and brackets
-    "!": "√",  # Radical symbol bottom
-    '"': "┌",  # Box drawings light down and right (corrected)
-    "#": "─",  # Box drawings light horizontal
-    "$": "⌠",  # Top half integral
-    "%": "⌡",  # Bottom half integral
-    "&": "│",  # Box drawings light vertical
-    "'": "⌈",  # Left square bracket upper corner
-    "(": "⌊",  # Left square bracket lower corner
-    ")": "⌉",  # Right square bracket upper corner
-    "*": "⌋",  # Right square bracket lower corner
-    "+": "⎛",  # Left parenthesis upper hook
-    ",": "⎝",  # Left parenthesis lower hook
-    "-": "⎞",  # Right parenthesis upper hook
-    ".": "⎠",  # Right parenthesis lower hook
-    "/": "⎨",  # Left curly bracket middle piece
-    # Row 3 (0x30-0x3F) - More brackets and operators
-    "0": "⎬",  # Right curly bracket middle piece
-    "1": "⎲",  # Summation top
-    "2": "⎳",  # Summation bottom
-    "3": "╲",  # Box drawings light diagonal upper right to lower left
-    "4": "╱",  # Box drawings light diagonal upper left to lower right
-    "5": "┐",  # Box drawings light down and left
-    "6": "┘",  # Box drawings light up and left
-    "7": "❭",  # Heavy right-pointing angle bracket ornament
-    # "8", "9", ":", ";" are undefined
-    "<": "≤",  # Less-than or equal to
-    "=": "≠",  # Not equal to
-    ">": "≥",  # Greater-than or equal to
-    "?": "∫",  # Integral
-    # Row 4 (0x40-0x4F) - Mathematical symbols and Greek capitals
-    "@": "∴",  # Therefore
-    "A": "∝",  # Proportional to
-    "B": "∞",  # Infinity
-    "C": "÷",  # Division sign
-    "D": "Δ",  # Greek capital letter delta
-    "E": "∇",  # Nabla
-    "F": "Φ",  # Greek capital letter phi
-    "G": "Γ",  # Greek capital letter gamma
-    "H": "∼",  # Tilde operator
-    "I": "≃",  # Asymptotically equal to
-    "J": "Θ",  # Greek capital letter theta
-    "K": "×",  # Multiplication sign
-    "L": "Λ",  # Greek capital letter lambda
-    "M": "⇔",  # Left right double arrow
-    "N": "⇒",  # Rightwards double arrow
-    "O": "≡",  # Identical to
-    # Row 5 (0x50-0x5F) - More Greek capitals and set theory
-    "P": "Π",  # Greek capital letter pi
-    "Q": "Ψ",  # Greek capital letter psi
-    # "R" is undefined
-    "S": "Σ",  # Greek capital letter sigma
-    # "T", "U" are undefined
-    "V": "√",  # Square root
-    "W": "Ω",  # Greek capital letter omega
-    "X": "Ξ",  # Greek capital letter xi
-    "Y": "Υ",  # Greek capital letter upsilon
-    "Z": "⊂",  # Subset of
-    "[": "⊃",  # Superset of
-    "\\": "∩",  # Intersection
-    "]": "∪",  # Union
-    "^": "∧",  # Logical and
-    "_": "∨",  # Logical or
-    # Row 6 (0x60-0x6F) - Greek lowercase letters
-    "`": "¬",  # Not sign
-    "a": "α",  # Greek small letter alpha
-    "b": "β",  # Greek small letter beta
-    "c": "χ",  # Greek small letter chi
-    "d": "δ",  # Greek small letter delta
-    "e": "ε",  # Greek small letter epsilon
-    "f": "φ",  # Greek small letter phi
-    "g": "γ",  # Greek small letter gamma
-    "h": "η",  # Greek small letter eta
-    "i": "ι",  # Greek small letter iota
-    "j": "θ",  # Greek small letter theta
-    "k": "κ",  # Greek small letter kappa
-    "l": "λ",  # Greek small letter lambda
-    # "m" is undefined
-    "n": "ν",  # Greek small letter nu
-    "o": "∂",  # Partial differential
-    # Row 7 (0x70-0x7E) - More Greek lowercase and arrows
-    "p": "π",  # Greek small letter pi
-    "q": "ψ",  # Greek small letter psi
-    "r": "ρ",  # Greek small letter rho
-    "s": "σ",  # Greek small letter sigma
-    "t": "τ",  # Greek small letter tau
-    # "u" is undefined
-    "v": "ƒ",  # Latin small letter f with hook (function)
-    "w": "ω",  # Greek small letter omega
-    "x": "ξ",  # Greek small letter xi
-    "y": "υ",  # Greek small letter upsilon
-    "z": "ζ",  # Greek small letter zeta
-    "{": "←",  # Leftwards arrow
-    "|": "↑",  # Upwards arrow
-    "}": "→",  # Rightwards arrow
-    "~": "↓",  # Downwards arrow
-}
-
-# Character set designators
 # The VT52 graphics set, as xterm 407 renders it (ESC F in VT52 mode); the 3/, 5/ and 7/
 # fractions and the reserved codes have no character and show as blanks.
-VT52_GRAPHICS = dict(zip("_`abcdefghijklmnopqrstuvwxyz{|}~", "  ▮⅟   °±→…÷↓⎺⎺⎻⎻⎼⎼⎽⎽₀₁₂₃₄₅₆₇₈₉¶"))
+VT52_GRAPHICS = _chart("_`abcdefghijklmnopqrstuvwxyz{|}~", "  ▮⅟   °±→…÷↓⎺⎺⎻⎻⎼⎼⎽⎽₀₁₂₃₄₅₆₇₈₉¶")
+
+# National replacement character sets (NRCS): ASCII with some of the twelve ISO 646 national
+# positions redrawn, so each set is its row of this chart.
+_ISO646_NATIONAL = "#@[\\]^_`{|}~"
+UK_NATIONAL = _chart(_ISO646_NATIONAL, "£@[\\]^_`{|}~")  # ESC ( A
+DUTCH_NATIONAL = _chart(_ISO646_NATIONAL, "£¾ĳ½|^_`¨ƒ¼´")  # ESC ( 4
+FINNISH_NATIONAL = _chart(_ISO646_NATIONAL, "#@ÄÖÅÜ_éäöåü")  # ESC ( C or 5
+FRENCH_NATIONAL = _chart(_ISO646_NATIONAL, "£à°ç§^_`éùè¨")  # ESC ( R or f
+FRENCH_CANADIAN = _chart(_ISO646_NATIONAL, "#àâçêî_ôéùèû")  # ESC ( Q or 9
+GERMAN_NATIONAL = _chart(_ISO646_NATIONAL, "#§ÄÖÜ^_`äöüß")  # ESC ( K
+ITALIAN_NATIONAL = _chart(_ISO646_NATIONAL, "£§°çé^_ùàòèì")  # ESC ( Y
+JAPANESE_ROMAN = _chart(_ISO646_NATIONAL, "#@[¥]^_`{|}¯")  # ESC ( J
+DANISH_NORWEGIAN = _chart(_ISO646_NATIONAL, "#ÄÆØÅÜ_äæøåü")  # ESC ( E, 6 or `
+PORTUGUESE_NATIONAL = _chart(_ISO646_NATIONAL, "#@ÃÇÕ^_`ãçõ~")  # ESC ( % 6
+SPANISH_NATIONAL = _chart(_ISO646_NATIONAL, "£§¡Ñ¿^_`°ñç~")  # ESC ( Z
+SWEDISH_NATIONAL = _chart(_ISO646_NATIONAL, "#ÉÄÖÅÜ_éäöåü")  # ESC ( H or 7
+SWISS_NATIONAL = _chart(_ISO646_NATIONAL, "ùàéçêîèôäöüû")  # ESC ( =
+SCS_NATIONAL = _chart(_ISO646_NATIONAL, "#ŽŠĐĆČ_žšđćč")  # Serbo-Croatian, ESC ( % 3
+TURKISH_NATIONAL = _chart(_ISO646_NATIONAL, "#İŞÖÇÜ_Ğşöçü") | {"&": "ğ"}  # ESC ( % 2
+
+# The VT510's other national sets redraw the lowercase letters instead.
+GREEK_NATIONAL = _chart("abcdefghijklmnopqrstuvwxyz", "ΑΒΓΔΕΖΗΘΙΚΛΜΝΧΟΠΡΣΤΥΦΞΨΩ␦␦")  # ESC ( " >
+HEBREW_NATIONAL = _chart("`abcdefghijklmnopqrstuvwxyz", "אבגדהוזחטיךכלםמןנסעףפץצקרשת")  # ESC ( % =
+RUSSIAN_NATIONAL = _chart("`abcdefghijklmnopqrstuvwxyz{|}~", "ЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЫЗШЭЩЧ")  # ESC ( & 5
+
+# SCS designators of the national sets: on terminals with DECNRCM (mode 42) it controls
+# whether they are recognized. Older profiles such as the VT100 have no DECNRCM switch and
+# retain their model-specific SCS behaviour.
+NATIONAL_SETS = {
+    "A": UK_NATIONAL,
+    "4": DUTCH_NATIONAL,
+    "C": FINNISH_NATIONAL,
+    "5": FINNISH_NATIONAL,
+    "R": FRENCH_NATIONAL,
+    "f": FRENCH_NATIONAL,
+    "Q": FRENCH_CANADIAN,
+    "9": FRENCH_CANADIAN,
+    "K": GERMAN_NATIONAL,
+    "Y": ITALIAN_NATIONAL,
+    "J": JAPANESE_ROMAN,
+    "E": DANISH_NORWEGIAN,
+    "6": DANISH_NORWEGIAN,
+    "`": DANISH_NORWEGIAN,
+    "%6": PORTUGUESE_NATIONAL,
+    "Z": SPANISH_NATIONAL,
+    "H": SWEDISH_NATIONAL,
+    "7": SWEDISH_NATIONAL,
+    "=": SWISS_NATIONAL,
+    "%3": SCS_NATIONAL,
+    "%2": TURKISH_NATIONAL,
+    '">': GREEK_NATIONAL,
+    "%=": HEBREW_NATIONAL,
+    "&5": RUSSIAN_NATIONAL,
+}
 
 CHARSETS = {
-    "A": UK_NATIONAL,  # UK
     "B": {},  # US ASCII (no changes)
-    "0": DEC_SPECIAL_GRAPHICS,  # DEC Special Graphics
+    "0": DEC_SPECIAL_GRAPHICS,
     "1": {},  # Alternate ROM (same as ASCII usually)
     "2": {},  # Alternate ROM Special Graphics
     "U": {},  # Linux console: IBM PC ROM / CP437 (passthrough under Unicode)
-    "%5": DEC_SUPPLEMENTAL,  # DEC Supplemental Graphic ("<", the user-preferred set, resolves to a set)
-    ">": DEC_TECHNICAL,  # DEC Technical
-    "4": DUTCH_NATIONAL,  # Dutch
-    "5": FINNISH_NATIONAL,  # Finnish (alternative)
-    "6": DANISH_NORWEGIAN,  # Norwegian/Danish (alternative)
-    "`": DANISH_NORWEGIAN,  # Norwegian/Danish (alternative)
-    "7": SWEDISH_NATIONAL,  # Swedish (alternative)
-    "=": SWISS_NATIONAL,  # Swiss
-    "C": FINNISH_NATIONAL,  # Finnish
-    "E": DANISH_NORWEGIAN,  # Norwegian/Danish
-    "H": SWEDISH_NATIONAL,  # Swedish
-    "J": JAPANESE_ROMAN,  # Japanese Roman
-    "K": GERMAN_NATIONAL,  # German
-    "Q": FRENCH_CANADIAN,  # French Canadian
-    "9": FRENCH_CANADIAN,  # French Canadian (alternative)
-    "R": FRENCH_NATIONAL,  # French
-    "f": FRENCH_NATIONAL,  # French (alternative)
-    "Y": ITALIAN_NATIONAL,  # Italian
-    "Z": SPANISH_NATIONAL,  # Spanish
-    "%6": PORTUGUESE_NATIONAL,  # Portuguese (multi-char designator)
+    "%5": DEC_SUPPLEMENTAL,  # ("<", the user-preferred set, resolves to a set)
+    ">": DEC_TECHNICAL,
     "vt52": VT52_GRAPHICS,  # no designator: VT52 mode selects it with ESC F
     "&4": DEC_CYRILLIC,
     '"?': DEC_GREEK_SUPPLEMENTAL,
     '"4': DEC_HEBREW_SUPPLEMENTAL,
     "%0": DEC_TURKISH_SUPPLEMENTAL,
-    '">': GREEK_NATIONAL,
-    "%=": HEBREW_NATIONAL,
-    "&5": RUSSIAN_NATIONAL,
-    "%3": SCS_NATIONAL,
-    "%2": TURKISH_NATIONAL,
+    **NATIONAL_SETS,
     **ISO_SETS,
 }
-
-# SCS designators whose recognition is controlled by DECNRCM on terminals
-# which implement that mode. Older profiles such as the VT100 have no
-# DECNRCM switch and retain their model-specific SCS behaviour.
-NATIONAL_CHARSET_DESIGNATORS = frozenset(
-    {"A", "4", "5", "6", "`", "7", "=", "9", "C", "E", "f", "H", "J", "K", "Q", "R", "Y", "Z", "%6"}
-    | {'">', "%=", "&5", "%3", "%2"}
-)
 
 
 # Sets DECAUPSS can make the user-preferred supplemental set, by (DECAUPSS Pn, designator):
