@@ -1,4 +1,4 @@
-from bittty.constants import ALT_SCREEN_BUFFER, ESC
+from bittty.constants import ESC
 
 
 def test_alternate_buffer_enable(parser, board):
@@ -10,7 +10,7 @@ def test_alternate_buffer_enable(parser, board):
     assert "Primary buffer text" in primary_text
 
     # Enable alternate screen buffer
-    parser.feed(f"{ESC}[?{ALT_SCREEN_BUFFER}h")
+    parser.feed(f"{ESC}[?1049h")
 
     # Should now be in alternate screen mode
     assert board.blitter.in_alt_screen
@@ -28,11 +28,11 @@ def test_alternate_buffer_disable(parser, board):
     parser.feed("Primary content")
 
     # Switch to alternate buffer
-    parser.feed(f"{ESC}[?{ALT_SCREEN_BUFFER}h")
+    parser.feed(f"{ESC}[?1049h")
     parser.feed("Alt content")
 
     # Switch back to primary buffer
-    parser.feed(f"{ESC}[?{ALT_SCREEN_BUFFER}l")
+    parser.feed(f"{ESC}[?1049l")
 
     # Should be back in primary screen mode
     assert not board.blitter.in_alt_screen
@@ -52,13 +52,13 @@ def test_alternate_buffer_persistence(parser, board):
 
     # Switch to alternate and add content
     # Note: cursor position is preserved when switching to alternate
-    parser.feed(f"{ESC}[?{ALT_SCREEN_BUFFER}h")
+    parser.feed(f"{ESC}[?1049h")
     parser.feed("Alt line 1")
     parser.feed("\r\n")
     parser.feed("Alt line 2")
 
     # Switch back to primary
-    parser.feed(f"{ESC}[?{ALT_SCREEN_BUFFER}l")
+    parser.feed(f"{ESC}[?1049l")
 
     # Verify primary content is intact
     line0 = board.blitter.current_page.get_line_text(0).strip()
@@ -67,7 +67,7 @@ def test_alternate_buffer_persistence(parser, board):
     assert "Line 2 primary" in line1
 
     # Switch back to alternate and verify its content
-    parser.feed(f"{ESC}[?{ALT_SCREEN_BUFFER}h")
+    parser.feed(f"{ESC}[?1049h")
 
     # Content is preserved but appears at lines where it was written
     # (cursor was at line 1 when we switched to alt, so content is on lines 1 and 2)

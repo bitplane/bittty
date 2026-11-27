@@ -15,7 +15,6 @@ from .image import Band, Placement
 from .style import Style, parse_sgr_sequence
 from .width import DEFAULT_WIDTH_POLICY, WidthPolicy
 
-
 # Type alias for a cell: (Style, character). An empty character is the
 # continuation column of a width-2 character stored in the preceding cell.
 Cell = tuple[Style, str]

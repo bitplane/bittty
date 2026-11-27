@@ -10,8 +10,8 @@ from ..present import PointerModeChanged
 from .modes import ModeEffect, MouseEncoding, MouseProtocol
 
 if TYPE_CHECKING:
-    from .board import Board
     from ..operations import Operation
+    from .board import Board
 from .base import Device
 
 # DEC locator button bits for the Pb field (VT330/VT340).

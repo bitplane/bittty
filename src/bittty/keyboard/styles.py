@@ -4,9 +4,8 @@ Wire mappings follow xterm input.c; selection semantics follow util.c.
 These are xterm compatibility modes, not full Sun/HP/SCO terminal models.
 """
 
-from enum import Enum
-
 from dataclasses import replace
+from enum import Enum
 
 from .keymap import (
     ARROWS,

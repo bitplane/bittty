@@ -21,9 +21,9 @@ from ..devices.board import Board
 from ..image import Band
 from ..video import Cell, render_cells
 from .base import Terminal
+from .colors import REDUCED, reduce_cells
 from .keyboard_input import KeyboardInput
 from .probe import probe_caps
-from .colors import REDUCED, reduce_cells
 from .raster import HALF_BLOCKS, composite
 from .scrollback import Scrollback
 

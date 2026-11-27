@@ -1,5 +1,5 @@
 from bittty import Board
-from bittty.constants import DECAWM_AUTOWRAP, DEFAULT_TERMINAL_HEIGHT, DEFAULT_TERMINAL_WIDTH, IRM_INSERT_REPLACE
+from bittty.constants import DEFAULT_TERMINAL_HEIGHT, DEFAULT_TERMINAL_WIDTH
 from bittty.model import XTERM
 
 
@@ -72,19 +72,19 @@ def test_set_and_clear_modes():
     board = Board(width=80, height=24)
 
     # Test setting a private mode
-    board.modes.set_mode(DECAWM_AUTOWRAP, private=True)
+    board.modes.set_mode(7, private=True)
     assert board.modes.auto_wrap
 
     # Test clearing a private mode
-    board.modes.clear_mode(DECAWM_AUTOWRAP, private=True)
+    board.modes.clear_mode(7, private=True)
     assert not board.modes.auto_wrap
 
     # Test setting a non-private mode
-    board.modes.set_mode(IRM_INSERT_REPLACE, private=False)
+    board.modes.set_mode(4, private=False)
     assert board.modes.insert_mode
 
     # Test clearing a non-private mode
-    board.modes.clear_mode(IRM_INSERT_REPLACE, private=False)
+    board.modes.clear_mode(4, private=False)
     assert not board.modes.insert_mode
 
     # Test an unknown mode

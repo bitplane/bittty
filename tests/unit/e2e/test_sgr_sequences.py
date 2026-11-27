@@ -1,9 +1,5 @@
 from bittty.constants import (
     ESC,
-    SGR_BOLD,
-    SGR_NOT_BOLD_NOR_FAINT,
-    SGR_NOT_ITALIC,
-    SGR_RESET,
 )
 
 
@@ -18,14 +14,14 @@ def test_sgr_reset_all_attributes(parser, board):
     assert board.style.current_ansi_code == "\x1b[1;3;4m"  # Expected format
 
     # Reset should clear everything
-    parser.feed(f"{ESC}[{SGR_RESET}m")
+    parser.feed(f"{ESC}[0m")
     assert board.style.current_ansi_code == ""
 
 
 def test_sgr_bold_styling(parser, board):
     """Test SGR 1 (Bold) and SGR 22 (Not bold) with actual text."""
     # Apply bold and write text
-    parser.feed(f"{ESC}[{SGR_BOLD}m")
+    parser.feed(f"{ESC}[1m")
     parser.feed("Bold text")
 
     # Verify bold is active and text was written
@@ -34,7 +30,7 @@ def test_sgr_bold_styling(parser, board):
     assert "Bold text" in line_text
 
     # Remove bold
-    parser.feed(f"{ESC}[{SGR_NOT_BOLD_NOR_FAINT}m")
+    parser.feed(f"{ESC}[22m")
     assert "1" not in board.style.current_ansi_code  # Bold should be removed
 
     # Write more text
@@ -131,7 +127,7 @@ def test_sgr_selective_reset(parser, board):
     parser.feed(f"{ESC}[1;3;4;31m")  # Bold, italic, underline, red
 
     # Remove just italic
-    parser.feed(f"{ESC}[{SGR_NOT_ITALIC}m")
+    parser.feed(f"{ESC}[23m")
 
     # Should still have bold, underline, red (but not italic)
     expected = "\x1b[1;4;31m"  # Bold, underline, red (no italic)

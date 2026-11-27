@@ -6,6 +6,17 @@ import re
 from typing import TYPE_CHECKING
 
 from .. import constants
+from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
+from ..keyboard.keymap import KEYPAD_POSITIONS, PF_KEYS, KeyMap, apply_modifier, vt52_keymap
+from ..keyboard.keys import (
+    COMMAND_MODIFIERS,
+    LEGACY_MODIFIERS,
+    KeyEvent,
+    KeyModifiers,
+    legacy_modifiers,
+    valid_text,
+    xterm_modifier,
+)
 from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KEYPAD_NAMES, KittyFlags, KittyStack, encode_key
 from ..keyboard.styles import STYLE_KEYMAPS, KeyboardStyle
 from ..keyboard.udk import UserKeys
@@ -18,25 +29,14 @@ from ..keyboard.xterm import (
     KeyResources,
     extended_key,
 )
-from ..keyboard.keymap import KEYPAD_POSITIONS, PF_KEYS, KeyMap, apply_modifier, vt52_keymap
-from ..keyboard.keys import (
-    COMMAND_MODIFIERS,
-    LEGACY_MODIFIERS,
-    KeyEvent,
-    KeyModifiers,
-    legacy_modifiers,
-    valid_text,
-    xterm_modifier,
-)
-from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
 from ..options import (
-    XTERM_PASTE,
     DEC_KEY_MEMORY,
     DEC_KEYBOARD_DIALECT,
     DEC_KEYBOARD_LEDS,
     DEC_USER_KEYS,
     KITTY_KEYBOARD,
     XTERM_MODIFY_KEYS,
+    XTERM_PASTE,
 )
 from ..present import ScreenChanged
 from .modes import ModeEffect

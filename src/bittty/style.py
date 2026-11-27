@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
 
-
 # --- Constants --- #
 
 CURSOR_CODE = "\033[7m"  # Reverse video for cursor display

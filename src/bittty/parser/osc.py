@@ -6,7 +6,6 @@ import logging
 
 from ..operations import Operation
 
-
 logger = logging.getLogger(__name__)
 
 

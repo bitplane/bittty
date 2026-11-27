@@ -3,6 +3,7 @@ Unix/Linux/macOS PTY implementation.
 """
 
 import asyncio
+import errno
 import logging
 import os
 import shlex
@@ -164,7 +165,7 @@ class UnixPTY(PTY):
             except BlockingIOError:
                 pass
             except OSError as e:
-                if e.errno in (constants.EBADF, constants.EINVAL):
+                if e.errno in (errno.EBADF, errno.EINVAL):
                     # Mark as closed by closing the file
                     self.master_file.close()
             future.set_result(b"".join(parts))

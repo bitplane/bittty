@@ -19,7 +19,6 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from ..caps import TerminalCaps
-from ..video import Cell
 from ..present import (
     AmbiguousWidthChanged,
     Bell,
@@ -32,12 +31,11 @@ from ..present import (
     CwdChanged,
     FontChanged,
     GraphemeClusteringChanged,
-    StatusLineChanged,
-    PointerModeChanged,
     KeyboardIndicatorChanged,
     KeyboardLockChanged,
     MouseCaptureChanged,
     Notification,
+    PointerModeChanged,
     PointerShapeChanged,
     PresentEvent,
     PromptMark,
@@ -46,11 +44,13 @@ from ..present import (
     ScreenChanged,
     ScrollbackCleared,
     SmoothScrollChanged,
+    StatusLineChanged,
     SyncOutputChanged,
     TitleChanged,
     WindowRequest,
     WindowStateChanged,
 )
+from ..video import Cell
 from .scrollback import Scrollback, ScrollbackLine
 
 if TYPE_CHECKING:

@@ -3,8 +3,8 @@
 import codecs
 import re
 
-from ..keyboard.kitty import ALL_FLAGS, FUNCTIONAL, UNICODE_KEYS, KittyFlags
 from ..keyboard.keys import KeyEvent, KeyModifiers
+from ..keyboard.kitty import ALL_FLAGS, FUNCTIONAL, UNICODE_KEYS, KittyFlags
 
 _CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _ESCAPE = re.compile(r"\x1b[ -/]*[0-~]")

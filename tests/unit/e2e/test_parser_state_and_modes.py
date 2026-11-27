@@ -1,7 +1,4 @@
 from bittty.constants import (
-    DECAWM_AUTOWRAP,
-    DECCOLM_COLUMN_MODE,
-    DECOM_ORIGIN_MODE,
     ESC,
 )
 
@@ -11,11 +8,11 @@ def test_csi_sm_rm_private_autowrap(board):
     parser = board.parser
 
     # Set auto-wrap mode
-    parser.feed(f"{ESC}[?{DECAWM_AUTOWRAP}h")
+    parser.feed(f"{ESC}[?7h")
     assert board.modes.auto_wrap is True
 
     # Reset auto-wrap mode
-    parser.feed(f"{ESC}[?{DECAWM_AUTOWRAP}l")
+    parser.feed(f"{ESC}[?7l")
     assert board.modes.auto_wrap is False
 
 
@@ -220,17 +217,17 @@ def test_csi_sm_rm_deccolm_column_mode(board):
 
     # Without mode 40 (allowC132), DECCOLM is ignored — reset strings carry ?3l
     # and must not shrink the terminal.
-    parser.feed(f"{ESC}[?{DECCOLM_COLUMN_MODE}h")
+    parser.feed(f"{ESC}[?3h")
     assert board.width == 80
 
     parser.feed(f"{ESC}[?40h")  # permit 80<->132 switching
-    parser.feed(f"{ESC}[?{DECCOLM_COLUMN_MODE}h")
+    parser.feed(f"{ESC}[?3h")
     assert board.width == 132
     assert board.cursor.x == 0  # Cursor should move to home position
     assert board.cursor.y == 0
 
     # Reset to 80 column mode
-    parser.feed(f"{ESC}[?{DECCOLM_COLUMN_MODE}l")
+    parser.feed(f"{ESC}[?3l")
     assert board.width == 80
     assert board.cursor.x == 0  # Cursor should move to home position
     assert board.cursor.y == 0
@@ -241,13 +238,13 @@ def test_csi_sm_rm_decom_origin_mode(board):
     parser = board.parser
 
     # Set origin mode (relative to scroll region)
-    parser.feed(f"{ESC}[?{DECOM_ORIGIN_MODE}h")
+    parser.feed(f"{ESC}[?6h")
     assert board.modes.origin_mode is True
     assert board.cursor.x == 0  # Cursor should move to origin
     assert board.cursor.y == board.blitter.scroll_top
 
     # Reset to normal mode (absolute positioning)
-    parser.feed(f"{ESC}[?{DECOM_ORIGIN_MODE}l")
+    parser.feed(f"{ESC}[?6l")
     assert board.modes.origin_mode is False
     assert board.cursor.x == 0  # Cursor should move to home position
     assert board.cursor.y == 0
@@ -260,7 +257,7 @@ def test_deccolm_clears_the_screen_and_resets_the_region(board):
     parser.feed("some text")
     parser.feed(f"{ESC}[5;15r")  # shrink the scroll region
 
-    parser.feed(f"{ESC}[?{DECCOLM_COLUMN_MODE}h")
+    parser.feed(f"{ESC}[?3h")
 
     assert board.width == 132
     assert board.blitter.current_page.get_line_text(0).strip() == ""

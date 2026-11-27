@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from ..operations import Operation
 
-
 ESCAPE_OPERATION_NAMES = {
     "c": ("RIS", ()),
     "D": ("IND", ()),

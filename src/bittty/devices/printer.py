@@ -8,7 +8,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ..connections import PrinterConnection, PrinterPort, PrinterStatus
-from ..operations import Operation
 from ..connections.printer_config import (
     PrintedDataType,
     PrinterConfiguration,
@@ -16,6 +15,7 @@ from ..connections.printer_config import (
     ProPrinterCodePage,
 )
 from ..connections.serial_line import FlowControl
+from ..operations import Operation
 from .base import Device
 
 if TYPE_CHECKING:

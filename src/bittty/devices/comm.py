@@ -9,7 +9,6 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from ..options import DEC_HOST_LINE
 from ..connections.printer_config import PrinterPortSelection
 from ..connections.serial_line import (
     BAUD_BY_SELECTOR,
@@ -22,6 +21,7 @@ from ..connections.serial_line import (
     Parity,
     SerialLine,
 )
+from ..options import DEC_HOST_LINE
 from .base import Device
 
 if TYPE_CHECKING:
