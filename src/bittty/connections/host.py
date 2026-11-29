@@ -193,6 +193,12 @@ class HostPort:
             self.connection.flush()
         return result
 
+    def transmit(self, *parts: str | bytes, flush: bool = False):
+        """Send the parts as one write: text, unless a part is already bytes on the wire's terms."""
+        if all(isinstance(part, str) for part in parts):
+            return self.write("".join(parts), flush=flush)
+        return self.write_bytes(b"".join(part if isinstance(part, bytes) else part.encode() for part in parts), flush)
+
     def write_bytes(self, data: bytes, flush: bool = False):
         """Write protocol bytes without passing them through UTF-8 encoding."""
         if self.connection is None:

@@ -170,8 +170,8 @@ class KeyboardDevice(Device):
         if resource in self.modify_keys.settable:
             self.board.reply(f"{constants.ESC}[>{resource};{self.modify_keys[resource]}m")
 
-    def _extended_key(self, code: int, mods: KeyModifiers, resource: int) -> str:
-        return extended_key(code, xterm_modifier(mods), self.format_keys[resource])
+    def _extended_key(self, code: int, mods: KeyModifiers, resource: int) -> str | bytes:
+        return self.board.c1(extended_key(code, xterm_modifier(mods), self.format_keys[resource]))
 
     def kitty_query(self, operation: Operation) -> None:
         """CSI ? u — report the current Kitty flags as CSI ? flags u."""
@@ -308,16 +308,15 @@ class KeyboardDevice(Device):
                     mods &= ~(mask | M.CTRL)
         return mods
 
-    def transmit(self, data: str | bytes, *, local_text: str | None = None, margin_key: bool = False) -> None:
-        """Send keyboard data to the host, unless locked; echo it locally (SRM) and ring the margin bell."""
+    def transmit(self, *parts: str | bytes, local_text: str | None = None, margin_key: bool = False) -> None:
+        """Send keyboard data to the host, unless locked; echo it locally (SRM) and ring the margin bell.
+
+        Bytes are already on the wire's terms: user-defined keys, and controls under S8C1T.
+        """
         modes = self.board.modes
         if modes.keyboard_locked:
             return
-        # Bytes are already on the wire's terms: user-defined keys and eight-bit Meta.
-        if isinstance(data, bytes):
-            self.board.host.write_bytes(data)
-        else:
-            self.board.host.write(data)
+        self.board.host.transmit(*parts)
         if modes.local_echo and local_text is not None:
             self._echo(local_text)
         if margin_key:
@@ -392,11 +391,12 @@ class KeyboardDevice(Device):
         """Send a keymap sequence, folding in the modifiers if the keymap encodes them."""
         keymap = self.keymap
         modifiers = keymap.modifiers or (keymap.modifiers_with_other_keys and self.modify_other_keys)
+        prefix = ""
         if modifiers and (keymap.keypad_modifiers or not keypad):
             sequence = apply_modifier(sequence, xterm_modifier(mods), keypad=keypad, placement=placement)
         elif keypad and keymap.keypad_meta_prefix and mods & (M.ALT | M.META):
-            sequence = constants.ESC + sequence
-        self.transmit(sequence)
+            prefix = constants.ESC
+        self.transmit(prefix, self.board.c1(sequence))
 
     @property
     def delete_sends_del(self) -> bool:
@@ -445,7 +445,7 @@ class KeyboardDevice(Device):
 
         other_key = self._modify_other_keys(char, mods)
         if other_key is not None:
-            self._input(other_key, local_text=char, margin_key=char.isprintable())
+            self.transmit(other_key, local_text=char, margin_key=char.isprintable())
             return
 
         local_text = char
@@ -457,12 +457,12 @@ class KeyboardDevice(Device):
 
         backtab = self.keymap.keys.get("backtab") if char == "\t" and mods & M.SHIFT else None
         if backtab is not None:  # xterm folds no modifiers into CSI Z
-            self.transmit(backtab)
+            self.transmit(self.board.c1(backtab))
             return
 
         if char == constants.ESC:
             if self.board.modes.application_escape:
-                self._input("\x1bO[")
+                self.transmit(self.board.c1("\x1bO["))
                 return
             char = local_text = "\x1c" if self.board.modes.escape_sends_fs else constants.ESC
 
@@ -525,7 +525,7 @@ class KeyboardDevice(Device):
                 if event.event_type != "release" and local_text is None:
                     key = ALIASES.get(event.key, event.key)
                     local_text = {"enter": "\r", "kp_enter": "\r", "tab": "\t", "backspace": "\x08"}.get(key)
-                self.transmit(sequence, local_text=local_text, margin_key=bool(text))
+                self.transmit(self.board.c1(sequence), local_text=local_text, margin_key=bool(text))
             return
         key = ALIASES.get(event.key, event.key)
         bits = event.modifiers
@@ -577,7 +577,7 @@ class KeyboardDevice(Device):
                 for offset in range(0, len(text), 128):  # key code 0: text with no key
                     chunk = text[offset : offset + 128]
                     codepoints = ":".join(str(ord(point)) for point in chunk)
-                    self.transmit(f"{constants.ESC}[0;;{codepoints}u", local_text=chunk)
+                    self.transmit(self.board.c1(f"{constants.ESC}[0;;{codepoints}u"), local_text=chunk)
             return
         self.transmit(self._national(text), local_text=text)
 
@@ -588,14 +588,14 @@ class KeyboardDevice(Device):
         if phase == "start":
             self.paste_bracketed = self.board.modes.bracketed_paste
         bracketed = self.board.modes.bracketed_paste if phase == "complete" else self.paste_bracketed
-        prefix = "\x1b[200~" if bracketed and phase in ("complete", "start") else ""
-        suffix = "\x1b[201~" if bracketed and phase in ("complete", "end") else ""
+        prefix = self.board.c1("\x1b[200~") if bracketed and phase in ("complete", "start") else ""
+        suffix = self.board.c1("\x1b[201~") if bracketed and phase in ("complete", "end") else ""
         if XTERM_PASTE in self.board.model.provides:
             self._paste_as_xterm(prefix, text, suffix)
-        elif prefix + text + suffix:
-            self.transmit(prefix + text + suffix, local_text=text)
+        elif prefix or text or suffix:
+            self.transmit(prefix, text, suffix, local_text=text)
 
-    def _paste_as_xterm(self, prefix: str, text: str, suffix: str) -> None:
+    def _paste_as_xterm(self, prefix: str | bytes, text: str, suffix: str | bytes) -> None:
         """Newlines as carriage returns (unless mode 2006), disallowed controls as spaces, and
         under mode 2005 each byte quoted with Ctrl-V (literal-next)."""
         modes = self.board.modes
@@ -603,11 +603,11 @@ class KeyboardDevice(Device):
         if not modes.readline_newline:
             pasted = pasted.replace("\n", "\r")
         if not modes.readline_quoting:
-            if prefix + pasted + suffix:
-                self.transmit(prefix + pasted + suffix, local_text=text)
+            if prefix or pasted or suffix:
+                self.transmit(prefix, pasted, suffix, local_text=text)
             return
         quoted = b"".join(b"\x16" + bytes([byte]) for byte in pasted.encode())
-        self.transmit(prefix.encode() + quoted + suffix.encode(), local_text=text)
+        self.transmit(prefix, quoted, suffix, local_text=text)
 
     def input(self, data: str) -> None:
         """Raw keystrokes from the chrome's venue, already encoded: translated per DECCKM and sent.

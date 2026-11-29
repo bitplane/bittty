@@ -246,7 +246,7 @@ class MouseDevice(Device):
                 cell_width, cell_height = self.board.caps.cell_px or (1, 1)
                 px, py = event.pixel or ((x - 1) * cell_width, (y - 1) * cell_height)
                 x, y = px + 1, py + 1
-            self.board.host.write(f"{constants.ESC}[<{bits};{x};{y}{final_char}")
+            self.board.host.transmit(self.board.c1(f"{constants.ESC}[<{bits};{x};{y}{final_char}"))
             return
 
         # Legacy X10 byte encoding: CSI M Cb Cx Cy, each value + 32. A release
@@ -256,22 +256,17 @@ class MouseDevice(Device):
 
         # The encoding selector is mutually exclusive; legacy is the default.
         if self.encoding is MouseEncoding.URXVT:
-            self.board.host.write(f"{constants.ESC}[{32 + bits};{x};{y}M")
+            self.board.host.transmit(self.board.c1(f"{constants.ESC}[{32 + bits};{x};{y}M"))
             return
 
         if self.encoding is MouseEncoding.UTF8:
             # Mode 1005 UTF-8-encodes the three X10 values and extends the
             # coordinate ceiling from 223 to 2015.
-            self.board.host.write(
-                f"{constants.ESC}[M{chr(32 + bits)}{chr(32 + min(max(x, 0), 2015))}{chr(32 + min(max(y, 0), 2015))}"
+            self.board.host.transmit(
+                self.board.c1(f"{constants.ESC}[M"),
+                f"{chr(32 + bits)}{chr(32 + min(max(x, 0), 2015))}{chr(32 + min(max(y, 0), 2015))}",
             )
             return
 
-        report = b"\x1b[M" + bytes(
-            (
-                min(32 + bits, 255),
-                32 + min(max(x, 0), 223),
-                32 + min(max(y, 0), 223),
-            )
-        )
-        self.board.host.write_bytes(report)
+        position = bytes((min(32 + bits, 255), 32 + min(max(x, 0), 223), 32 + min(max(y, 0), 223)))
+        self.board.host.transmit(self.board.c1(f"{constants.ESC}[M"), position)

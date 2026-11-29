@@ -139,6 +139,9 @@ interface: a cable implements every method, so ports call them without probing.
   an idle limit; resizes arrive as XTWINOPS 8). A recording is what crossed the line,
   which is lossless; sampling the screen into frames (quantising) is lossy, and belongs to
   a terminal pulling the screen on its own clock.
+  Under S8C1T (or DECSCL's 8-bit choice) the controls the board generates (replies, keys,
+  mouse reports, paste brackets) go with a one-byte C1 introducer: `Board.reply` for answers,
+  `Board.c1` for input. An ESC that Alt puts before a character is a prefix and stays.
 - **PrinterPort** carries raw bytes both ways to whatever is on the auxiliary cable: a
   virtual printer, a binary stream, a serial adapter, a bridge to real hardware. Controller
   mode is routed before text decoding, and a capable adapter is offered immutable

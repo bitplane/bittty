@@ -168,6 +168,16 @@ class Board:
             if self.modes.inband_resize:
                 self.report_resize()
 
+    def c1(self, sequence: str) -> str | bytes:
+        """A control sequence the keyboard or mouse generates, as it goes on the line.
+
+        Under S8C1T its ESC Fe introducer is the one-byte C1 control, and the sequence is bytes
+        (in UTF-8, U+009B would be two). VT52 mode has no C1 controls.
+        """
+        if self.c1_eightbit and self.modes.ansi_mode and sequence[:1] == constants.ESC and "@" <= sequence[1:2] <= "_":
+            return bytes((ord(sequence[1]) + 0x40,)) + sequence[2:].encode()
+        return sequence
+
     def reply(self, text: str) -> None:
         """Answer the host. Under S8C1T each ESC Fe introducer goes as its one-byte C1 control."""
         if self.c1_eightbit:

@@ -38,5 +38,4 @@ Do wtf you want, but don't blame me when it rips a hole in your trousers.
 
 ## Known limitations
 
-- Under S8C1T (or DECSCL selecting 8-bit controls) replies are sent as 8-bit C1, but keys still go 7-bit; xterm 407 sends cursor and function keys as 8-bit too (Up as 0x9B A).
 - Printer pages retain DEC PPL and IBM PPDS text, packed bit images, downloaded glyphs, forms, reports, status, and untimed mechanical events; DEC graphics and real-time mechanism simulation remain unsupported.
