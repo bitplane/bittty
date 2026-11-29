@@ -124,10 +124,6 @@ def test_a_colour_console_shows_attributes_as_colours(sequence, fg):
     assert not (style.underline or style.italic or style.dim)
 
 
-def test_bold_survives_the_swap():
-    assert _ink("\x1b[1;4m").bold
-
-
 def test_the_attribute_is_still_set():
     """The swap is in what is written, not in the attributes the host set and can save."""
     board = Board(model=LINUX)

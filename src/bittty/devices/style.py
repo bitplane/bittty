@@ -7,7 +7,8 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
-from ..style import Color, Style
+from .. import linux_attributes
+from ..style import Style
 from ..video import PLAIN
 from .base import Device
 
@@ -20,13 +21,13 @@ class StyleDevice(Device):
 
     def __init__(self, board: Board) -> None:
         self.board = board
-        self.attribute_colors = board.model.attribute_colors
-        self.current = Style()
+        self.vga = board.model.vga_attributes  # the colours VGA text shows italic, underline and half-bright in
         self.default = Style()  # ESC[8]: the attributes SGR 0 resets to
+        self.current = Style()
         self.stack: deque[Style] = deque(maxlen=10)  # XTPUSHSGR / XTPOPSGR; xterm: "limited to 10 levels"
         self._monochrome = board.model.color_depth == "monochrome"
         self.handlers = {
-            "SGR": self._handle_sgr,
+            "SGR": self._handle_linux_sgr if self.vga else self._handle_sgr,
             "OSC_HYPERLINK": lambda op: self.set_hyperlink(*op.args),
             "DECSCA": lambda op: self.set_protected(op.args[0]),
             "SPA": lambda op: self.set_protected(1),  # start protected area
@@ -43,25 +44,12 @@ class StyleDevice(Device):
     @current.setter
     def current(self, style: Style) -> None:
         self._current = style
-        self.ink = self._shown(style) if self.attribute_colors else style
-
-    def _shown(self, style: Style) -> Style:
-        """What a colour console writes for these attributes: italic, underline or half-bright as a colour."""
-        colors = self.attribute_colors
-        if style.italic:
-            index = colors.italic
-        elif style.underline:
-            index = colors.underline
-        elif style.dim:
-            index = colors.half_bright
-        else:
-            return style
-        return style.replace(fg=Color("indexed", index), italic=None, underline=None, underline_style=None, dim=None)
+        self.ink = linux_attributes.build_attr(style, self.default, self.vga) if self.vga else style
 
     def set_attribute_color(self, attribute: str, index: int) -> None:
-        """setterm 1 and 2: the underline or half-bright colour, one of 16; the pen changes at once."""
-        if self.attribute_colors and 0 <= index < 16:
-            self.attribute_colors = replace(self.attribute_colors, **{attribute: index})
+        """setterm 1 and 2: VGA text's underline or half-bright colour, one of 16; the ink changes at once."""
+        if self.vga and 0 <= index < 16:
+            self.vga = replace(self.vga, **{attribute: index})
             self.current = self._current
 
     def push_sgr(self) -> None:
@@ -76,6 +64,13 @@ class StyleDevice(Device):
     def apply_sgr(self, style: Style | None, reset: bool = False) -> None:
         """Apply an SGR style update (API/testing surface over the hot handler)."""
         self._handle_sgr(Operation("SGR", (style, reset)))
+        self.current = self._current  # the hot handler leaves VGA text's ink to the setter
+
+    def _handle_linux_sgr(self, op: Operation) -> None:
+        """SGR as the linux console's csi_m reads it, from the control itself."""
+        style, reset = linux_attributes.parse_sgr(op.raw)
+        if style is not None or reset:
+            self.apply_sgr(style, reset)
 
     def _handle_sgr(self, op: Operation) -> None:
         """Apply an SGR operation; a monochrome terminal drops colour attributes.
@@ -88,24 +83,31 @@ class StyleDevice(Device):
         if reset:
             # SGR 0 resets to the default attributes but keeps the active hyperlink/protection.
             # No active link/protection (the common case) -> reuse the shared default, no rebuild.
-            if self.current.hyperlink is None and self.current.protected is None:
+            current = self._current
+            if current.hyperlink is None and current.protected is None:
                 merged = self.default
             else:
-                merged = self.default.replace(hyperlink=self.current.hyperlink, protected=self.current.protected)
+                merged = self.default.replace(hyperlink=current.hyperlink, protected=current.protected)
             if style is not None:  # attributes following the reset token
                 merged = merged.merge(style)
         else:
             # merge() already preserves hyperlink/protected — SGR never sets them — so no
             # extra rebuild is needed on the hot per-cell path.
-            merged = self.current.merge(style)
+            merged = self._current.merge(style)
         if self._monochrome:
             merged = merged.replace(fg=None, bg=None)
-        self._current = merged  # the current setter, inlined on the hot path
-        self.ink = self._shown(merged) if self.attribute_colors else merged
+        self._current = self.ink = merged  # the current setter, inlined on the hot path
 
     def set_default(self) -> None:
-        """ESC [ 8 ] — make the current attributes the default (the SGR 0 target)."""
-        self.default = self.current
+        """ESC [ 8 ] — make the current attributes the default (the SGR 0 target).
+
+        The linux console keeps the attribute byte as written, its colours and blink bit, and
+        turns every attribute off (vt.c default_attr)."""
+        if self.vga:
+            self.default = linux_attributes.default_of(self.ink)
+            self.current = Style()
+        else:
+            self.default = self.current
 
     def set_hyperlink(self, uri: str, link_id: str = "") -> None:
         """OSC 8 — start (non-empty URI) or end (empty) the active hyperlink.
@@ -123,12 +125,17 @@ class StyleDevice(Device):
         self.current = self.current.replace(protected=True if mode == 1 else None)
 
     def reset(self) -> None:
-        """Reset to the default style (and clear the ESC[8] default register and SGR stack)."""
+        """Reset to the default style, clearing the ESC[8] default register and the SGR stack.
+
+        The linux console's reset_terminal keeps its default (vc_def_color)."""
+        if not self.vga:
+            self.default = Style()
         self.current = Style()
-        self.default = Style()
         self.stack.clear()
 
     def background(self) -> Style:
         """What erasing paints: the active background colour and nothing else."""
-        bg = self.current.bg
+        if self.vga:
+            return linux_attributes.erase_style(self._current, self.default) or PLAIN
+        bg = self._current.bg
         return Style(bg=bg) if bg is not None and bg.mode != "default" else PLAIN

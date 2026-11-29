@@ -40,9 +40,11 @@ settings (clipboard, working directory, pointer shape, font).
 
 The **style** device keeps two styles. `current` is the attributes the host has set: what SGR
 changes, DECSC saves and DECRQSS reports. `ink` is what characters are written in. They
-differ only on a model with `attribute_colors`: a colour linux console has no italic,
-underline or half-bright, so it writes them as a foreground colour (setterm 1 and 2 pick two
-of them) and drops the attribute.
+differ only on a model with `vga_attributes`, the linux console. Its cells are VGA text,
+which can show 16 foreground colours, 8 background ones and blink. So bold is the bright
+colour, italic, underline and half-bright become colours of their own (setterm 1 and 2
+pick two of them), and the console reads SGR in its own dialect.
+`bittty.linux_attributes` follows vt.c through it.
 
 Host-output chunks (`feed_host_data` and `board.parser.feed`) and board resize calls
 share a reentrant lock. Both pages, cursor/margins, PTY sizing and chrome resize

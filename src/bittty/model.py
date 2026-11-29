@@ -283,11 +283,12 @@ VT510_BELL_VOLUMES = BellVolumes(warning=("high", "off", *_LOW, *_HIGH), margin=
 
 
 @dataclass(frozen=True)
-class AttributeColors:
-    """The foreground a colour console shows italic, underline and half-bright in, as colour
-    indices. VGA text has none of the three, so linux's vt.c build_attr swaps the colour in
-    (the first that applies, in this order) and drops the attribute. setterm 1 and 2 change the
-    underline and half-bright colours; the italic one is a boot parameter (vt.italic)."""
+class VgaAttributes:
+    """A model whose cells are VGA text: a character and an attribute byte, as the linux
+    console builds it (see `bittty.linux_attributes`). VGA text has no italic, underline or
+    half-bright, so the console shows them as these colours, the first that applies in this
+    order. setterm 1 and 2 change the underline and half-bright ones; the italic one is a
+    boot parameter (vt.italic)."""
 
     italic: int = 2  # green
     underline: int = 6  # cyan
@@ -354,8 +355,8 @@ class Model:
     page_memory: tuple[tuple[int, int], ...] = ()
     # DECSWBV and DECSMBV; None: the host cannot set the bells' volume, and they ring high.
     bell_volumes: BellVolumes | None = None
-    # None: the terminal draws italic, underline and half-bright itself.
-    attribute_colors: AttributeColors | None = None
+    # None: the terminal draws its own attributes, rather than VGA text's colours and blink.
+    vga_attributes: VgaAttributes | None = None
 
     @property
     def term(self) -> str:
@@ -602,11 +603,11 @@ LINUX = Model(
     da2_response=None,
     da3_response=None,
     charsets=frozenset({"B", "A", "0", "U"}),
-    color_depth="256",
+    color_depth="16",  # vt.c brings 256 colours and RGB down to the 8 hues and the intensity bit
     palette=VGA_PALETTE,
     keymap=LINUX_KEYMAP,
     control_capabilities=EDITING | {LINUX_SETTERM},
-    attribute_colors=AttributeColors(),
+    vga_attributes=VgaAttributes(),
     modes=Repertoire(
         LINUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
     ),  # keyboard.c KBD_DEFMODE sets VC_META: Alt sends ESC
