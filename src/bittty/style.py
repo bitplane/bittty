@@ -409,7 +409,7 @@ def interpret(tokens: tuple[str, ...]) -> Style:
         elif token == "24":  # underline off (and drop any underline style)
             s = (s | _UNDERLINE) & ~_ULSTYLE_MASK
             v &= ~(_UNDERLINE | _ULSTYLE_MASK)
-        elif len(token) == 2 and token[0] == "1" and token.isdigit():  # 10-19: font select
+        elif len(token) == 2 and token[0] == "1" and token.isascii() and token.isdigit():  # 10-19: font select
             s |= _FONT_MASK
             v = (v & ~_FONT_MASK) | ((int(token) - 10) << _FONT_SHIFT)
         elif token == "59":
@@ -428,7 +428,7 @@ def interpret(tokens: tuple[str, ...]) -> Style:
             if color is not None:
                 colors[slot] = color
             i += 1 + len(arguments) if mode in _COLOR_ARGUMENT_COUNTS else 0
-        elif token.isdigit():
+        elif token.isascii() and token.isdigit():
             n = int(token)
             if 30 <= n <= 37:
                 colors["fg"] = Color("indexed", n - 30)

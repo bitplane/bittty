@@ -18,28 +18,29 @@ from functools import lru_cache
 from ..operations import Operation, param, param_count
 from ..style import parse_sgr_with_reset
 
-# Prefix (private markers, then intermediates), parameters, final. The scanner has
-# already checked the byte ranges; this only splits them.
-_CONTROL_SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)([<=>?]*)(.*?)([ -/]*)(.)", re.DOTALL)
+# Prefix (private markers, then intermediates), parameters, final. A marker after a
+# parameter, or a parameter after an intermediate, does not match: the DEC parser ignores
+# such a control whole, so CSI - 1 A is nothing, not CUU -1.
+_CONTROL_SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)([<=>?]*)([^ -/<=>?]*)([ -/]*)(.)", re.DOTALL)
 
 
-def parse_csi_params(data: str) -> tuple[list[int | None], str, str]:
-    """Split a control sequence like ``\\x1b[?25h`` into (params, prefix, final).
+def parse_csi_params(data: str) -> tuple[list[int | None], str, str] | None:
+    """Split a control sequence like ``\\x1b[?25h`` into (params, prefix, final), or None if malformed.
 
-    An empty parameter is None; so is one that is not digits, which every handler
+    An empty parameter is None; so is one that is not ASCII digits, which every handler
     then reads as absent and replaces with its default — never a string, which
     handlers would do arithmetic on. Sub-parameters after ``:`` are dropped.
     """
-    markers, body, intermediates, final = _CONTROL_SEQUENCE.fullmatch(data).groups()
+    match = _CONTROL_SEQUENCE.fullmatch(data)
+    if match is None:
+        return None
+    markers, body, intermediates, final = match.groups()
     params = [_number(part.partition(":")[0]) for part in body.split(";")] if body else []
     return params, markers + intermediates, final
 
 
 def _number(text: str) -> int | None:
-    try:
-        return int(text)
-    except ValueError:
-        return None
+    return int(text) if text.isascii() and text.isdigit() else None
 
 
 # --- argument decoders: parameters -> operation arguments ---
@@ -248,7 +249,10 @@ def parse_csi_operation(raw: str) -> Operation | None:
     session uses a few hundred distinct sequences), and Operation is frozen with
     immutable args, so one instance per distinct sequence is safe to share.
     """
-    params, prefix, final = parse_csi_params(raw)
+    parsed = parse_csi_params(raw)
+    if parsed is None:
+        return None
+    params, prefix, final = parsed
     if (prefix, final) == ("", "m"):  # SGR reads the raw text itself: colours have sub-parameters
         return Operation("SGR", parse_sgr_with_reset(raw), raw)
     # A ? marker on a control with no DEC private form is ignored: CSI ? 1 @ is ICH.
