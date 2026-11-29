@@ -97,16 +97,20 @@ class QueryDevice(Device):
         """XTVERSION (CSI > q) — reply DCS > | name version ST."""
         self.board.reply(f"\x1bP>|bittty({constants.VERSION})\x1b\\")
 
+    def _cursor_report(self) -> str:
+        """The cursor's row and column, 1-based, from the margins under origin mode (xterm 407)."""
+        board, cursor, blitter = self.board, self.board.cursor, self.board.blitter
+        row, column = cursor.y + 1, cursor.display_x + 1
+        if board.modes.origin_mode:
+            row, column = row - blitter.scroll_top, column - blitter.left_margin
+        return f"{row};{column}"
+
     def report_cursor_position(self, operation: Operation) -> None:
-        row = self.board.cursor.y + 1
-        col = self.board.cursor.display_x + 1
-        self.board.reply(f"\033[{row};{col}R")
+        self.board.reply(f"\033[{self._cursor_report()}R")
 
     def report_extended_cursor_position(self, operation: Operation) -> None:
         """DECXCPR — the cursor position and the page it is on."""
-        row = self.board.cursor.y + 1
-        col = self.board.cursor.display_x + 1
-        self.board.reply(f"\033[?{row};{col};{self.board.blitter.page_number}R")
+        self.board.reply(f"\033[?{self._cursor_report()};{self.board.blitter.page_number}R")
 
     def report_device_status(self, operation: Operation) -> None:
         self.board.reply("\033[0n")

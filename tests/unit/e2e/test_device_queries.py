@@ -26,6 +26,13 @@ def test_cursor_position_report():
     assert transport.flush_count == 1
 
 
+def test_the_cursor_is_reported_from_the_origin():
+    """Under DECOM, xterm 407 counts from the top and left margins: row 4 of a region from 3 is 2."""
+    board, parser, transport = terminal_with_transport(40, 12)
+    parser.feed("\x1b[3;8r\x1b[?69h\x1b[5;30s\x1b[?6h\x1b[2;2H\x1b[6n\x1b[?6n")
+    assert transport.data == ["\033[2;2R", "\033[?2;2;1R"]
+
+
 def test_device_status_report():
     """Test CSI 5 n (Device Status Report)."""
     _terminal, parser, transport = terminal_with_transport()
