@@ -157,6 +157,7 @@ from .options import (
     DEC_USER_KEYS,
     EDITING,
     KITTY_KEYBOARD,
+    LINUX_SETTERM,
     LOCATOR_PORT,
     NO_PRINTER,
     VT510_COMM_PORTS,
@@ -267,6 +268,21 @@ XTERM_READ_ONLY_RESOURCES = _fixed(2, XTERM_START_BLINK, XTERM_CJK_WIDTH, XTERM_
 
 
 @dataclass(frozen=True)
+class BellVolumes:
+    """What DECSWBV's and DECSMBV's parameters (0 to 8) sound like: off, low or high."""
+
+    warning: tuple[str, ...]
+    margin: tuple[str, ...]
+
+
+_LOW, _HIGH = ("low",) * 3, ("high",) * 4
+# xterm ctlseqs, after the VT520: DECSWBV's 0 is off and DECSMBV's is high.
+XTERM_BELL_VOLUMES = BellVolumes(warning=("off", "off", *_LOW, *_HIGH), margin=("high", "off", *_LOW, *_HIGH))
+# The VT510 reference: DECSWBV's "0 or none" is high and DECSMBV's is off, the other way round.
+VT510_BELL_VOLUMES = BellVolumes(warning=("high", "off", *_LOW, *_HIGH), margin=("off", "off", *_LOW, *_HIGH))
+
+
+@dataclass(frozen=True)
 class Repertoire:
     """A model's modes, in one place: those the host changes, how they power on, and those it cannot change."""
 
@@ -324,6 +340,8 @@ class Model:
     reflows: bool = False
     # Page memory as (lines per page, pages) pairs; a page size not listed has one page (DECSLPP).
     page_memory: tuple[tuple[int, int], ...] = ()
+    # DECSWBV and DECSMBV; None: the host cannot set the bells' volume, and they ring high.
+    bell_volumes: BellVolumes | None = None
 
     @property
     def term(self) -> str:
@@ -392,6 +410,7 @@ XTERM = Model(
     ),
     macro_space=0,  # xterm 407 reports no macro space
     keyboard_types=(0, 0),
+    bell_volumes=XTERM_BELL_VOLUMES,
     upss="B",  # xterm has no user-preferred set in UTF-8 and reports ASCII (charproc.c)
 )
 
@@ -418,6 +437,7 @@ BITTTY = Model(
             DEC_KEYBOARD_DIALECT,
             DEC_KEY_MEMORY,
             DEC_EXTENDED_CPR,
+            LINUX_SETTERM,
         }
     ),
     modes=Repertoire(
@@ -428,6 +448,7 @@ BITTTY = Model(
     macro_space=6144,
     upss="%5",
     keyboard_types=(4, 5),
+    bell_volumes=XTERM_BELL_VOLUMES,
 )
 
 VT100 = Model(
@@ -558,6 +579,7 @@ VT510 = Model(
     keyboard_types=(4, 5),  # LK450, PCXAL
     blank_timeout=30,  # DECCRTSM: the CRT saver is enabled by default
     udk_capacity=804,  # the programmable keys' memory, which DECUDK shares
+    bell_volumes=VT510_BELL_VOLUMES,
 )
 
 LINUX = Model(
@@ -569,6 +591,7 @@ LINUX = Model(
     color_depth="256",
     palette=VGA_PALETTE,
     keymap=LINUX_KEYMAP,
+    control_capabilities=EDITING | {LINUX_SETTERM},
     modes=Repertoire(
         LINUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
     ),  # keyboard.c KBD_DEFMODE sets VC_META: Alt sends ESC

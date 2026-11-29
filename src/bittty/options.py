@@ -57,6 +57,7 @@ XTERM_PASTE = "xterm.paste"  # pastes go with newlines as CR and disallowed cont
 DEC_UPSS = "dec.upss"  # DECAUPSS: the host assigns the user-preferred supplemental set
 XTERM_EXTRAS = "xterm.extras"  # title modes, pointer mode and XTREPORTSGR
 XTERM_MODIFY_KEYS = "xterm.modify-keys"  # key modifier resources beyond modifyOtherKeys, and their query
+LINUX_SETTERM = "linux.setterm"  # CSI Ps ; Pn ]: the console's hardware registers (blanking, bell tone, colours)
 
 
 @dataclass(frozen=True)

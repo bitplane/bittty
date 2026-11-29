@@ -13,6 +13,7 @@ import base64
 from typing import TYPE_CHECKING
 
 from .. import constants
+from ..options import LINUX_SETTERM
 from ..operations import param
 from ..present import (
     Bell,
@@ -32,10 +33,6 @@ from .modes import tell_crt
 if TYPE_CHECKING:
     from ..operations import Operation
     from .board import Board
-
-# What DECSWBV's and DECSMBV's parameters sound like (VT520). The margin bell's 0 is high.
-_WARNING_VOLUME = dict.fromkeys((0, 1), "off") | dict.fromkeys((2, 3, 4), "low") | dict.fromkeys((5, 6, 7, 8), "high")
-_MARGIN_VOLUME = _WARNING_VOLUME | {0: "high"}
 
 # The linux console's power-on tone and cursor blink (vt.c).
 _BELL_HZ, _BELL_MS, _CURSOR_BLINK_MS = 750, 125, 200
@@ -75,10 +72,7 @@ class ConsoleDevice(Device):
         self.handlers = {
             "C0_BEL": lambda op: self.bell(),
             "C0_ENQ": lambda op: self.send_answerback(),
-            "DECSWBV": lambda op: self.set_bell_volume("warning_bell_volume", op.args[0]),
-            "DECSMBV": lambda op: self.set_bell_volume("margin_bell_volume", op.args[0]),
             "XTWINOPS": self.handle_window_op,
-            "LINUX_SETTERM": self.handle_setterm,
             "OSC_CLIPBOARD": self.handle_clipboard,
             "OSC_CWD": self.handle_cwd,
             "OSC_NOTIFY": self.handle_notify,
@@ -86,16 +80,22 @@ class ConsoleDevice(Device):
             "OSC_POINTER_SHAPE": self.handle_pointer_shape,
             "OSC_FONT": self.handle_font,
         }
+        self.volumes = board.model.bell_volumes
+        if self.volumes:
+            self.handlers["DECSWBV"] = lambda op: self.set_bell_volume("warning_bell_volume", op.args[0])
+            self.handlers["DECSMBV"] = lambda op: self.set_bell_volume("margin_bell_volume", op.args[0])
+        if LINUX_SETTERM in board.model.provides:
+            self.handlers["LINUX_SETTERM"] = self.handle_setterm
 
     # --- bells --- #
 
     def bell(self) -> None:
         """Ring the warning bell (BEL), at DECSWBV's volume."""
-        self._ring(_WARNING_VOLUME[self.warning_bell_volume])
+        self._ring(self.volumes.warning[self.warning_bell_volume] if self.volumes else "high")
 
     def set_bell_volume(self, register: str, volume: int) -> None:
         """DECSWBV / DECSMBV — a volume of 0-8; anything else is ignored."""
-        if volume in _WARNING_VOLUME:
+        if 0 <= volume <= 8:
             setattr(self, register, volume)
 
     def _ring(self, volume: str) -> None:
@@ -133,7 +133,7 @@ class ConsoleDevice(Device):
             self._margin_bell_latch = None
         elif self._margin_bell_latch != latch:
             self._margin_bell_latch = latch
-            self._ring(_MARGIN_VOLUME[self.margin_bell_volume])
+            self._ring(self.volumes.margin[self.margin_bell_volume] if self.volumes else "high")
 
     # --- answerback --- #
 

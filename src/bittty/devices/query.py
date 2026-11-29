@@ -74,10 +74,11 @@ class QueryDevice(Device):
             " q": self._cursor_style_status,
             '"q': lambda: "1" if self.board.style.current.protected else "0",  # DECSCA
             '"p': lambda: f"{self.board.conformance_level};{0 if self.board.c1_eightbit else 1}",
-            " t": lambda: str(self.board.console.warning_bell_volume),  # DECSWBV
-            " u": lambda: str(self.board.console.margin_bell_volume),  # DECSMBV
             "*x": lambda: "2" if blitter.attr_change_extent == "rectangle" else "0",
         }
+        if board.model.bell_volumes:
+            self._status_reporters[" t"] = lambda: str(board.console.warning_bell_volume)  # DECSWBV
+            self._status_reporters[" u"] = lambda: str(board.console.margin_bell_volume)  # DECSMBV
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["XTREPORTSGR"] = self.report_rendition
             self._status_reporters[">t"] = lambda: ";".join(str(int(mode)) for mode in board.title.modes)

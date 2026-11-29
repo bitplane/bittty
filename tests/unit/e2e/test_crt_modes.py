@@ -69,6 +69,7 @@ def test_a_terminal_without_crt_modes_is_told_nothing():
     assert _heard("\x1b[?9h\x1bc", XTERM) == []
 
 
-def test_the_chrome_hears_a_setterm_blank_timeout_on_a_crt():
-    """setterm writes the CRT saver's register, so a terminal with the CRT modes tells the chrome."""
-    assert _heard("\x1b[9;10]", VT510) == [CrtChanged(False, False, 10)]
+def test_setterm_is_the_linux_consoles_not_the_vt510s():
+    """Both drive the blank timeout, but CSI 9 ; 10 ] is no VT510 control: the CRT saver keeps 30 minutes."""
+    board, _ = _run("\x1b[9;10]", VT510)
+    assert board.console.blank_timeout == 30 and _heard("\x1b[9;10]", VT510) == []
