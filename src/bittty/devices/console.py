@@ -61,8 +61,6 @@ class ConsoleDevice(Device):
         self.bell_hz: int = _BELL_HZ
         self.bell_ms: int = _BELL_MS
         self.cursor_blink_ms: int | None = None  # None: the chrome's own rate
-        self.default_underline_color: int | None = None
-        self.default_dim_color: int | None = None
         self.warning_bell_volume: int = 8  # DECSWBV (0-8)
         self.margin_bell_volume: int = 0  # DECSMBV (0-8)
         self.margin_bell_columns = margin_bell_columns
@@ -288,9 +286,9 @@ class ConsoleDevice(Device):
         op, arg = param(params, 0, 0), param(params, 1)
         board = self.board
         if op == 1:
-            self.default_underline_color = arg or 0
+            board.style.set_attribute_color("underline", arg or 0)
         elif op == 2:
-            self.default_dim_color = arg or 0
+            board.style.set_attribute_color("half_bright", arg or 0)
         elif op == 8:
             board.style.set_default()  # make current attributes the default
         elif op == 9:

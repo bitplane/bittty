@@ -106,7 +106,7 @@ class ClusterWriter:
         if self._finished is not None and not self._finished.holds(self._moment()):
             self.reset()  # something else has moved since: the last write can no longer be extended
         board = self._blitter.board
-        self._write_clustered_text(board.charset.translate(text), style or board.style.current)
+        self._write_clustered_text(board.charset.translate(text), style or board.style.ink)
         self._finished = self._moment()
 
     def _moment(self) -> _Moment:

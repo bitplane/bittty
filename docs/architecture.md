@@ -38,6 +38,12 @@ Registers on the board hold physical facts reported by the chrome (focus, caps).
 answerback, the linux setterm registers (bell pitch, blank timeout) and the OSC desktop
 settings (clipboard, working directory, pointer shape, font).
 
+The **style** device keeps two styles. `current` is the attributes the host has set: what SGR
+changes, DECSC saves and DECRQSS reports. `ink` is what characters are written in. They
+differ only on a model with `attribute_colors`: a colour linux console has no italic,
+underline or half-bright, so it writes them as a foreground colour (setterm 1 and 2 pick two
+of them) and drops the attribute.
+
 Host-output chunks (`feed_host_data` and `board.parser.feed`) and board resize calls
 share a reentrant lock. Both pages, cursor/margins, PTY sizing and chrome resize
 reports finish before another thread's output is processed. This does not order

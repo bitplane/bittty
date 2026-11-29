@@ -130,7 +130,7 @@ class Blitter(Device):
             self.handlers["DL"] = lambda op: self.delete_lines(op.args[0])
             self.handlers["DCH"] = lambda op: self.delete_characters(op.args[0])
         if DEC_CHARACTER_EDITING in board.model.provides:
-            self.handlers["ICH"] = lambda op: self.insert_characters(op.args[0], self.board.style.current)
+            self.handlers["ICH"] = lambda op: self.insert_characters(op.args[0], self.board.style.ink)
             self.handlers["ECH"] = lambda op: self.erase_characters(op.args[0])
         if board.model.page_memory:
             self.handlers.update(
@@ -263,7 +263,7 @@ class Blitter(Device):
         atomically.
         """
         board = self.board
-        style = style or board.style.current
+        style = style or board.style.ink
         translated_text = board.charset.translate(text)
         cursor = board.cursor
         width = self.width
@@ -348,7 +348,7 @@ class Blitter(Device):
         written one by one: grapheme clustering does not apply.
         """
         board, cursor = self.board, self.board.cursor
-        style = style or board.style.current
+        style = style or board.style.ink
         for char in board.charset.translate(text):
             width = self.width_policy.width(char)
             if not 0 < width <= self.width:
@@ -581,10 +581,10 @@ class Blitter(Device):
         for y in range(t, b + 1):
             x = left
             while x + char_width - 1 <= r:
-                self.current_page.set_cell(x, y, char, self.board.style.current)
+                self.current_page.set_cell(x, y, char, self.board.style.ink)
                 x += char_width
             if x <= r:
-                self.current_page.set_cell(x, y, " ", self.board.style.current)
+                self.current_page.set_cell(x, y, " ", self.board.style.ink)
 
     def erase_rectangle(self, params) -> None:
         """DECERA — erase a rectangle (Pt;Pl;Pb;Pr)."""
@@ -874,6 +874,6 @@ class Blitter(Device):
         """Erase `count` characters from the cursor with the current style; the cursor stays (ECH)."""
         self.board.cursor.cancel_pending_wrap()
         y = self.board.cursor.y
-        style = self.board.style.current
+        style = self.board.style.ink
         for x in range(self.board.cursor.x, min(self.board.cursor.x + count, self.width)):
             self.current_page.set_cell(x, y, " ", style)

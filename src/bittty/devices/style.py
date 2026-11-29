@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
-from ..style import Style
+from ..style import Color, Style
 from ..video import PLAIN
 from .base import Device
 
@@ -19,6 +20,7 @@ class StyleDevice(Device):
 
     def __init__(self, board: Board) -> None:
         self.board = board
+        self.attribute_colors = board.model.attribute_colors
         self.current = Style()
         self.default = Style()  # ESC[8]: the attributes SGR 0 resets to
         self.stack: deque[Style] = deque(maxlen=10)  # XTPUSHSGR / XTPOPSGR; xterm: "limited to 10 levels"
@@ -32,6 +34,35 @@ class StyleDevice(Device):
             "XTPUSHSGR": lambda op: self.push_sgr(),
             "XTPOPSGR": lambda op: self.pop_sgr(),
         }
+
+    @property
+    def current(self) -> Style:
+        """The attributes the host has set: what SGR changes, DECSC saves and DECRQSS reports."""
+        return self._current
+
+    @current.setter
+    def current(self, style: Style) -> None:
+        self._current = style
+        self.ink = self._shown(style) if self.attribute_colors else style
+
+    def _shown(self, style: Style) -> Style:
+        """What a colour console writes for these attributes: italic, underline or half-bright as a colour."""
+        colors = self.attribute_colors
+        if style.italic:
+            index = colors.italic
+        elif style.underline:
+            index = colors.underline
+        elif style.dim:
+            index = colors.half_bright
+        else:
+            return style
+        return style.replace(fg=Color("indexed", index), italic=None, underline=None, underline_style=None, dim=None)
+
+    def set_attribute_color(self, attribute: str, index: int) -> None:
+        """setterm 1 and 2: the underline or half-bright colour, one of 16; the pen changes at once."""
+        if self.attribute_colors and 0 <= index < 16:
+            self.attribute_colors = replace(self.attribute_colors, **{attribute: index})
+            self.current = self._current
 
     def push_sgr(self) -> None:
         """XTPUSHSGR — save the current SGR attributes; the oldest of ten goes."""
@@ -69,7 +100,8 @@ class StyleDevice(Device):
             merged = self.current.merge(style)
         if self._monochrome:
             merged = merged.replace(fg=None, bg=None)
-        self.current = merged
+        self._current = merged  # the current setter, inlined on the hot path
+        self.ink = self._shown(merged) if self.attribute_colors else merged
 
     def set_default(self) -> None:
         """ESC [ 8 ] — make the current attributes the default (the SGR 0 target)."""

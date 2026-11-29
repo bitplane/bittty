@@ -330,7 +330,7 @@ class KeyboardDevice(Device):
 
         def flush_run() -> None:
             if run:
-                board.blitter.write_text("".join(run), board.style.current)
+                board.blitter.write_text("".join(run), board.style.ink)
                 run.clear()
 
         for char in text:

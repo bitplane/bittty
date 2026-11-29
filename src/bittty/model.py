@@ -283,6 +283,18 @@ VT510_BELL_VOLUMES = BellVolumes(warning=("high", "off", *_LOW, *_HIGH), margin=
 
 
 @dataclass(frozen=True)
+class AttributeColors:
+    """The foreground a colour console shows italic, underline and half-bright in, as colour
+    indices. VGA text has none of the three, so linux's vt.c build_attr swaps the colour in
+    (the first that applies, in this order) and drops the attribute. setterm 1 and 2 change the
+    underline and half-bright colours; the italic one is a boot parameter (vt.italic)."""
+
+    italic: int = 2  # green
+    underline: int = 6  # cyan
+    half_bright: int = 8  # dark grey
+
+
+@dataclass(frozen=True)
 class Repertoire:
     """A model's modes, in one place: those the host changes, how they power on, and those it cannot change."""
 
@@ -342,6 +354,8 @@ class Model:
     page_memory: tuple[tuple[int, int], ...] = ()
     # DECSWBV and DECSMBV; None: the host cannot set the bells' volume, and they ring high.
     bell_volumes: BellVolumes | None = None
+    # None: the terminal draws italic, underline and half-bright itself.
+    attribute_colors: AttributeColors | None = None
 
     @property
     def term(self) -> str:
@@ -592,6 +606,7 @@ LINUX = Model(
     palette=VGA_PALETTE,
     keymap=LINUX_KEYMAP,
     control_capabilities=EDITING | {LINUX_SETTERM},
+    attribute_colors=AttributeColors(),
     modes=Repertoire(
         LINUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
     ),  # keyboard.c KBD_DEFMODE sets VC_META: Alt sends ESC

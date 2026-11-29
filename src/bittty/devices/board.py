@@ -144,7 +144,7 @@ class Board:
         if self.printer.controller_mode:  # MC printer-controller: text goes to paper, not the screen
             self.printer.emit_text(text)
             return
-        self.blitter.write_text(text, self.style.current)
+        self.blitter.write_text(text, self.style.ink)
 
     def feed_host_data(self, data: bytes) -> None:
         """Canonical host-output entry point: the child's bytes, raw printer-controller data kept raw."""
