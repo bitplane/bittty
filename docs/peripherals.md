@@ -113,6 +113,9 @@ So mechanical events go to whoever plugged the printer in, through `on_actuate`,
 else. Attaching a listener stops the queue: you either poll `take_mechanical_events()` or you
 subscribe, because keeping both grows an unbounded list when the child spams form feeds.
 
+The events carry no time. A real head takes a while to cross the paper; whoever animates
+the events paces them, the way a terminal quantises the screen on its own clock.
+
 ## What is still missing, by cluster
 
 The unsupported column of `DEC_private.md` is largely an inventory of unmodelled hardware.
@@ -183,8 +186,15 @@ The axes that have architectural consequences:
   out, because they belong to the machine rather than to whichever language is driving it.
 - **Connection** — serial EIA (RS232/RS423, 300/1200/2400/9600 baud on the VT aux port) or
   Centronics parallel. Modelled by `PrinterPortSelection`.
-- **Graphics** — the LA50 prints dot graphics at 72 dpi vertical, 144 or 180 horizontal; the
-  LN03 has graphics. Not yet modelled, and the gate for VT340 graphics printing.
+- **Graphics** — the LA50 prints sixels (LA50 Printer Programmer Reference Manual,
+  EK-0LA50-RM-002, pages 44-47). `ESC P q` enters graphic mode, ignoring any digits before the
+  `q`, and ST leaves it, putting the head's position and pitch back. A sixel is the head's top
+  six dots (of nine), 72 to the inch vertically and 144 or 180 horizontally, set by a switch
+  (SW1-5: a 2 to 1 or 2½ to 1 aspect ratio). `-` feeds the paper 1/12 inch, `$` returns to where
+  the first sixel was printed, `!` repeats up to 65535 times, and a sixel past the right edge
+  starts a new graphic line. Raster attributes (`"`) are not in that manual. The LN03 has
+  sixels too, with the DCS parameters choosing the grid (EK-0LN03-RM-002, chapter 6). Not yet
+  modelled, and the gate for VT340 graphics printing.
 - **Some printers are terminals.** The LA36 and LA120 DECwriter are hardcopy *terminals*: a
   machine whose video memory is paper. `HardcopyTerminal` (in `peripherals/printer`, since it
   is a printer) plugs a `VirtualPrinter` into the host line through a `HostPort`, exactly where
@@ -201,8 +211,8 @@ configuration and linux/screen/tmux/urxvt/gnome/kitty carry no printer at all.
 
 Recorded so nobody mistakes inference for research:
 
-- **DEC PPL levels.** `GENERIC_DEC_PPL2_PRINTER` asserts level 2. The level semantics have
-  not been checked against the LA50/LA75/LN03 programmer reference manuals.
+- **DEC PPL levels.** `GENERIC_DEC_PPL2_PRINTER` asserts level 2. The LA50 reference names no
+  level; the LA75 and LN03 references have not been checked.
 - **Proportional spacing** (DECPSP, mode 27; IBM `ESC P`). The carriage sets each letter in its
   own width, but no DEC or IBM width table was to hand, so the face is a model of one: thin
   letters and the space take half a cell, the rest a whole one.

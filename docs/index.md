@@ -36,6 +36,3 @@ WTFPL with one additional clause
 
 Do wtf you want, but don't blame me when it rips a hole in your trousers.
 
-## Known limitations
-
-- Printer pages retain DEC PPL and IBM PPDS text, packed bit images, downloaded glyphs, forms, reports, status, and untimed mechanical events; DEC graphics and real-time mechanism simulation remain unsupported.
