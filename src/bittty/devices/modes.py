@@ -554,7 +554,9 @@ DECXRLM = ModeSpec(
     73, "DEC", "DECXRLM - Transmission Rate Limiting (held with the host line's settings and offered to its connection)",
     **_host_line_mode("rate_limited"),
 )  # fmt: skip
-DECSDM = ModeSpec(80, "DEC", "DECSDM - Sixel Display Mode")
+DECSDM = ModeSpec(
+    80, "DEC", "DECSDM - Sixel Display Mode (set: images at the top left, and no scrolling)", "sixel_display"
+)
 DECKPM = ModeSpec(81, "DEC", "DECKPM - Key Position Mode")
 WY_52_LINE = ModeSpec(83, "WY-370", "52 line")
 WY_ENAT = ModeSpec(84, "WY-370", "Erasable/nonerasable WYENAT Off attribute select")
@@ -672,7 +674,9 @@ XTERM_HP_KEYS = _keyboard_style(1052, "Set HP function-key mode", KeyboardStyle.
 XTERM_SCO_KEYS = _keyboard_style(1053, "Set SCO function-key mode", KeyboardStyle.SCO)
 XTERM_LEGACY_KEYS = _keyboard_style(1060, "Set legacy keyboard emulation, i.e, X11R6", KeyboardStyle.LEGACY)
 XTERM_VT220_KEYS = _keyboard_style(1061, "Set VT220 keyboard emulation", KeyboardStyle.VT220)
-XTERM_PRIVATE_COLOR_REGISTERS = ModeSpec(1070, "xterm", "Use private color registers for each graphic")
+XTERM_PRIVATE_COLOR_REGISTERS = ModeSpec(
+    1070, "xterm", "Use private color registers for each graphic", "private_color_registers"
+)
 VTE_ARROW_SWAP = ModeSpec(1243, "VTE", "Arrow keys swapping (BiDi)")
 ITERM_KEY_UP = ModeSpec(1337, "iTerm2", "Report Key Up")
 XTERM_READLINE_BUTTON_1 = ModeSpec(2001, "xterm", "Enable readline mouse button-1")
@@ -724,7 +728,9 @@ MINTTY_WHEEL_REPORT = ModeSpec(7786, "mintty", "Mousewheel reporting")
 MINTTY_APPLICATION_WHEEL = ModeSpec(7787, "mintty", "Application mousewheel mode")
 MINTTY_BIDI_LINE = ModeSpec(7796, "mintty", "BiDi on current line")
 TERATERM_TTCTH = ModeSpec(8200, "Tera Term", "TTCTH")
-SIXEL_SCROLL_RIGHT = ModeSpec(8452, "xterm/RLogin", "Sixel scrolling leaves cursor to right of graphic")
+SIXEL_SCROLL_RIGHT = ModeSpec(
+    8452, "xterm/RLogin", "Sixel scrolling leaves cursor to right of graphic", "sixel_scrolls_right"
+)
 DRCS_MAPPING = ModeSpec(8800, "DRCSTerm", "enable/disable character mapping service")
 AMBIGUOUS_WIDTH = ModeSpec(
     8840, "Tanasinn", "Treat ambiguous width characters as double-width", apply_fn=_ambiguous_width,

@@ -27,6 +27,7 @@ from .blitter import Blitter
 from .charset import POWER_ON_CHARSETS, CharsetDevice
 from .comm import CommDevice
 from .console import ConsoleDevice
+from .graphics import GraphicsDevice
 from .control import ControlDevice
 from .cursor import CursorDevice
 from .keyboard import KeyboardDevice
@@ -105,6 +106,7 @@ class Board:
         self.style = StyleDevice(self)
         self.title = TitleDevice(self)
         self.console = ConsoleDevice(self, margin_bell_columns)
+        self.graphics = GraphicsDevice(self)
 
         self.control = ControlDevice(self)
         self.query = QueryDevice(self)
@@ -249,6 +251,7 @@ class Board:
         self.keyboard.reset(hard=hard)
         self.macros.reset(hard=hard)
         self.title.reset(hard=hard)
+        self.graphics.reset(hard=hard)
         self.charset.reset()
         if hard:
             self.mouse.reset()

@@ -8,7 +8,7 @@ with its rows as they scroll, into history and out of it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -23,11 +23,13 @@ class Image:
 @dataclass(frozen=True, slots=True, eq=False)
 class Placement:
     """An image placed with its top left at the top left of a cell in `column`, laid out on
-    cells `cell` pixels (width, height) in size: the cells it reaches are the ones it covers."""
+    cells `cell` pixels (width, height) in size: the cells it reaches are the ones it covers.
+    `erased` are the cells of it, (column, row) from its top left, that text has taken back."""
 
     image: Image
     column: int
     cell: tuple[int, int]
+    erased: frozenset[tuple[int, int]] = frozenset()
 
     @property
     def columns(self) -> int:
@@ -36,6 +38,11 @@ class Placement:
     @property
     def rows(self) -> int:
         return -(-self.image.height // self.cell[1])
+
+    def erase(self, cells: set[tuple[int, int]]) -> Placement | None:
+        """The placement with these cells taken out of it, or None when none of it is left."""
+        erased = self.erased | cells
+        return None if len(erased) >= self.columns * self.rows else replace(self, erased=erased)
 
 
 @dataclass(frozen=True, slots=True)

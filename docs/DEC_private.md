@@ -122,7 +122,7 @@ know the mode, and DECRQM answers 0.
 | 69 | DEC | DECLRMM - Left Right Margin Mode (the VT420's DECVSSM, Vertical Split Screen Mode) | ✅ | off | off |  |  |  |  | off | off |  |  |  |  | off |  |
 | 70 | DEC | DECFPM - Force Plot Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 73 | DEC | DECXRLM - Transmission Rate Limiting (held with the host line's settings and offered to its connection) | ✅ | off | =4 |  |  |  |  |  | off |  |  |  |  |  |  |
-| 80 | DEC | DECSDM - Sixel Display Mode | X |  | =2 |  |  |  |  |  |  |  |  |  |  |  |  |
+| 80 | DEC | DECSDM - Sixel Display Mode (set: images at the top left, and no scrolling) | ✅ | off | =2 |  |  |  |  |  |  |  |  |  |  |  |  |
 | 81 | DEC | DECKPM - Key Position Mode | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  |  |
 | 83 | WY-370 | 52 line | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 84 | WY-370 | Erasable/nonerasable WYENAT Off attribute select | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -188,7 +188,7 @@ know the mode, and DECRQM answers 0.
 | 1053 | xterm | Set SCO function-key mode | ✅ | off |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1060 | xterm | Set legacy keyboard emulation, i.e, X11R6 | ✅ | off | off |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1061 | xterm | Set VT220 keyboard emulation | ✅ | off | off |  |  |  |  |  |  |  |  |  |  |  |  |
-| 1070 | xterm | Use private color registers for each graphic | X |  | =1 |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1070 | xterm | Use private color registers for each graphic | ✅ | on | =1 |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1243 | VTE | Arrow keys swapping (BiDi) | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1337 | iTerm2 | Report Key Up | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2001 | xterm | Enable readline mouse button-1 | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -222,7 +222,7 @@ know the mode, and DECRQM answers 0.
 | 7787 | mintty | Application mousewheel mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 7796 | mintty | BiDi on current line | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 8200 | Tera Term | TTCTH | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 8452 | xterm/RLogin | Sixel scrolling leaves cursor to right of graphic | X |  | =2 |  |  |  |  |  |  |  |  |  |  |  |  |
+| 8452 | xterm/RLogin | Sixel scrolling leaves cursor to right of graphic | ✅ | off | =2 |  |  |  |  |  |  |  |  |  |  |  |  |
 | 8800 | DRCSTerm | enable/disable character mapping service | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 8840 | Tanasinn | Treat ambiguous width characters as double-width | ✅ | off |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 9001 | conpty | win32-input-mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |

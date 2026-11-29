@@ -33,7 +33,7 @@ def test_vt100_does_not_answer_secondary_da():
 
 
 def test_default_model_is_native_bittty_with_xterm_compatible_identity():
-    assert _replies(None, "\x1b[c") == ["\033[?62;1;2;6;8;9;15;18;21;22;23c"]
+    assert _replies(None, "\x1b[c") == ["\033[?62;1;2;4;6;8;9;15;18;21;22;23c"]
     assert Board().model.name == "bittty"
 
 

@@ -170,6 +170,7 @@ from .options import (
     PrinterCapabilities,
 )
 from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults
+from .sixel import VT340_REGISTERS
 
 # xterm resources the chrome carries out.
 XTERM_CHROME_RESOURCES = frozenset({
@@ -243,7 +244,7 @@ KITTY_MODES = frozenset({
 BITTTY_MODES = XTERM_MODES - {XTERM_READLINE_QUOTING, XTERM_READLINE_NEWLINE} | frozenset({
     DECARM, DECRLM, DECNCSM, DECAAM, DECCANSM, DECNULM, DECNUMLK, DECCAPSLK, DECKLHIM, XTERM_HP_KEYS, XTERM_SCO_KEYS,
     SYNC_OUTPUT, GRAPHEME_CLUSTERING, TEXT_REFLOW, INBAND_RESIZE, MINTTY_APPLICATION_ESCAPE, MINTTY_ESCAPE_FS,
-    AMBIGUOUS_WIDTH,
+    AMBIGUOUS_WIDTH, DECSDM, XTERM_PRIVATE_COLOR_REGISTERS, SIXEL_SCROLL_RIGHT,
 })  # fmt: skip
 
 
@@ -280,6 +281,18 @@ _LOW, _HIGH = ("low",) * 3, ("high",) * 4
 XTERM_BELL_VOLUMES = BellVolumes(warning=("off", "off", *_LOW, *_HIGH), margin=("high", "off", *_LOW, *_HIGH))
 # The VT510 reference: DECSWBV's "0 or none" is high and DECSMBV's is off, the other way round.
 VT510_BELL_VOLUMES = BellVolumes(warning=("high", "off", *_LOW, *_HIGH), margin=("off", "off", *_LOW, *_HIGH))
+
+
+@dataclass(frozen=True)
+class SixelGraphics:
+    """A model that draws sixel images (see `bittty.sixel`): its colour registers, how many and
+    how they power on, the largest image it draws, and the cell it lays images out on when the
+    chrome has not said how big its cells are. The defaults are xterm 407's as a VT340."""
+
+    registers: int = 1024  # xterm's numColorRegisters; a VT340 has 16
+    palette: tuple[tuple[int, int, int], ...] = VT340_REGISTERS
+    max_size: tuple[int, int] = (1000, 1000)  # xterm's maxGraphicSize
+    cell: tuple[int, int] = (10, 20)  # the VT340's: 800 x 480 pixels for 80 x 24
 
 
 @dataclass(frozen=True)
@@ -357,6 +370,7 @@ class Model:
     bell_volumes: BellVolumes | None = None
     # None: the terminal draws its own attributes, rather than VGA text's colours and blink.
     vga_attributes: VgaAttributes | None = None
+    sixel: SixelGraphics | None = None  # None: no sixel graphics
 
     @property
     def term(self) -> str:
@@ -432,7 +446,7 @@ XTERM = Model(
 BITTTY = Model(
     name="bittty",
     terminfo="xterm-256color",
-    da1_response="\033[?62;1;2;6;8;9;15;18;21;22;23c",
+    da1_response="\033[?62;1;2;4;6;8;9;15;18;21;22;23c",
     term_name="xterm",
     da2_response=XTERM.da2_response,
     keymap=BITTTY_KEYMAP,
@@ -457,13 +471,14 @@ BITTTY = Model(
     ),
     modes=Repertoire(
         BITTTY_MODES,
-        power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE, TEXT_REFLOW}),
+        power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE, TEXT_REFLOW, XTERM_PRIVATE_COLOR_REGISTERS}),
         fixed=XTERM_READ_ONLY_RESOURCES,
     ),
     macro_space=6144,
     upss="%5",
     keyboard_types=(4, 5),
     bell_volumes=XTERM_BELL_VOLUMES,
+    sixel=SixelGraphics(),
 )
 
 VT100 = Model(

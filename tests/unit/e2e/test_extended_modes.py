@@ -23,12 +23,9 @@ def _term(model=None):
     [
         20,
         68,
-        80,
         1001,
-        1070,
         2031,
         7786,
-        8452,
     ],
 )
 def test_unimplemented_private_modes_are_unrecognised_and_ignored(mode):
@@ -38,6 +35,14 @@ def test_unimplemented_private_modes_are_unrecognised_and_ignored(mode):
 
     assert board.modes.recognizes(True, mode) is False
     assert transport.data[-1] == f"\x1b[?{mode};0$y"
+
+
+@pytest.mark.parametrize(("mode", "status"), [(80, 2), (1070, 1), (8452, 2)])
+def test_the_sixel_modes_power_on_as_xterm_407s(mode, status):
+    """Sixel scrolling, private colour registers, and the cursor below the image, not beside it."""
+    _, parser, transport = _term()
+    parser.feed(f"\x1b[?{mode}$p")
+    assert transport.data[-1] == f"\x1b[?{mode};{status}$y"
 
 
 def test_grapheme_mode_reports_and_changes_its_state():

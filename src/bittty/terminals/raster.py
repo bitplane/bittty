@@ -108,8 +108,9 @@ def composite(cells: Sequence[Cell], bands: Sequence[Band], glyphs: Glyphs) -> l
     row = list(cells)
     for band in bands:
         start = band.placement.column
+        erased = band.placement.erased
         for x, ink in enumerate(rasterize(band.placement, glyphs)[band.row][: len(row) - start], start):
-            if ink is None:
+            if ink is None or (x - start, band.row) in erased:
                 continue
             behind, char = row[x]
             # Half a wide glyph cannot show: blank the other half.

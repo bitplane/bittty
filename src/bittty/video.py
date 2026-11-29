@@ -228,6 +228,7 @@ class Video:
         self._prepare_overwrite(row, x, right, style)
         row[x:right] = cells[: right - x]
         self.normalize_row(y, style)
+        self._uncover(y, x, right)
         self._touch_row(y)
 
     def set_style(self, x: int, y: int, style: Style) -> None:
@@ -269,11 +270,34 @@ class Video:
         self.wrapped_lines = [False] * self.height
 
     def place(self, y: int, placement: Placement) -> None:
-        """Put an image on top of rows from y down, as far as it reaches or the page goes."""
+        """Put an image on top of rows from y down, as far as it reaches or the page goes; y may
+        be above the page, where the rows the image would start on have scrolled away."""
         bottom = min(y + placement.rows, self.height) - 1
-        for row in range(y, bottom + 1):
+        for row in range(max(y, 0), bottom + 1):
             self.bands[row] += (Band(placement, row - y),)
-        self._touch_rows(y, bottom)
+        self._touch_rows(max(y, 0), bottom)
+
+    def _uncover(self, y: int, left: int, right: int) -> None:
+        """Take cells [left, right) of row y out of the images on them: on a VT340 text and
+        graphics share one bitmap, so whatever sets a cell replaces its pixels (xterm 407 does
+        the same, for text and every erase)."""
+        for band in self.bands[y]:
+            placement = band.placement
+            start, end = max(left, placement.column), min(right, placement.column + placement.columns)
+            if start >= end:
+                continue
+            cells = {(x - placement.column, band.row) for x in range(start, end)}
+            if not cells <= placement.erased:
+                self._replace(y - band.row, placement, placement.erase(cells))
+
+    def _replace(self, top: int, old: Placement, new: Placement | None) -> None:
+        """Put `new` in place of `old` on every row of the page it covers; None takes it off."""
+        for row in range(max(top, 0), min(top + old.rows, self.height)):
+            self.bands[row] = tuple(
+                Band(new, band.row) if band.placement is old else band
+                for band in self.bands[row]
+                if band.placement is not old or new is not None
+            )
 
     def reset_bands(self) -> None:
         """Take every image off the page (RIS)."""
@@ -312,6 +336,7 @@ class Video:
         if not cells:
             # A wide character cannot be represented in the final column.
             self._erase_range(self.grid[y], x, x + 1, style)
+            self._uncover(y, x, x + 1)
             self._touch_row(y)
             return
 
@@ -319,6 +344,8 @@ class Video:
         row = self.grid[y]
         self._prepare_overwrite(row, x, end, style)
         self.row_gen[y] = self.generation
+        if self.bands[y]:
+            self._uncover(y, x, end)
         if len(cells) == 1:  # single cell (the common case for TUI repaints)
             row[x] = cells[0]
             return
@@ -344,6 +371,7 @@ class Video:
         end = x + cell_width
         self._prepare_overwrite(row, x, end, style)
         row[x:end] = cells
+        self._uncover(y, x, end)
         self._touch_row(y)
 
     def remove_glyph(
@@ -424,6 +452,7 @@ class Video:
         g = self.generation
         for y in range(max(0, y1), min(self.height, y2 + 1)):
             self._erase_range(self.grid[y], left, right, style)
+            self._uncover(y, left, right)
             self.row_gen[y] = g
 
     def clear_line(
@@ -434,12 +463,15 @@ class Video:
         if mode == constants.ERASE_FROM_CURSOR_TO_END:
             if cursor_x < self.width:
                 self._erase_range(self.grid[y], cursor_x, self.width, style)
+                self._uncover(y, cursor_x, self.width)
         elif mode == constants.ERASE_FROM_START_TO_CURSOR:
             n = min(cursor_x + 1, self.width)
             self._erase_range(self.grid[y], 0, n, style)
+            self._uncover(y, 0, n)
         elif mode == constants.ERASE_ALL:
             self.grid[y] = self._blank_row(style=style)
             self.wrapped_lines[y] = False
+            self._uncover(y, 0, self.width)
 
     def scroll(
         self,

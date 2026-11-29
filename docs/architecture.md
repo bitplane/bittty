@@ -26,8 +26,8 @@ The whole emulator: devices, registers, the child process and its PTY. It routes
 operations to device handlers through a flat `registry` dict and runs headless — a board
 with nothing plugged into its display port behaves identically.
 
-Devices are single-responsibility cards: charset, comm, console, control, cursor, keyboard,
-macros, modes, mouse, palette, printer, query, style, title, and the **Blitter** — the device that writes video
+Devices are single-responsibility cards: charset, comm, console, control, cursor, graphics,
+keyboard, macros, modes, mouse, palette, printer, query, style, title, and the **Blitter** — the device that writes video
 memory. It blits; it does not render.
 
 A device is part of the terminal. What plugs *into* it lives in `bittty.peripherals` and is
@@ -80,6 +80,24 @@ on by default) re-wraps page memory's soft-wrapped lines to the new width, never
 wide character, and the cursor keeps its place in its line. Rows that no longer fit go from
 below the cursor if blank, then from the top. The alternate screen is cut, as every page is
 on terminals that do not reflow.
+
+Images are in video memory too (`bittty.image`). Every graphics protocol decodes into an
+`Image` of RGBA pixels, and a `Placement` puts it against a cell. Each row it covers holds
+a band naming the placement and which of its rows that is, so an image scrolls with its
+rows, into history and out of it. On a VT340 text and graphics share one bitmap, so
+writing or erasing a cell takes it out of the image (the placement's `erased` cells), and
+an image with no cells left goes. The chrome draws what is left over the text; a venue
+with no graphics gets it in coloured half blocks (`terminals/raster.py`).
+
+The **graphics** device draws sixel images (`bittty.sixel`, after xterm 407) on a model
+with `sixel`: from the cursor, scrolling as each band reaches the bottom margin, or at the
+top left under DECSDM. It lays them out on the chrome's cell size, or the VT340's 10x20
+pixels when the chrome has not said. Not yet done:
+- XTSMGRAPHICS, which reports the number of registers and the largest image.
+- A VT340 model with its 16 registers.
+- The pixel aspect ratio. xterm draws every pixel square too.
+- Images bigger than the parser's 1 MB limit on a control string, which are dropped.
+- Recolouring images already drawn when a shared register changes. xterm does not show that either.
 
 The terminal (chrome) reports its measured ambiguous-character width through `TerminalCaps`;
 mode 8840 may override that baseline for future writes.

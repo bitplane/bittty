@@ -84,3 +84,10 @@ def test_the_terminal_paints_images_over_the_rows_they_are_on(capsys):
     capsys.readouterr()
     display.render_screen()
     assert "\033[2H  \033[38;2;255;0;0;48;2;0;0;255m▀\033[0m" in capsys.readouterr().out
+
+
+def test_an_erased_cell_shows_the_text():
+    """Text written over an image takes the cell back: the image leaves it alone."""
+    placement = Placement(_image([RED, RED]), 0, (1, 1), erased=frozenset({(1, 0)}))
+    row = composite([(PLAIN, "a"), (PLAIN, "b")], [Band(placement, 0)], SPACES)
+    assert row == [(Style(bg=_rgb(RED)), " "), (PLAIN, "b")]

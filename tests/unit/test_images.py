@@ -129,9 +129,9 @@ def test_reflow_holds_an_image_row_while_other_lines_rewrap():
     page.set(0, 0, "abcd")
     page.set_line_wrapped(0)
     page.set(0, 1, "ef")
+    page.set(0, 2, "ghij")  # before the image: text written over it would take its cells back
     placement = _placement(rows=1)
     page.place(2, placement)
-    page.set(0, 2, "ghij")
     page.reflow(6, 3, (0, 0))
     assert [page.get_line_text(y) for y in range(3)] == ["abcdef", "ghij  ", "      "]
     assert _bands(page) == [(), ((placement, 0),), ()]
