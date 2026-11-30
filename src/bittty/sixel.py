@@ -7,8 +7,11 @@ picks a colour register (and with more parameters sets it, in HLS or RGB percent
 `"` declares the raster attributes: the pixel aspect ratio and the image's size.
 
 Pixels hold register numbers, not colours, so a register set after it was used changes what
-was drawn in it: the image becomes colours only when it is shown. xterm draws every pixel
-square, whatever the aspect ratio says.
+was drawn in it: the image becomes colours only when it is shown.
+
+There are two decoders, as the terminals disagree. `XtermSixelDecoder` is xterm 407's, which
+draws every pixel square, whatever the aspect ratio says. `Vt340SixelDecoder` is the VT340's
+own, with tall pixels, a colour map, and a background that fills to the margins.
 """
 
 from __future__ import annotations
@@ -67,8 +70,8 @@ def _byte(percent: int) -> int:
     return percent * 65535 // 100 >> 8
 
 
-class SixelDecoder:
-    """One sixel image, fed the DCS's data a piece at a time, then taken as an Image.
+class XtermSixelDecoder:
+    """One sixel image as xterm 407 draws it, fed the DCS's data a piece at a time, then taken as an Image.
 
     `registers` are the colour registers it starts with (and changes), `count` how many the
     terminal has, `max_size` the largest image it draws, and `transparent` is Ps2 1: no
@@ -280,3 +283,216 @@ class SixelDecoder:
                 self.height = max(self.height, y + 1)
                 self._row(y)[self.col] = self.register
         return True
+
+
+# P1, the macro parameter: the pixel aspect ratio it picks, the rest 1:1 (DEC's table, 14.2.1).
+_MACRO_ASPECT = {0: 2, 1: 2, 2: 5, 3: 3, 4: 3, 5: 2, 6: 2}
+_MAX_PARAMETER = 32767
+
+
+class Vt340SixelDecoder:
+    """One sixel image as the VT340 itself draws it, which is not as xterm does.
+
+    These rules are j4james's, from tests on a real VT340, as Windows Terminal implements them
+    (SixelParser.cpp), with DEC's VT330/VT340 Programmer Reference:
+
+    - Pixels are as tall as the aspect ratio says: 2:1 unless P1 or the raster attributes
+      say otherwise, a ratio rounded up and no taller than the margins hold.
+    - Colour numbers are not table entries. Each number defined takes the next of the 16
+      entries, from 1, for the rest of the image; one never defined is its number modulo
+      16. An image starts in entry 15.
+    - An opaque image fills its background at its first sixel, and at its end if it has
+      none: the declared size, or else all of the screen from the cursor to the margins.
+      As it grows past what was filled, the fill grows by whole cell rows.
+    - A command takes effect at the next command or sixel. Raster attributes also go back
+      to the band's start; anything left over at the end but a colour is ignored.
+
+    `table` is the colour map's entries (in percent), which the image changes for everyone.
+    `area` is the pixels it may use: to the right margin, and down to the bottom margin.
+    While `scrolling`, each band that does not fit asks for `scrolls` more lines of the
+    margins' `margin_height`, and `y` ends as the top of the last band.
+    """
+
+    def __init__(
+        self,
+        table: list[tuple[int, int, int]],
+        area: tuple[int, int],
+        cell_height: int,
+        margin_height: int,
+        scrolling: bool = True,
+        macro: int = 0,
+        transparent: bool = False,
+    ) -> None:
+        self.table = table
+        self.count = len(table)
+        self.max_width, self.available = area
+        self.cell_height, self.margin_height = cell_height, margin_height
+        self.scrolling = scrolling
+        self.scrolls = 0
+        self.max_aspect = max(margin_height // 6, 1)
+        self.aspect = _MACRO_ASPECT.get(macro, 1)
+        self.sixel_height = self.segment_height = 6 * self.aspect
+        self.unfilled = not transparent
+        self.background = [_MAX_PARAMETER, _MAX_PARAMETER]
+        self.filled: int | None = None  # how far down the background is filled
+        self.map = [number % self.count for number in range(256)]
+        self.mapped = [False] * 256
+        self.used = 0
+        self.entry = min(self.count - 1, 15)
+        self.rows: list[array] = []
+        self.x = self.y = self.width = 0
+        self.command: str | None = None
+        self.params: list[int | None] = []
+        self._grow(self.sixel_height)
+
+    def feed(self, data: str) -> None:
+        for char in data:
+            if "?" <= char <= "~":
+                self._sixel(ord(char) - 0x3F, self._apply())
+            elif "0" <= char <= "9" or char == ";":
+                self._parameter(char)
+            elif char in '#!"':
+                self._apply()
+                self.command, self.params = char, []
+            elif char == "$":
+                self._apply()
+                self._return()
+            elif char == "-":
+                self._apply()
+                self._next_line()
+
+    def finish(self) -> None:
+        """The end of the string: a pending colour, the background, and the last band's room."""
+        if self.command == "#":
+            self._apply()
+        self._fill()
+        self._return()
+        self._make_room()
+
+    def image(self) -> Image:
+        colours = [bytes((_byte(r), _byte(g), _byte(b), 255)) for r, g, b in self.table]
+        lookup = [*colours, *[bytes(4)] * (_HOLE + 1 - len(colours))]
+        rows = self.rows if self.width else []
+        rgba = b"".join(b"".join(map(lookup.__getitem__, row[: self.width])) for row in rows)
+        return Image(self.width, len(rows), rgba)
+
+    def _parameter(self, char: str) -> None:
+        params = self.params
+        if len(params) > 5:
+            return  # the most any command takes is five
+        if not params:
+            params.append(None)
+        if char == ";":
+            params.append(None)
+        else:
+            params[-1] = min((params[-1] or 0) * 10 + ord(char) - 48, _MAX_PARAMETER)
+
+    def _param(self, index: int) -> int:
+        return (self.params[index] if index < len(self.params) else None) or 0
+
+    def _apply(self) -> int:
+        """Carry out the pending command; a repeat's count, or 1."""
+        command, self.command = self.command, None
+        if command == "#":
+            self._colour()
+        elif command == "!":
+            return self._param(0) or 1
+        elif command == '"':
+            self._raster()
+        return 1
+
+    def _sixel(self, sixel: int, repeat: int) -> None:
+        self._fill()
+        repeat = min(repeat, self.max_width - self.x)
+        if repeat <= 0:
+            return
+        if sixel:
+            run = array("H", [self.entry]) * repeat
+            for bit in range(6):
+                if sixel >> bit & 1:
+                    top = self.y + bit * self.aspect
+                    for row in self.rows[top : top + self.aspect]:
+                        row[self.x : self.x + repeat] = run
+        self.x += repeat
+
+    def _return(self) -> None:
+        self.width = max(self.width, self.x)
+        self.x = 0
+
+    def _next_line(self) -> None:
+        self._return()
+        self._make_room()
+        if self.available > 0:  # past the bottom of a display that does not scroll, it stops
+            self.y += self.sixel_height
+            self.available -= self.sixel_height
+            self._grow(self.sixel_height)
+            self._fill_scrolled()
+
+    def _make_room(self) -> None:
+        """Scroll until the band fits with a pixel to spare: an exact fit scrolls a line more."""
+        if self.scrolling and self.segment_height > self.available:
+            while self.available < self.margin_height and self.segment_height >= self.available:
+                self.scrolls += 1
+                self.available += self.cell_height
+        self.segment_height = self.sixel_height
+
+    def _raster(self) -> None:
+        """Pan;Pad;Ph;Pv. Omitted is 0, and a Pad of 0 leaves the aspect ratio be."""
+        pan, pad, width, height = (self._param(index) for index in range(4))
+        if pad > 0:
+            self.aspect = min(max(-(-pan // pad), 1), self.max_aspect)
+            self.sixel_height = 6 * self.aspect
+            self.segment_height = max(self.segment_height, self.sixel_height)
+            self._grow(self.sixel_height)
+        # The background's size is in the screen's pixels, whatever the aspect ratio.
+        self.background = [width or self.background[0], height or self.background[1]]
+        self._fill_scrolled()
+        self._return()
+
+    def _colour(self) -> None:
+        number = self._param(0) % len(self.map)
+        if len(self.params) > 1:
+            space, a, b, c = (self._param(index) for index in range(1, 5))
+            if space == 1:
+                self._define(number, hls_to_rgb(a % 360, min(b, 100), min(c, 100)))
+            elif space == 2:
+                self._define(number, (min(a, 100), min(b, 100), min(c, 100)))
+        self.entry = self.map[number]
+
+    def _define(self, number: int, colour: tuple[int, int, int]) -> None:
+        if self.mapped[number]:
+            self.table[self.map[number]] = colour
+            return
+        if self.used < self.count:  # entry 0, the background, is the last taken
+            self.used += 1
+            self.map[number] = self.used % self.count
+            self.table[self.map[number]] = colour
+        self.mapped[number] = True
+
+    def _grow(self, height: int) -> None:
+        while len(self.rows) < self.y + height:
+            self.rows.append(array("H", [_HOLE]) * self.max_width)
+
+    def _fill(self) -> None:
+        """An opaque image's background, at its first sixel: as far as the size declared."""
+        if not self.unfilled:
+            return
+        self.unfilled = False
+        height = min(self.background[1], self.available)
+        self._grow(height)
+        self._fill_rows(height)
+        self.filled = self.y + self.available
+        self._fill_scrolled()
+
+    def _fill_scrolled(self) -> None:
+        if self.filled is not None and self.y + self.sixel_height > self.filled:
+            cell = self.cell_height
+            self.filled = (self.y + self.sixel_height + cell - 1) // cell * cell
+            self._grow(self.filled - self.y)
+            self._fill_rows(self.filled - self.y)
+
+    def _fill_rows(self, height: int) -> None:
+        width = min(self.background[0], self.max_width)
+        for row in self.rows[self.y : self.y + height]:
+            row[:width] = array("H", [0]) * width
+        self.width = max(self.width, width)

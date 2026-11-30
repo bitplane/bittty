@@ -141,6 +141,7 @@ CSI_CONTROLS = {
     # --- DEC private (?) ---
     ("?", "J"): ("DECSED", ps),  # Selective Erase in Display
     ("?", "K"): ("DECSEL", ps),  # Selective Erase in Line
+    ("?", "S"): ("XTSMGRAPHICS", listed),  # xterm: set or request graphics attributes
     ("?", "W"): ("DECST8C", none),  # Set a tab stop every 8 columns
     ("?", "h"): ("DECSET", modes(True, True)),  # DEC Private Mode Set
     ("?", "i"): ("DECMC", ps),  # Media Copy (DEC)

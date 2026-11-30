@@ -1,0 +1,132 @@
+"""Sixel images on a VT340 board, 80 x 24 cells of the VT340's 10 x 20 pixels."""
+
+import pytest
+
+from bittty import Board, MemoryConnection
+from bittty.caps import TerminalCaps
+from bittty.model import VT340
+
+ST = "\x1b\\"
+
+# hackerb9 (vt340test, glitches.md): on a real VT340 the cursor ends a row above an image's last
+# row at these heights, as the top of the last band is in the row above.
+CURSOR_ROW_HIGH = {
+    *(21, 22, 23, 24, 41, 42, 81, 82, 83, 84),
+    *(101, 102, 141, 142, 143, 144, 161, 162),
+    *(201, 202, 203, 204, 221, 222, 261, 262, 263, 264, 281, 282),
+    *(321, 322, 323, 324, 341, 342, 381, 382, 383, 384),
+    *(401, 402, 441, 442, 443, 444, 461, 462),
+}
+
+
+def six(body, params=""):
+    return f"\x1bP{params}q{body}{ST}"
+
+
+def _board():
+    board = Board(width=80, height=24, model=VT340)
+    wire = MemoryConnection()
+    board.host.attach(wire)
+    return board, wire
+
+
+def _placements(board):
+    page = board.blitter.current_page
+    return [(y, band.placement, band.row) for y, row in enumerate(page.bands) for band in row]
+
+
+def _report(board, wire):
+    board.feed_host_data(b"\x1b[6n")
+    return wire.data[-1]
+
+
+def _tall(height):
+    """A 1:1 image one pixel wide and `height` tall: whole bands, and the last as far as it goes."""
+    bands, rest = divmod(height, 6)
+    return "-".join(["~"] * bands + ([chr(0x3F + (1 << rest) - 1)] if rest else []))
+
+
+def test_a_vt340_says_what_it_is():
+    board, wire = _board()
+    board.feed_host_data(b"\x1b[c\x1b[>c")
+    assert wire.data == ["\x1b[?63;1;2;4;6;8;9;15;16c", "\x1b[>19;10;0c"]
+
+
+def test_the_image_is_placed_at_the_cursor_on_its_own_cells():
+    board, wire = _board()
+    board.set_caps(TerminalCaps(cell_px=(6, 13)))  # the chrome's font does not change the VT340's pixels
+    board.feed_host_data(("\x1b[5;5H" + six("~", "0;1")).encode())
+    [(y, placement, _)] = _placements(board)
+    assert (y, placement.column, placement.cell) == (4, 4, (10, 20))
+    assert (placement.image.width, placement.image.height) == (1, 12)  # 2:1
+    assert _report(board, wire) == "\x1b[5;5R"
+
+
+def test_the_cursor_ends_where_the_last_band_starts():
+    board, wire = _board()
+    high = set()
+    for height in range(1, 481):
+        board.feed_host_data(("\x1b[2J\x1b[1;1H" + six(_tall(height), "9;1")).encode())
+        row = int(_report(board, wire)[2:].split(";")[0]) - 1
+        if row < (height - 1) // 20:
+            high.add(height)
+    assert high == CURSOR_ROW_HIGH
+
+
+def test_a_band_that_does_not_fit_scrolls_a_line_too_many():
+    """j4james: two 5:1 bands from the second-last row need one more row, and get two."""
+    board, wire = _board()
+    board.feed_host_data(b"\x1b[1;1Htop\x1b[23;5H" + six("~-~", "2;1").encode())
+    assert "top" not in board.capture_text()  # two lines went up and away
+    assert [y for y, _, _ in _placements(board)] == [20, 21, 22]
+    assert _report(board, wire) == "\x1b[22;5R"
+
+
+def test_an_opaque_image_fills_the_screen_to_the_margins():
+    board, _ = _board()
+    board.feed_host_data(("\x1b[5;5H" + six("~")).encode())
+    [(_, placement, _), *_] = _placements(board)
+    assert (placement.image.width, placement.image.height) == (760, 400)
+
+
+def test_sixel_display_mode_draws_at_the_top_left_and_never_scrolls():
+    board, wire = _board()
+    board.feed_host_data(b"\x1b[1;1Htop\x1b[?80h\x1b[5;5H" + six("-".join(["~"] * 50), "0;1").encode())
+    assert board.capture_text().splitlines()[0] == "top"
+    assert _placements(board)[0][:1] == (0,) and _placements(board)[0][1].column == 0
+    assert _report(board, wire) == "\x1b[5;5R"
+
+
+def test_nothing_is_drawn_from_below_the_bottom_margin():
+    board, wire = _board()
+    board.feed_host_data(("\x1b[3;8r\x1b[10;1H" + six("#1;2;100;0;0~", "0;1")).encode())
+    assert _placements(board) == [] and _report(board, wire) == "\x1b[10;1R"
+    assert board.graphics.registers[1] == (20, 20, 80)  # and nothing else is done either
+
+
+def test_what_scrolls_past_the_top_margin_is_cut_from_the_image():
+    board, _ = _board()
+    board.feed_host_data(b"\x1b[2;1Habove\x1b[3;8r\x1b[4;1H" + six("-".join(["~"] * 40), "9;1").encode())
+    assert board.capture_text().splitlines()[1] == "above"
+    assert {y for y, _, _ in _placements(board)} <= set(range(2, 8))
+
+
+def test_the_colour_map_is_the_terminals_until_a_reset():
+    board, _ = _board()
+    board.feed_host_data((six("#7;2;100;0;0~", "0;1") + six("#1~", "0;1")).encode())
+    assert _placements(board)[-1][1].image.rgba[:4] == bytes((255, 0, 0, 255))  # entry 1, as the first left it
+    board.feed_host_data(("\x1bc" + six("#1~", "0;1")).encode())
+    assert _placements(board)[-1][1].image.rgba[:4] == bytes((51, 51, 204, 255))
+
+
+@pytest.mark.parametrize(("mode", "status"), [(80, 2), (1070, 0), (8452, 0)])
+def test_a_vt340_has_decsdm_and_none_of_xterms_sixel_modes(mode, status):
+    board, wire = _board()
+    board.feed_host_data(f"\x1b[?{mode}$p".encode())
+    assert wire.data == [f"\x1b[?{mode};{status}$y"]
+
+
+def test_a_vt340_has_no_xtsmgraphics():
+    board, wire = _board()
+    board.feed_host_data(b"\x1b[?1;1;0S")
+    assert wire.data == []

@@ -89,15 +89,21 @@ writing or erasing a cell takes it out of the image (the placement's `erased` ce
 an image with no cells left goes. The chrome draws what is left over the text; a venue
 with no graphics gets it in coloured half blocks (`terminals/raster.py`).
 
-The **graphics** device draws sixel images (`bittty.sixel`, after xterm 407) on a model
-with `sixel`: from the cursor, scrolling as each band reaches the bottom margin, or at the
-top left under DECSDM. It lays them out on the chrome's cell size, or the VT340's 10x20
-pixels when the chrome has not said. Not yet done:
-- XTSMGRAPHICS, which reports the number of registers and the largest image.
-- A VT340 model with its 16 registers.
-- The pixel aspect ratio. xterm draws every pixel square too.
+The **graphics** device draws sixel images on a model with `sixel`, by xterm 407's rules or
+the VT340's own (`bittty.sixel`), which disagree. xterm draws square pixels on its font's
+cells (the VT340's 10x20 pixels when the chrome has not said), starts in register 3 and
+leaves the cursor on the image's last row. A VT340 draws pixels 2:1 unless told otherwise,
+on its own 10x20 pixel cells, through a colour map of 16 entries given out in the order an
+image defines its colours. An opaque image fills its background to the margins, and the
+cursor ends where the last band starts, a row high at some heights. Both scroll as bands
+reach the bottom margin, or draw at the top left under DECSDM. xterm's XTSMGRAPHICS
+reports the registers and the largest image, and sets how many registers there are.
+Not yet done:
+- On a VT340, text and images share the colour map, so changing an entry changes the text
+  in it and every image already drawn in it. Here an image is fixed once it is drawn, and
+  text keeps its own colours. xterm does not recolour images either.
+- ReGIS, the VT340's other graphics (DA 3).
 - Images bigger than the parser's 1 MB limit on a control string, which are dropped.
-- Recolouring images already drawn when a shared register changes. xterm does not show that either.
 
 The terminal (chrome) reports its measured ambiguous-character width through `TerminalCaps`;
 mode 8840 may override that baseline for future writes.
@@ -181,7 +187,7 @@ interface: a cable implements every method, so ports call them without probing.
 
 ## The Model (`bittty.Model`)
 
-The model number: the emulation profile as data (XTERM, VT100, VT102, VT220, VT320, VT420, VT510, LINUX...). DA
+The model number: the emulation profile as data (XTERM, VT100, VT102, VT220, VT320, VT340, VT420, VT510, LINUX...). DA
 responses, keymaps, mode and printer repertoires, charsets. A board is constructed with a
 model the way a VT220 ships with its ROMs.
 

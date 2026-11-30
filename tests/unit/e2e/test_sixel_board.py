@@ -7,7 +7,7 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.caps import TerminalCaps
-from bittty.model import VT220
+from bittty.model import VT220, XTERM
 
 ST = "\x1b\\"
 
@@ -148,3 +148,62 @@ def test_writing_and_erasing_take_cells_out_of_the_image(after, erased):
 def test_erasing_all_of_it_takes_the_image_away():
     assert _placements(_image_board("\x1b[2J")) == []
     assert _placements(_image_board("\x1b[2;2HABCD\x1b[3;2HABCD")) == []
+
+
+def _answers(*queries, model=None):
+    board, wire = _board(model)
+    for query in queries:
+        board.feed_host_data(f"\x1b[?{query}S".encode())
+    return wire.data
+
+
+@pytest.mark.parametrize(
+    ("query", "answer"),
+    [
+        ("1;1;0", "1;0;1024"),  # the colour registers, item 1: read
+        ("1;2;0", "1;0;1024"),  # reset to the default
+        ("1;4;0", "1;0;1024"),  # read the most it can have
+        ("1;3;1", "1;3"),  # set: more than one, and no more than the most, else status 3
+        ("1;3;2000", "1;3"),
+        ("1;5;0", "1;2"),  # an action it does not know is status 2
+        ("1;;0", "1;2"),
+        ("2;1;0", "2;0;240;156"),  # the image geometry, item 2: the screen's pixels, up to the largest
+        ("2;4;0", "2;0;1000;1000"),  # the largest
+        ("2;2;0", "2;3"),  # which cannot be reset or set
+        ("2;3;0", "2;3"),
+        ("2;5;0", "2;2"),
+        ("3;1;0", "3;1"),  # ReGIS, item 3: an item it does not know is status 1
+        ("0;1;0", "0;1"),
+        (";1;0", "65535;1"),  # xterm echoes a missing item as 16 bits of -1
+    ],
+)
+def test_xtsmgraphics_reports_as_xterm_407(query, answer):
+    assert _answers(query) == [f"\x1b[?{answer}S"]
+
+
+def test_xtsmgraphics_answers_only_three_parameters():
+    assert _answers("1;1", "1;1;0;0", "2;3;100;100") == []
+
+
+def test_xtsmgraphics_sets_the_registers_until_reset():
+    """The count survives RIS, as xterm's numColorRegisters does, and the next images wrap at it."""
+    board, wire = _board()
+    board.feed_host_data(b"\x1b[?1;3;16S\x1bc\x1b[?1;1;0S" + six("#17~").encode())
+    assert wire.data == ["\x1b[?1;0;16S", "\x1b[?1;0;16S"]
+    assert _placements(board)[-1][1].image.rgba == bytes((51, 51, 204, 255)) * 6  # 17 is register 1
+    board.feed_host_data(b"\x1b[?1;2;0S")
+    assert wire.data[-1] == "\x1b[?1;0;1024S"
+
+
+def test_xterm_without_sixel_fails_xtsmgraphics():
+    assert _answers("1;1;0", "2;1;0", "2;4;0", "1;3;16", "3;1;0", model=XTERM) == [
+        "\x1b[?1;3S",
+        "\x1b[?2;3S",
+        "\x1b[?2;3S",
+        "\x1b[?1;3S",
+        "\x1b[?3;1S",
+    ]
+
+
+def test_a_dec_terminal_has_no_xtsmgraphics():
+    assert _answers("1;1;0", model=VT220) == []

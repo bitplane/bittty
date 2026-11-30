@@ -11,6 +11,7 @@ it reports but the host cannot change.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from .devices.modes import (
     AMBIGUOUS_WIDTH,
@@ -285,11 +286,15 @@ VT510_BELL_VOLUMES = BellVolumes(warning=("high", "off", *_LOW, *_HIGH), margin=
 
 @dataclass(frozen=True)
 class SixelGraphics:
-    """A model that draws sixel images (see `bittty.sixel`): its colour registers, how many and
-    how they power on, the largest image it draws, and the cell it lays images out on when the
-    chrome has not said how big its cells are. The defaults are xterm 407's as a VT340."""
+    """A model that draws sixel images (see `bittty.sixel`): whose rules it draws them by, its
+    colour registers, how many and how they power on, the largest image it draws, and the
+    pixels in a cell. The defaults are xterm 407's as a VT340.
 
-    registers: int = 1024  # xterm's numColorRegisters; a VT340 has 16
+    xterm lays images out on its font's cells, so `cell` is for when the chrome has not said
+    how big its cells are. A VT340's pixels are its own: its cell is always 10 x 20."""
+
+    rules: Literal["xterm", "vt340"] = "xterm"
+    registers: int = 1024  # xterm's numColorRegisters, and the most XTSMGRAPHICS sets
     palette: tuple[tuple[int, int, int], ...] = VT340_REGISTERS
     max_size: tuple[int, int] = (1000, 1000)  # xterm's maxGraphicSize
     cell: tuple[int, int] = (10, 20)  # the VT340's: 800 x 480 pixels for 80 x 24
@@ -546,6 +551,26 @@ VT320 = Model(
     modes=Repertoire(VT320_MODES, power_on=frozenset({DECSCLM}), fixed=_fixed(4, HEM) | SET_UP_CRM),
 )
 
+# The VT340 from its text programming manual (EK-VT3XX-TP-002, ch. 12), less what bittty
+# lacks: ReGIS (3), the soft character set (7), local editing (13), windows and the second
+# session (18, 19). Its sixel images follow the VT340 itself, not xterm (see bittty.sixel).
+VT340 = Model(
+    name="vt340",
+    da1_response="\033[?63;1;2;4;6;8;9;15;16c",
+    da2_response="\033[>19;10;0c",
+    da3_response=None,
+    charsets=VT320.charsets,
+    color_depth="monochrome",
+    keymap=VT220_KEYMAP,
+    options=frozenset({DEC_PRINTER_PORT, LOCATOR_PORT}),
+    control_capabilities=VT320.control_capabilities,
+    decrqss_valid_is_one=False,
+    upss="%5",
+    keyboard_types=(),
+    modes=Repertoire(VT320_MODES | {DECSDM}, power_on=frozenset({DECSCLM}), fixed=_fixed(4, HEM) | SET_UP_CRM),
+    sixel=SixelGraphics(rules="vt340", registers=16),
+)
+
 VT420 = Model(
     name="vt420",
     da1_response="\033[?64;1;2;6;8;9;15;18;21c",  # not 19: bittty has one session
@@ -712,6 +737,7 @@ MODELS: dict[str, Model] = {
     "vt102": VT102,
     "vt220": VT220,
     "vt320": VT320,
+    "vt340": VT340,
     "vt420": VT420,
     "vt510": VT510,
     "linux": LINUX,

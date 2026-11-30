@@ -2,13 +2,13 @@
 
 import pytest
 
-from bittty.sixel import VT340_REGISTERS, SixelDecoder, hls_to_rgb
+from bittty.sixel import VT340_REGISTERS, XtermSixelDecoder, hls_to_rgb
 
 HOLE = (0, 0, 0, 0)
 
 
 def _decode(data, transparent=False, registers=1024, max_size=(1000, 1000)):
-    decoder = SixelDecoder(list(VT340_REGISTERS), registers, max_size, transparent)
+    decoder = XtermSixelDecoder(list(VT340_REGISTERS), registers, max_size, transparent)
     decoder.feed(data)
     return decoder.image()
 
