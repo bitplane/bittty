@@ -12,6 +12,7 @@ from operator import itemgetter
 
 from . import constants
 from .image import Band, Placement
+from .palette import RGB
 from .style import Style
 from .width import DEFAULT_WIDTH_POLICY, WidthPolicy
 
@@ -298,6 +299,17 @@ class Video:
                 for band in self.bands[row]
                 if band.placement is not old or new is not None
             )
+
+    def repaint(self, colours: Sequence[RGB]) -> None:
+        """Paint the images whose pixels are colour map entries in the map's new colours."""
+        placements = {
+            band.placement for bands in self.bands for band in bands if band.placement.image.entries is not None
+        }
+        repainted = {placement: placement.repaint(colours) for placement in placements}
+        for y, bands in enumerate(self.bands):
+            if any(band.placement in repainted for band in bands):
+                self.bands[y] = tuple(Band(repainted.get(band.placement, band.placement), band.row) for band in bands)
+                self._touch_row(y)
 
     def reset_bands(self) -> None:
         """Take every image off the page (RIS)."""

@@ -6,7 +6,7 @@ from collections import deque
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
-from ..palette import RGB, build_256, format_rgb, parse_color_spec
+from ..palette import RGB, PaletteDefaults, build_256, format_rgb, parse_color_spec
 from ..parser.osc import DYNAMIC_COLORS
 from .base import Device
 
@@ -77,11 +77,7 @@ class PaletteDevice(Device):
 
     def reset(self) -> None:
         """Restore the model's default colours plus construction overrides (RIS)."""
-        self.generation += 1
         self.colors = list(self._default_colors)
-        self.foreground = self._defaults.foreground
-        self.background = self._defaults.background
-        self.cursor = self._defaults.cursor
         # The other dynamic colours (OSC 13-19); None reports the colour DYNAMIC_COLORS names.
         self.mouse_foreground: RGB | None = None
         self.mouse_background: RGB | None = None
@@ -93,8 +89,16 @@ class PaletteDevice(Device):
         self.special_colors: dict[int, RGB] = {}  # OSC 5 special-role colours
         self.special_color_enabled: dict[int, bool] = {}  # OSC 6
         self.stack: deque[tuple] = deque(maxlen=10)  # XTPUSHCOLORS / XTPOPCOLORS, ten deep like xterm's
+        self.text_colours(self._defaults)
         for slot, rgb in self.board.palette_overrides.items():
             self._set_slot(slot, rgb)
+
+    def text_colours(self, colours: PaletteDefaults) -> None:
+        """Draw text, bold text and the cursor in these colours: a VT340's come from its colour map."""
+        self.generation += 1
+        self.foreground, self.background, self.cursor = colours.foreground, colours.background, colours.cursor
+        if colours.bold:
+            self.special_colors[0], self.special_color_enabled[0] = colours.bold, True
 
     def dynamic_colors(self, number: int, data: str) -> None:
         """OSC 10-19 — set, or (spec == '?') query, dynamic colour number and the ones after it."""

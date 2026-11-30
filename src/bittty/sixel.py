@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import re
 from array import array
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
-from .image import Image
+from .image import NO_ENTRY, Image
+from .palette import RGB
 
 # The VT340's power-on colour registers, in percent (xterm graphics.c init_color_registers).
 VT340_REGISTERS = (
@@ -68,6 +69,11 @@ def hls_to_rgb(hue: int, lightness: int, saturation: int) -> tuple[int, int, int
 def _byte(percent: int) -> int:
     """A register's percentage as eight bits: xterm scales it to an X colour's sixteen."""
     return percent * 65535 // 100 >> 8
+
+
+def eight_bit(table: Sequence[tuple[int, int, int]]) -> list[RGB]:
+    """Colours in percent, as eight bits a channel."""
+    return [(_byte(r), _byte(g), _byte(b)) for r, g, b in table]
 
 
 class XtermSixelDecoder:
@@ -308,6 +314,7 @@ class Vt340SixelDecoder:
       to the band's start; anything left over at the end but a colour is ignored.
 
     `table` is the colour map's entries (in percent), which the image changes for everyone.
+    Its pixels are entries too, so an image drawn earlier changes with them.
     `area` is the pixels it may use: to the right margin, and down to the bottom margin.
     While `scrolling`, each band that does not fit asks for `scrolls` more lines of the
     margins' `margin_height`, and `y` ends as the top of the last band.
@@ -339,7 +346,7 @@ class Vt340SixelDecoder:
         self.mapped = [False] * 256
         self.used = 0
         self.entry = min(self.count - 1, 15)
-        self.rows: list[array] = []
+        self.rows: list[array] = []  # of entries
         self.x = self.y = self.width = 0
         self.command: str | None = None
         self.params: list[int | None] = []
@@ -370,11 +377,10 @@ class Vt340SixelDecoder:
         self._make_room()
 
     def image(self) -> Image:
-        colours = [bytes((_byte(r), _byte(g), _byte(b), 255)) for r, g, b in self.table]
-        lookup = [*colours, *[bytes(4)] * (_HOLE + 1 - len(colours))]
+        """The pixels as the colour map's entries, painted in its colours as they are now."""
         rows = self.rows if self.width else []
-        rgba = b"".join(b"".join(map(lookup.__getitem__, row[: self.width])) for row in rows)
-        return Image(self.width, len(rows), rgba)
+        entries = b"".join(row[: self.width].tobytes() for row in rows)
+        return Image.painted(self.width, len(rows), entries, eight_bit(self.table))
 
     def _parameter(self, char: str) -> None:
         params = self.params
@@ -407,7 +413,7 @@ class Vt340SixelDecoder:
         if repeat <= 0:
             return
         if sixel:
-            run = array("H", [self.entry]) * repeat
+            run = array("B", [self.entry]) * repeat
             for bit in range(6):
                 if sixel >> bit & 1:
                     top = self.y + bit * self.aspect
@@ -471,7 +477,7 @@ class Vt340SixelDecoder:
 
     def _grow(self, height: int) -> None:
         while len(self.rows) < self.y + height:
-            self.rows.append(array("H", [_HOLE]) * self.max_width)
+            self.rows.append(array("B", [NO_ENTRY]) * self.max_width)
 
     def _fill(self) -> None:
         """An opaque image's background, at its first sixel: as far as the size declared."""
@@ -494,5 +500,5 @@ class Vt340SixelDecoder:
     def _fill_rows(self, height: int) -> None:
         width = min(self.background[0], self.max_width)
         for row in self.rows[self.y : self.y + height]:
-            row[:width] = array("H", [0]) * width
+            row[:width] = array("B", [0]) * width
         self.width = max(self.width, width)

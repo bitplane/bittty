@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..image import Image, Placement
+from ..image import Placement
 from ..operations import Operation, param
 from ..options import XTERM_EXTRAS
-from ..sixel import Vt340SixelDecoder, XtermSixelDecoder
+from ..palette import colour_map_text
+from ..sixel import Vt340SixelDecoder, XtermSixelDecoder, eight_bit
 from .base import Device
 
 if TYPE_CHECKING:
@@ -98,7 +99,8 @@ class GraphicsDevice(Device):
         ends in its column on the row the top of the last band is in. That is a row above the
         image's last when the last band crosses into a row: hackerb9 found these heights on a
         real VT340. Under DECSDM the image starts at the top left, nothing scrolls, and the
-        cursor stays.
+        cursor stays. The colour map is the screen's: an entry the image changes changes the
+        images already drawn in it, and the text (see `colour_map_text`).
         """
         params, data = operation.args
         board, blitter = self.board, self.board.blitter
@@ -110,6 +112,7 @@ class GraphicsDevice(Device):
                 return
         else:
             top, left, first, last = 0, 0, 0, board.height - 1
+        colours = list(self.registers)
         decoder = Vt340SixelDecoder(
             self.registers,
             ((blitter.right_margin + 1 - left) * cell_width, (last + 1 - top) * cell_height),
@@ -128,11 +131,21 @@ class GraphicsDevice(Device):
         cut = (first - top) * cell_height if first > 0 and top < first else 0
         row = top + decoder.y // cell_height
         if cut:
-            image, top = Image(image.width, max(image.height - cut, 0), image.rgba[cut * image.width * 4 :]), first
+            image, top = image.below(cut), first
+        if self.registers != colours:
+            self._repaint()
         if image.width and image.height:
             blitter.current_page.place(top, Placement(image, left, (cell_width, cell_height)))
         if scrolling:
             board.cursor.set_position(left, row)
+
+    def _repaint(self) -> None:
+        """Show the VT340's colour map as it now is, in the images on the pages and the text.
+        An image scrolled into history has left the bitmap, and keeps the colours it had."""
+        colours = eight_bit(self.registers)
+        for page in self.board.blitter.videos:
+            page.repaint(colours)
+        self.board.palette.text_colours(colour_map_text(colours))
 
     def graphics_attributes(self, operation: Operation) -> None:
         """XTSMGRAPHICS: CSI ? item ; action ; value S, answered CSI ? item ; status ; values S.

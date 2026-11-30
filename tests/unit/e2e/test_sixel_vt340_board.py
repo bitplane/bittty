@@ -5,6 +5,8 @@ import pytest
 from bittty import Board, MemoryConnection
 from bittty.caps import TerminalCaps
 from bittty.model import VT340
+from bittty.present import RowsScrolledOff
+from tests.unit.helpers import Recorder
 
 ST = "\x1b\\"
 
@@ -117,6 +119,47 @@ def test_the_colour_map_is_the_terminals_until_a_reset():
     assert _placements(board)[-1][1].image.rgba[:4] == bytes((255, 0, 0, 255))  # entry 1, as the first left it
     board.feed_host_data(("\x1bc" + six("#1~", "0;1")).encode())
     assert _placements(board)[-1][1].image.rgba[:4] == bytes((51, 51, 204, 255))
+
+
+def test_a_new_colour_repaints_the_images_already_drawn():
+    board, _ = _board()
+    board.feed_host_data((six("#5;2;100;0;0~", "0;1") + "\x1b[1;5H").encode())
+    first = _placements(board)[0][1]
+    assert first.image.rgba[:4] == bytes((255, 0, 0, 255))
+    generation = board.blitter.current_page.observe()
+    board.feed_host_data(six("#3;2;0;0;100", "0;1").encode())  # entry 1 again, as each image starts afresh
+    [(y, repainted, _)] = _placements(board)
+    assert y == 0 and repainted.column == first.column and repainted.image.rgba[:4] == bytes((0, 0, 255, 255))
+    assert board.blitter.current_page.dirty_rows(generation) == [0]
+
+
+def test_an_image_in_history_has_left_the_bitmap_and_keeps_its_colours():
+    board, _ = _board()
+    recorder = Recorder(keeps_scrollback=True)
+    board.display.attach(recorder)
+    board.feed_host_data((six("#5;2;100;0;0~", "0;1") + "\x1b[24;1H\n" + six("#3;2;0;0;100", "0;1")).encode())
+    [[band]] = [line.bands for event in recorder.of(RowsScrolledOff) for line in event.lines]
+    assert band.placement.image.rgba[:4] == bytes((255, 0, 0, 255))
+
+
+def test_text_is_in_the_colour_maps_entries():
+    """hackerb9: text is entry 7 on entry 0, bold text is 15, and the cursor is drawn in 7."""
+    board, _ = _board()
+    palette = board.palette
+    assert (palette.foreground, palette.background, palette.cursor) == ((135, 135, 135), (0, 0, 0), (135, 135, 135))
+    assert (palette.special_colors[0], palette.special_color_enabled[0]) == ((204, 204, 204), True)
+
+
+def test_an_image_that_takes_the_texts_entries_recolours_the_text():
+    board, _ = _board()
+    generation = board.palette.generation
+    board.feed_host_data(six("".join(f"#{n};2;{n * 5};0;0" for n in range(16)), "0;1").encode())
+    palette = board.palette
+    assert palette.generation > generation
+    assert (palette.foreground, palette.background, palette.cursor) == ((76, 0, 0), (191, 0, 0), (76, 0, 0))
+    assert palette.special_colors[0] == (179, 0, 0)
+    board.feed_host_data(b"\x1bc")
+    assert (palette.foreground, palette.background) == ((135, 135, 135), (0, 0, 0))
 
 
 @pytest.mark.parametrize(("mode", "status"), [(80, 2), (1070, 0), (8452, 0)])

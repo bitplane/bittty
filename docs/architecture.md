@@ -82,26 +82,29 @@ below the cursor if blank, then from the top. The alternate screen is cut, as ev
 on terminals that do not reflow.
 
 Images are in video memory too (`bittty.image`). Every graphics protocol decodes into an
-`Image` of RGBA pixels, and a `Placement` puts it against a cell. Each row it covers holds
-a band naming the placement and which of its rows that is, so an image scrolls with its
-rows, into history and out of it. On a VT340 text and graphics share one bitmap, so
-writing or erasing a cell takes it out of the image (the placement's `erased` cells), and
-an image with no cells left goes. The chrome draws what is left over the text; a venue
-with no graphics gets it in coloured half blocks (`terminals/raster.py`).
+`Image` of RGBA pixels (and, on a VT340, the colour map entry each pixel is, so it can be
+painted again), and a `Placement` puts it against a cell. Each row it covers holds a band
+naming the placement and which of its rows that is, so an image scrolls with its rows,
+into history and out of it. On a VT340 text and graphics share one bitmap, so writing or
+erasing a cell takes it out of the image (the placement's `erased` cells), and an image
+with no cells left goes. The chrome draws what is left over the text; a venue with no
+graphics gets it in coloured half blocks (`terminals/raster.py`).
 
-The **graphics** device draws sixel images on a model with `sixel`, by xterm 407's rules or
-the VT340's own (`bittty.sixel`), which disagree. xterm draws square pixels on its font's
-cells (the VT340's 10x20 pixels when the chrome has not said), starts in register 3 and
-leaves the cursor on the image's last row. A VT340 draws pixels 2:1 unless told otherwise,
-on its own 10x20 pixel cells, through a colour map of 16 entries given out in the order an
-image defines its colours. An opaque image fills its background to the margins, and the
-cursor ends where the last band starts, a row high at some heights. Both scroll as bands
-reach the bottom margin, or draw at the top left under DECSDM. xterm's XTSMGRAPHICS
-reports the registers and the largest image, and sets how many registers there are.
+The **graphics** device draws sixel images on a model with `sixel`, by xterm 407's rules
+or the VT340's own (`bittty.sixel`), which disagree. xterm draws square pixels on its
+font's cells (the VT340's 10x20 pixels when the chrome has not said), starts in register 3
+and leaves the cursor on the image's last row. A VT340 draws pixels 2:1 unless told
+otherwise, on its own 10x20 pixel cells, through a colour map of 16 entries given out in
+the order an image defines its colours. The map is the screen's: text is entry 7 on entry
+0 and bold text 15, so an image that changes an entry changes the images already drawn in
+it and the text, which the palette shows as its foreground, background, cursor and bold
+colour. An image scrolled into history keeps its colours. An opaque image fills its
+background to the margins, and the cursor ends where the last band starts, a row high at
+some heights. Both scroll as bands reach the bottom margin, or draw at the top left under
+DECSDM. xterm's XTSMGRAPHICS reports the registers and the largest image, and sets how
+many registers there are.
 Not yet done:
-- On a VT340, text and images share the colour map, so changing an entry changes the text
-  in it and every image already drawn in it. Here an image is fixed once it is drawn, and
-  text keeps its own colours. xterm does not recolour images either.
+- A VT340 blinks bold text between 15 on 0 and 8 on 7; the palette has no colour for 8.
 - ReGIS, the VT340's other graphics (DA 3).
 - Images bigger than the parser's 1 MB limit on a control string, which are dropped.
 

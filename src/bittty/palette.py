@@ -9,6 +9,7 @@ terminal calls `PaletteDevice.resolve()` when it wants RGB.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 RGB = tuple[int, int, int]
@@ -110,15 +111,25 @@ def format_rgb(rgb: RGB) -> str:
 
 @dataclass(frozen=True)
 class PaletteDefaults:
-    """A terminal's default colours: the 16 ANSI colours plus fg/bg/cursor."""
+    """A terminal's default colours: the 16 ANSI colours plus fg/bg/cursor, and bold text's
+    when it has its own (xterm's colorBD, OSC 5 ; 0)."""
 
     base16: tuple[RGB, ...] = XTERM_16
     foreground: RGB = (255, 255, 255)
     background: RGB = (0, 0, 0)
     cursor: RGB = (255, 255, 255)
+    bold: RGB | None = None
 
 
 XTERM_PALETTE = PaletteDefaults()
+
+
+def colour_map_text(colours: Sequence[RGB]) -> PaletteDefaults:
+    """A VT340's text colours, which are entries in its colour map (hackerb9, vt340test
+    colormap.md): text is 7 on 0, bold text 15, and the cursor 7. Change an entry and all
+    the text in it changes."""
+    return PaletteDefaults(foreground=colours[7], background=colours[0], cursor=colours[7], bold=colours[15])
+
 
 VGA_PALETTE = PaletteDefaults(
     base16=VGA_16,
