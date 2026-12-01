@@ -1,4 +1,5 @@
-"""iTerm2's inline images: OSC 1337 ; File = arguments : base64 file contents.
+"""iTerm2's inline images: OSC 1337 ; File = arguments : base64 file contents. And two of its
+other OSC 1337 commands: SetMark, a bookmark (`bittty.marks`), and CurrentDir=, the working directory.
 
 A file comes whole in one command, or, since iTerm2 3.5, in parts (MultipartFile = arguments,
 FilePart = base64 ..., FileEnd), each within what tmux passes on. The parser hands the command's
@@ -18,8 +19,11 @@ import binascii
 import math
 from typing import TYPE_CHECKING
 
+from ..base64_stream import Base64Stream
 from ..image import Image, Placement
+from ..marks import Mark
 from ..operations import Operation, StringReceiver
+from ..parser.osc import path_uri
 from ..png import decode_png
 from ..present import FileReceived
 from .base import Device
@@ -32,33 +36,12 @@ _TALLEST = 255  # rows: iTerm2 keeps an image's row in a cell in 8 bits
 
 
 class _File:
-    """A file arriving: its arguments, and its contents as base64 is decoded, up to a limit."""
+    """A file arriving: its arguments, and its contents as the base64 is decoded, up to a limit."""
 
     def __init__(self, arguments: str, limit: int) -> None:
         self.arguments = dict(pair.partition("=")[::2] for pair in arguments.split(";") if pair)
-        self.limit = limit
-        self.data = bytearray()
-        self.pending = ""  # base64 short of a whole group of four
-        self.broken = False
-
-    def put(self, text: str) -> None:
-        if self.broken:
-            return
-        text = self.pending + "".join(text.split())
-        whole = len(text) - len(text) % 4
-        self.pending = text[whole:]
-        try:
-            self.data += binascii.a2b_base64(text[:whole])
-        except binascii.Error:
-            self.broken = True
-        if len(self.data) > self.limit:
-            self.broken, self.data = True, bytearray()
-
-    def contents(self) -> bytes | None:
-        """The file, or None if it was not base64 or was too big."""
-        if self.pending:
-            self.put("=" * (-len(self.pending) % 4))
-        return None if self.broken else bytes(self.data)
+        self.stream = Base64Stream(limit)
+        self.put = self.stream.put
 
 
 class Iterm2Device(Device):
@@ -113,6 +96,10 @@ class Iterm2Device(Device):
             elif command == "FileEnd" and self.multipart is not None:
                 received, self.multipart = self.multipart, None
                 self._receive(received)
+            elif command == "SetMark":
+                self.board.handle_operation(Operation("MARK", (Mark("bookmark"), False)))
+            elif command.startswith("CurrentDir=") and (uri := path_uri(command[11:])) is not None:
+                self.board.handle_operation(Operation("OSC_CWD", (uri,)))
 
         return StringReceiver(put, unhook)
 
@@ -122,7 +109,7 @@ class Iterm2Device(Device):
 
     def _receive(self, received: _File) -> None:
         """A whole file: shown inline, or handed to the chrome."""
-        data = received.contents()
+        data = received.stream.contents()
         if data is None:
             return
         arguments = received.arguments

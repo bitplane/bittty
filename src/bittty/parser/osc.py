@@ -8,7 +8,10 @@ arguments.
 from __future__ import annotations
 
 import re
+import shlex
+from urllib.parse import quote, unquote
 
+from ..marks import Mark
 from ..operations import Operation
 
 # An OSC's header, its number and the ; after it: the second group is empty while the header
@@ -43,26 +46,118 @@ def clipboard(data: str) -> tuple:
     return (selection, payload)
 
 
-# ConEmu numbers its OSC 9 commands 1 to 12 (progress is 4, the working directory 9), and
-# Windows Terminal takes them from it; iTerm2's OSC 9 is a notification's text.
-_CONEMU = re.compile(r"(?:[1-9]|1[0-2])(?:;|$)")
+def path_uri(path: str) -> str | None:
+    """A file URI for an absolute path, POSIX or Windows (quoted or not), as ConEmu, VS Code and
+    iTerm2 report the working directory; None for any other. OSC 7 sends the URI itself."""
+    if len(path) > 1 and path[0] == path[-1] == '"':
+        path = path[1:-1]
+    if path.startswith("/"):
+        return "file://" + quote(path, safe="/:")
+    if re.match(r"[A-Za-z]:[\\/]", path):
+        return "file:///" + quote(path.replace("\\", "/"), safe="/:")
+    return None
 
 
-def iterm2_notification(data: str) -> tuple | None:
-    """OSC 9 ; text — unless it is one of ConEmu's commands, which are not notifications."""
-    return None if _CONEMU.match(data) else (data,)
+# ConEmu numbers its OSC 9 commands 1 to 12, and Windows Terminal and kitty take some from it:
+# 4 is progress, 9 the working directory, 12 a prompt. iTerm2's OSC 9 is a notification's title.
+_CONEMU = re.compile(r"(1[0-2]|[1-9])(?:;|$)")
 
 
-def kitty_notification(data: str) -> tuple:
-    """OSC 99 ; metadata ; payload."""
-    _, _, body = data.partition(";")
-    return (body or data,)
+def osc_9(data: str) -> tuple[str, tuple] | None:
+    """OSC 9: one of ConEmu's commands, or iTerm2's notification."""
+    conemu = _CONEMU.match(data)
+    if conemu is None:
+        return ("OSC_NOTIFY", (data, ""))
+    command, rest = conemu[1], data[conemu.end() :]
+    if command == "4":
+        fields = rest.split(";")
+        if not all(field.isascii() and field.isdigit() for field in fields):
+            return None  # kitty: a malformed progress report is ignored
+        return ("CONEMU_PROGRESS", tuple(map(int, fields)))
+    if command == "9":
+        uri = path_uri(rest)
+        return None if uri is None else ("OSC_CWD", (uri,))
+    if command == "12":
+        return ("MARK", (Mark("prompt"), False))
+    return None
 
 
-def rxvt_notification(data: str) -> tuple | None:
-    """OSC 777 ; notify ; title ; body. Its other commands (VTE's precmd, preexec, container) are not notifications."""
-    parts = data.split(";")
-    return ("; ".join(parts[1:]),) if len(parts) >= 3 and parts[0] == "notify" else None
+def osc_777(data: str) -> tuple[str, tuple] | None:
+    """OSC 777 ; notify ; title ; body, as kitty reads it. VTE's precmd, preexec and container are not ours."""
+    command, _, rest = data.partition(";")
+    if command != "notify":
+        return None
+    title, _, body = rest.partition(";")
+    return ("OSC_NOTIFY", (title, body))
+
+
+def _options(fields: list[str]) -> tuple[tuple[str, str], ...]:
+    """name=value fields; a bare name has an empty value."""
+    return tuple(tuple(field.partition("=")[::2]) for field in fields if field)
+
+
+def _shell_quoted(text: str) -> str:
+    """bash's printf %q, undone; its $'...' form (for control characters) is left as sent."""
+    try:
+        return " ".join(shlex.split(text)) if "$'" not in text else text
+    except ValueError:
+        return text
+
+
+# OSC 133 (and 633's first four) letter -> the kind of its mark.
+_SEMANTIC_KINDS = {"A": "prompt", "N": "prompt", "P": "prompt", "B": "input", "I": "input", "C": "output", "D": "end"}
+
+
+def _semantic_mark(letter: str, fields: list[str]) -> Mark | None:
+    """A mark from FinalTerm's letters and the spec's options; D's first field may be the exit status."""
+    kind = _SEMANTIC_KINDS.get(letter)
+    if kind is None:
+        return None
+    status = None
+    if kind == "end" and fields and "=" not in fields[0]:
+        status, fields = fields[0], fields[1:]
+    options = _options(fields)
+    names = dict(options)
+    command = ""
+    if kind == "output":  # kitty: C ; cmdline=<%q> or C ; cmdline_url=<%-escaped>
+        if "cmdline_url" in names:
+            command = unquote(names["cmdline_url"])
+        elif "cmdline" in names:
+            command = _shell_quoted(names["cmdline"])
+    return Mark(kind, options, status, command)
+
+
+def osc_133(data: str) -> tuple[str, tuple] | None:
+    """FinalTerm's semantic prompt marks, as the semantic-prompts spec extends them. L, and A and N
+    before their mark, ask for a fresh line: a new one unless the cursor is at the first column."""
+    letter, *fields = data.split(";")
+    if letter == "L":
+        return ("MARK", (None, True))
+    mark = _semantic_mark(letter, fields)
+    return None if mark is None else ("MARK", (mark, letter in ("A", "N")))
+
+
+def _vscode_text(text: str) -> str:
+    """VS Code's escaping undone: \\\\ is \\, and \\xAB the character AB."""
+    return re.sub(r"\\(\\|x([0-9a-fA-F]{2}))", lambda m: chr(int(m[2], 16)) if m[2] else "\\", text)
+
+
+def osc_633(data: str) -> tuple[str, tuple] | None:
+    """VS Code's shell integration: 133's A to D; E the command line (and a nonce, which only VS Code
+    can check); P ; Cwd=; SetMark. F to I are unfinished, VS Code says, and not to be sent."""
+    letter, *fields = data.split(";")
+    if letter == "E":
+        command = _vscode_text(fields[0]) if fields else ""
+        options = (("nonce", fields[1]),) if len(fields) > 1 else ()
+        return ("MARK", (Mark("command", options, command=command), False))
+    if letter == "P":
+        name, _, value = _vscode_text(fields[0] if fields else "").partition("=")
+        uri = path_uri(value) if name == "Cwd" else None
+        return None if uri is None else ("OSC_CWD", (uri,))
+    if letter == "SetMark":
+        return ("MARK", (Mark("bookmark", _options(fields)), False))
+    mark = _semantic_mark(letter, fields) if letter in ("A", "B", "C", "D") else None
+    return None if mark is None else ("MARK", (mark, False))
 
 
 def _numbered(number: int):
@@ -86,7 +181,7 @@ DYNAMIC_COLORS = {  # xterm's dynamic colours: the palette's roles (bittty.palet
     19: "highlight_foreground",  # selection foreground
 }
 
-# number -> (operation name, text decoder). A decoder returns None for text its command does not take.
+# number -> (operation name, text decoder).
 OSC_COMMANDS = {
     0: ("SET_ICON_AND_WINDOW_TITLE", text),
     1: ("SET_ICON_TITLE", text),
@@ -96,18 +191,18 @@ OSC_COMMANDS = {
     6: ("OSC_SPECIAL_COLOR_ENABLE", text),  # n ; 0|1 — enable or disable a special colour
     7: ("OSC_CWD", text),  # the working directory, as a file:// URI
     8: ("OSC_HYPERLINK", hyperlink),
-    9: ("OSC_NOTIFY", iterm2_notification),  # iTerm2 desktop notification
     **{number: ("OSC_DYNAMIC_COLOR", _numbered(number)) for number in DYNAMIC_COLORS},
     22: ("OSC_POINTER_SHAPE", text),  # the mouse pointer's shape
     50: ("OSC_FONT", text),  # set or query the font
     52: ("OSC_CLIPBOARD", clipboard),
-    99: ("OSC_NOTIFY", kitty_notification),
+    99: ("OSC_KITTY_NOTIFY", text),  # metadata ; payload: kitty's notifications
     104: ("OSC_RESET_PALETTE", text),  # [n ; ...] — reset the listed palette entries, or all
     105: ("OSC_RESET_SPECIAL_COLOR", text),
     **{number + 100: ("OSC_RESET_DYNAMIC_COLOR", _numbered(number)) for number in DYNAMIC_COLORS},
-    133: ("OSC_SHELL_MARK", text),  # FinalTerm shell integration: prompt and command marks
-    777: ("OSC_NOTIFY", rxvt_notification),
 }
+
+# Commands whose operation depends on their text: number -> chooser of (name, arguments), or None.
+OSC_CHOSEN = {9: osc_9, 133: osc_133, 633: osc_633, 777: osc_777}
 
 
 def parse_osc_operation(content: str, raw: str) -> Operation:
@@ -117,8 +212,12 @@ def parse_osc_operation(content: str, raw: str) -> Operation:
         command = int(number)
     except ValueError:
         return Operation("OSC_INVALID", (content,), raw)
-    name, decode = OSC_COMMANDS.get(command, (None, None))
-    args = decode(data) if decode is not None else None
-    if args is None:
+    chooser = OSC_CHOSEN.get(command)
+    if chooser is not None:
+        row = chooser(data)
+    else:
+        name, decode = OSC_COMMANDS.get(command, (None, None))
+        row = (name, decode(data)) if decode is not None else None
+    if row is None:
         return Operation("OSC_UNHANDLED", (command, data), raw)
-    return Operation(name, args, raw)
+    return Operation(*row, raw)

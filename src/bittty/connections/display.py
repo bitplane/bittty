@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ..devices.palette import PaletteDevice
     from ..keyboard.keys import KeyEvent
     from ..mouse import MouseEvent
-    from ..present import PresentEvent
+    from ..present import Notification, PresentEvent
     from ..video import Video
 
 
@@ -184,6 +184,14 @@ class DisplayPort:
     def input_mouse(self, event: MouseEvent) -> None:
         """What the pointer did: pressed, released or moved, where, with which modifiers held."""
         self.board.mouse.input_mouse(event)
+
+    def notification_activated(self, notification: Notification, button: int = 0) -> None:
+        """The user activated a notification the board presented, or its button (from 1)."""
+        self.board.notifications.activated(notification, button)
+
+    def notification_closed(self, notification: Notification) -> None:
+        """A notification the board presented closed, however it came to (TerminalCaps.notification_closes)."""
+        self.board.notifications.closed(notification)
 
     def set_focus(self, focused: bool) -> None:
         """The box gained or lost focus."""

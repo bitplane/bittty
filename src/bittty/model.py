@@ -159,6 +159,8 @@ from .options import (
     DEC_USER_KEYS,
     EDITING,
     KITTY_KEYBOARD,
+    FRESH_LINE,
+    KITTY_NOTIFICATIONS,
     KITTY_POINTER_SHAPES,
     KONSOLE_CURSOR,
     LINUX_SETTERM,
@@ -502,7 +504,9 @@ BITTTY = Model(
             DEC_EXTENDED_CPR,
             LINUX_SETTERM,
             KITTY_POINTER_SHAPES,
+            KITTY_NOTIFICATIONS,
             KONSOLE_CURSOR,
+            FRESH_LINE,
         }
     ),
     modes=Repertoire(
@@ -761,7 +765,7 @@ KITTY = Model(
     da3_response=None,
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
-    control_capabilities=EDITING | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES},
+    control_capabilities=EDITING | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES, KITTY_NOTIFICATIONS},
     reflows=True,
     modes=Repertoire(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})

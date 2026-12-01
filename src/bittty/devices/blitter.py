@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING
 from .. import constants
 from ..clusters import ClusterWriter
 from ..operations import Operation, param
-from ..options import DEC_CHARACTER_EDITING, DEC_LINE_EDITING, DEC_STATUS_LINE
-from ..present import RowsScrolledOff, ScrollbackCleared, StatusLineChanged
+from ..marks import Mark
+from ..options import DEC_CHARACTER_EDITING, DEC_LINE_EDITING, DEC_STATUS_LINE, FRESH_LINE
+from ..present import MarkPlaced, RowsScrolledOff, ScrollbackCleared, StatusLineChanged
 from ..style import Style, parse_sgr_sequence
 from ..video import PLAIN, Line, Video
 from ..width import DEFAULT_WIDTH_POLICY, WidthPolicy
@@ -95,7 +96,9 @@ class Blitter(Device):
         self.status_active = False
         self._main: tuple[Surface, tuple[int, int, bool]] | None = None
         self._status_x = 0
+        self.fresh_lines = FRESH_LINE in board.model.provides
         self.handlers = {
+            "MARK": lambda op: self.mark(*op.args),
             "DECSLRM": self.apply_left_right_margins,
             "DECSCPP": lambda op: self.board.set_page_columns(op.args[0]),
             "ED": lambda op: self.clear_screen(op.args[0]),
@@ -513,6 +516,17 @@ class Blitter(Device):
         owner = self.current_page.owner_x(x, y)
         if not self.current_page.get_cell(owner, y)[0].protected:
             self.current_page.set_cell(owner, y, " ", self.board.style.background())
+
+    def mark(self, mark: Mark | None, fresh_line: bool = False) -> None:
+        """A shell's mark (bittty.marks), kept at the cursor's cell. First, if asked and the model
+        makes them, a fresh line: CR LF unless the cursor is at the first column (the spec's L)."""
+        cursor = self.board.cursor
+        if fresh_line and self.fresh_lines and cursor.x != 0:
+            cursor.carriage_return()
+            cursor.line_feed(print_trigger="\n")
+        if mark is not None:
+            self.current_page.place_mark(cursor.x, cursor.y, mark)
+            self.board.present(MarkPlaced(mark, cursor.y, cursor.x))
 
     def selective_erase_display(self, mode: int) -> None:
         """DECSED — erase in display, leaving DECSCA-protected characters; 3 erases the saved lines, as ED 3 does."""

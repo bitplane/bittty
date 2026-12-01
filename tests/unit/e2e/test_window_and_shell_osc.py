@@ -1,8 +1,7 @@
-"""XTWINOPS, DECSCL, title stack, and shell-integration OSC (7, 9, 133, 777)."""
+"""XTWINOPS, DECSCL, title stack, and the working directory (OSC 7). Notifications are in
+test_notifications.py, shell marks in test_semantic_prompts.py."""
 
 from bittty import Board, MemoryConnection
-from bittty.present import Notification, PromptMark
-from tests.unit.helpers import Recorder
 
 
 def _driver(width=80, height=24):
@@ -51,17 +50,7 @@ def test_decscl_records_conformance_level():
     assert board.conformance_level == 62
 
 
-def test_shell_integration_osc():
+def test_osc_7_reports_the_working_directory():
     board, parser, _ = _driver()
-    recorder = Recorder()
-    board.display.attach(recorder)
     parser.feed("\x1b]7;file:///home/gaz\x07")
     assert board.console.cwd == "file:///home/gaz"
-
-    parser.feed("\x1b]9;build finished\x07")
-    parser.feed("\x1b]777;notify;Title;Body\x07")
-    notified = [e for e in recorder.events if isinstance(e, Notification)]
-    assert notified == [Notification("build finished"), Notification("Title; Body")]
-
-    parser.feed("\x1b[3;1H\x1b]133;A\x07")  # prompt mark at row 3 (0-based 2)
-    assert PromptMark("A", 2) in recorder.events

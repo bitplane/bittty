@@ -34,6 +34,7 @@ class TerminalCaps:
     ambiguous_width: Literal[1, 2] | None = None  # measured width of East Asian Ambiguous characters
     grapheme_mode: ModeState | None = None  # destination's DECRQM state for mode 2027
     kitty_keyboard_flags: int | None = None  # outer terminal's query reply; None means no reply
+    notification_closes: bool = False  # it calls DisplayPort.notification_closed when a notification closes
 
     def __post_init__(self) -> None:
         if self.ambiguous_width not in (None, 1, 2):

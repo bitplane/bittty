@@ -21,9 +21,7 @@ from ..present import (
     ConsoleRequest,
     CwdChanged,
     FontChanged,
-    Notification,
     PointerShapeChanged,
-    PromptMark,
     WindowRequest,
     WindowStateChanged,
 )
@@ -119,8 +117,6 @@ class ConsoleDevice(Device):
             "XTWINOPS": self.handle_window_op,
             "OSC_CLIPBOARD": self.handle_clipboard,
             "OSC_CWD": self.handle_cwd,
-            "OSC_NOTIFY": self.handle_notify,
-            "OSC_SHELL_MARK": self.handle_shell_mark,
             "OSC_POINTER_SHAPE": self.handle_pointer_shape,
             "OSC_FONT": self.handle_font,
         }
@@ -217,14 +213,6 @@ class ConsoleDevice(Device):
         """OSC 7 — record the reported working directory."""
         self.cwd = operation.args[0]
         self.board.present(CwdChanged(self.cwd))
-
-    def handle_notify(self, operation: Operation) -> None:
-        """OSC 9 / 777 / 99 — a desktop notification; delivered, never stored."""
-        self.board.present(Notification(operation.args[0]))
-
-    def handle_shell_mark(self, operation: Operation) -> None:
-        """OSC 133 — a shell-integration prompt/command mark; delivered, never stored."""
-        self.board.present(PromptMark(operation.args[0], self.board.cursor.y))
 
     def handle_pointer_shape(self, operation: Operation) -> None:
         """OSC 22 — the requested mouse-pointer shape."""

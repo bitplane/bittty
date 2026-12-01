@@ -1,11 +1,11 @@
-"""OSC expansion: pointer shape (22), font (50), dynamic colours (13/14/17/19),
-their resets (113/114/117/119), and Kitty notifications (99)."""
+"""OSC expansion: pointer shape (22), font (50), dynamic colours (13/14/17/19), their resets
+(113/114/117/119), and special colours (6)."""
 
 import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.model import BITTTY, KITTY, XTERM
-from bittty.present import FontChanged, Notification, PointerShapeChanged
+from bittty.present import FontChanged, PointerShapeChanged
 from tests.unit.helpers import Recorder
 
 
@@ -53,42 +53,6 @@ def test_dynamic_colour_reset():
     assert board.palette.roles["highlight_background"] is not None
     parser.feed("\x1b]117;\x07")  # reset it
     assert board.palette.roles["highlight_background"] is None
-
-
-def test_osc_99_is_a_desktop_notification():
-    board, parser, _ = _term()
-    recorder = Recorder()
-    board.display.attach(recorder)
-    parser.feed("\x1b]99;i=1:d=0;Build finished\x07")  # kitty: metadata ; payload
-    assert Notification("Build finished") in recorder.events
-
-
-def _notifications(*sequences):
-    board, parser, _ = _term()
-    recorder = Recorder()
-    board.display.attach(recorder)
-    for sequence in sequences:
-        parser.feed(sequence)
-    return recorder.of(Notification)
-
-
-def test_osc_9_is_a_desktop_notification():
-    assert _notifications("\x1b]9;Build finished\x07") == [Notification("Build finished")]
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["4;1;50", "4;0", "9;C:\\src", "12", "1;500"],  # progress, working directory, prompt start, sleep
-)
-def test_conemus_osc_9_commands_are_not_notifications(text):
-    """ConEmu (and Windows Terminal after it) numbers its OSC 9 commands 1 to 12."""
-    assert _notifications(f"\x1b]9;{text}\x07") == []
-
-
-def test_osc_777_notify_is_a_notification_and_nothing_else_is():
-    """VTE's OSC 777: notify ; title ; body. Fedora's shell integration sends precmd and preexec."""
-    notifications = _notifications("\x1b]777;precmd\x07", "\x1b]777;preexec\x07", "\x1b]777;notify;Done;All good\x07")
-    assert notifications == [Notification("Done; All good")]
 
 
 @pytest.mark.parametrize(

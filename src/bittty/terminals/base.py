@@ -36,11 +36,13 @@ from ..present import (
     KeyboardIndicatorChanged,
     KeyboardLockChanged,
     MouseCaptureChanged,
+    MarkPlaced,
     Notification,
+    NotificationClosed,
     PointerModeChanged,
     PointerShapeChanged,
     PresentEvent,
-    PromptMark,
+    ProgressChanged,
     ReverseScreenChanged,
     RowsScrolledOff,
     ScreenChanged,
@@ -58,6 +60,7 @@ from .scrollback import Scrollback, ScrollbackLine
 if TYPE_CHECKING:
     from ..connections import DisplayPort
     from ..devices.board import Board
+    from ..marks import Mark
     from ..video import Line, Video
 
 
@@ -171,7 +174,7 @@ class Terminal:
     def on_rows_scrolled_off(self, lines: tuple[Line, ...]) -> None:
         """Keep the rows in the scrollback, a line's end without its trailing blanks."""
         for line in lines:
-            row = ScrollbackLine.of(line.cells, not line.wrapped, line.attribute, line.bands)
+            row = ScrollbackLine.of(line.cells, not line.wrapped, line.attribute, line.bands, line.marks)
             self.scrollback.append(row, line.wrapped)
 
     def on_scrollback_cleared(self) -> None:
@@ -181,10 +184,19 @@ class Terminal:
     def on_child_exited(self, returncode: int | None) -> None: ...
     def on_bell(self) -> None: ...
     def on_title(self, title: str, icon_title: str) -> None: ...
-    def on_notify(self, text: str) -> None: ...
+    def on_notify(self, notification: Notification) -> None:
+        """Show a desktop notification; hand it back to display.notification_activated and
+        notification_closed when the user activates it or it closes."""
+
+    def on_notification_closed(self, id: str) -> None:
+        """The child closed the notification with this id."""
+
+    def on_progress(self, state: str, percent: int) -> None: ...
     def on_clipboard(self, selection: str, text: str) -> None: ...
     def on_file(self, name: str, data: bytes) -> None: ...
-    def on_prompt_mark(self, mark: str, row: int) -> None: ...
+    def on_mark(self, mark: Mark, row: int, column: int) -> None:
+        """A shell marked a cell; video keeps the mark (Video.marks), so this is for acting at once."""
+
     def on_pointer(self, shape: str) -> None: ...
     def on_font(self, font: str) -> None: ...
     def on_cwd(self, cwd: str) -> None: ...
@@ -215,10 +227,12 @@ _DISPATCH = {
     ChildExited: lambda d, e: d.on_child_exited(e.returncode),
     Bell: lambda d, e: d.on_bell(),
     TitleChanged: lambda d, e: d.on_title(e.title, e.icon_title),
-    Notification: lambda d, e: d.on_notify(e.text),
+    Notification: lambda d, e: d.on_notify(e),
+    NotificationClosed: lambda d, e: d.on_notification_closed(e.id),
+    ProgressChanged: lambda d, e: d.on_progress(e.state, e.percent),
     ClipboardChanged: lambda d, e: d.on_clipboard(e.selection, e.text),
     FileReceived: lambda d, e: d.on_file(e.name, e.data),
-    PromptMark: lambda d, e: d.on_prompt_mark(e.mark, e.row),
+    MarkPlaced: lambda d, e: d.on_mark(e.mark, e.row, e.column),
     PointerShapeChanged: lambda d, e: d.on_pointer(e.shape),
     FontChanged: lambda d, e: d.on_font(e.font),
     CwdChanged: lambda d, e: d.on_cwd(e.cwd),

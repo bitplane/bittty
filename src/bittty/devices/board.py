@@ -27,6 +27,7 @@ from .blitter import Blitter
 from .charset import POWER_ON_CHARSETS, CharsetDevice
 from .comm import CommDevice
 from .console import ConsoleDevice
+from .notifications import NotificationDevice
 from .graphics import GraphicsDevice
 from .iterm2 import Iterm2Device
 from .kitty_graphics import KittyGraphicsDevice
@@ -115,6 +116,7 @@ class Board:
         self.graphics = GraphicsDevice(self)
         self.kitty_graphics = KittyGraphicsDevice(self)
         self.iterm2 = Iterm2Device(self)
+        self.notifications = NotificationDevice(self)
 
         self.control = ControlDevice(self)
         self.query = QueryDevice(self)
@@ -265,6 +267,7 @@ class Board:
         self.kitty_graphics.reset(hard=hard)
         self.iterm2.reset(hard=hard)
         self.console.reset(hard=hard)
+        self.notifications.reset(hard=hard)
         self.charset.reset()
         if hard:
             self.mouse.reset()

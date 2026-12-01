@@ -12,6 +12,7 @@ from operator import itemgetter
 
 from . import constants
 from .image import Band, Placement
+from .marks import Mark
 from .palette import RGB
 from .style import Style
 from .width import DEFAULT_WIDTH_POLICY, WidthPolicy
@@ -37,6 +38,7 @@ class Line:
     wrapped: bool = False  # the logical line continues in the next row
     attribute: str = constants.LINE_SINGLE  # DECDWL/DECDHL
     bands: tuple[Band, ...] = ()  # the images on the row, the topmost last
+    marks: tuple[tuple[int, Mark], ...] = ()  # (column, mark) for each mark made on the row, by column
 
 
 def _blank(style: Style) -> Cell:
@@ -71,6 +73,8 @@ class Video:
         self.wrapped_lines: list[bool] = [False] * height
         # The images on each row, the topmost last; they move with their rows.
         self.bands: list[tuple[Band, ...]] = [()] * height
+        # The marks made on each row, by column (see bittty.marks); they move with their rows too.
+        self.marks: list[tuple[tuple[int, Mark], ...]] = [()] * height
 
         # Dirty tracking: readers own the clock. Writes stamp the CURRENT
         # epoch (one store — no increment on the hot path); a renderer calls
@@ -332,7 +336,18 @@ class Video:
 
     def line(self, y: int) -> Line:
         """A detached copy of row y."""
-        return Line(tuple(self.grid[y]), self.wrapped_lines[y], self.line_attributes[y], self.bands[y])
+        return Line(tuple(self.grid[y]), self.wrapped_lines[y], self.line_attributes[y], self.bands[y], self.marks[y])
+
+    def place_mark(self, x: int, y: int, mark: Mark) -> None:
+        """Keep a mark at a cell; one of the same kind already there (a prompt drawn again) gives way."""
+        kept = [(column, old) for column, old in self.marks[y] if (column, old.kind) != (x, mark.kind)]
+        self.marks[y] = tuple(sorted([*kept, (x, mark)], key=itemgetter(0)))
+        self._touch_row(y)
+
+    def _unmark(self, y: int, left: int, right: int) -> None:
+        """Erasing [left, right) of a row takes away the marks made there."""
+        if self.marks[y]:
+            self.marks[y] = tuple((x, mark) for x, mark in self.marks[y] if not left <= x < right)
 
     def get_content(self) -> list[list[Cell]]:
         """Get the page's content as a 2D grid."""
@@ -490,14 +505,17 @@ class Video:
             if cursor_x < self.width:
                 self._erase_range(self.grid[y], cursor_x, self.width, style)
                 self._uncover(y, cursor_x, self.width)
+                self._unmark(y, cursor_x, self.width)
         elif mode == constants.ERASE_FROM_START_TO_CURSOR:
             n = min(cursor_x + 1, self.width)
             self._erase_range(self.grid[y], 0, n, style)
             self._uncover(y, 0, n)
+            self._unmark(y, 0, n)
         elif mode == constants.ERASE_ALL:
             self.grid[y] = self._blank_row(style=style)
             self.wrapped_lines[y] = False
             self._uncover(y, 0, self.width)
+            self.marks[y] = ()
 
     def scroll(
         self,
@@ -526,6 +544,7 @@ class Video:
             _scroll_lines(self.line_attributes, top, bottom, shift, [constants.LINE_SINGLE] * n)
             _scroll_lines(self.wrapped_lines, top, bottom, shift, [False] * n)
             _scroll_lines(self.bands, top, bottom, shift, [()] * n)
+            _scroll_lines(self.marks, top, bottom, shift, [()] * n)
             self._touch_scrolled(top, bottom, shift)
             return
 
@@ -556,12 +575,14 @@ class Video:
             self.line_attributes.extend([constants.LINE_SINGLE] * (height - len(self.line_attributes)))
             self.wrapped_lines.extend([False] * (height - len(self.wrapped_lines)))
             self.bands.extend([()] * (height - len(self.bands)))
+            self.marks.extend([()] * (height - len(self.marks)))
         elif len(self.grid) > height:
             # Remove excess rows
             self.grid = self.grid[:height]
             self.line_attributes = self.line_attributes[:height]
             self.wrapped_lines = self.wrapped_lines[:height]
             self.bands = self.bands[:height]
+            self.marks = self.marks[:height]
 
         # Adjust width of each row
         for y in range(len(self.grid)):
@@ -594,6 +615,7 @@ class Video:
         blanks are dropped, except up to the cursor. Rows past the new height go: blank rows below
         the cursor first, then rows at the top (no further than the cursor's), then at the bottom.
         A line with an image on any of its rows keeps its rows as they are, cut at the new width.
+        A mark stays on its cell, or as far past the line's end as it was.
         """
         cursor_x, cursor_y = cursor
         blank = _BLANK
@@ -602,9 +624,12 @@ class Video:
         cells: list[Cell] = []
         first = 0  # the logical line's first row
         cursor_at: tuple[int, int] | None = None  # (logical line, cell offset)
+        marked: dict[tuple[int, int], list[Mark]] = {}  # (logical line, cell offset) -> its marks
         for y in range(self.height):
             if y == cursor_y:
                 cursor_at = (len(lines), len(cells) + cursor_x)
+            for x, mark in self.marks[y]:
+                marked.setdefault((len(lines), len(cells) + x), []).append(mark)
             cells.extend(self.grid[y])
             if not self.wrapped_lines[y] or y == self.height - 1:
                 keep = cursor_at[1] + 1 if cursor_at and cursor_at[0] == len(lines) else 0
@@ -617,6 +642,7 @@ class Video:
         rows: list[list[Cell]] = []
         wrapped: list[bool] = []
         bands: list[tuple[Band, ...]] = []
+        marks: list[list[tuple[int, Mark]]] = []
         new_cursor = (0, 0)  # (row, column)
         for index, line in enumerate(lines):
             start = len(rows)
@@ -628,11 +654,13 @@ class Video:
                     rows.append(row + [blank] * (width - len(row)))
                     wrapped.append(self.wrapped_lines[y])
                     bands.append(self.bands[y])
+                    marks.append([(min(x, width - 1), mark) for x, mark in self.marks[y]])
                 if cursor_at and cursor_at[0] == index:
                     within, column = divmod(cursor_at[1], self.width)
                     new_cursor = (start + within, min(column, width - 1))
                 continue
             row: list[Cell] = []
+            row_marks: list[tuple[int, Mark]] = []
             for offset, cell in enumerate(line):
                 if cell[1] == CONTINUATION and row:  # a wide glyph's tail stays with its head
                     row.append(cell)
@@ -640,11 +668,17 @@ class Video:
                     size = 2 if line[offset + 1 : offset + 2] and line[offset + 1][1] == CONTINUATION else 1
                     if len(row) + size > width:
                         rows.append(row + [blank] * (width - len(row)))
-                        row = []
+                        marks.append(row_marks)
+                        row, row_marks = [], []
                     row.append(cell)
                 if (index, offset) == cursor_at:
                     new_cursor = (len(rows), len(row) - 1)
+                row_marks += [(len(row) - 1, mark) for mark in marked.get((index, offset), ())]
+            for (at, offset), past in marked.items():  # marks past the line's last cell
+                if at == index and offset >= len(line):
+                    row_marks += [(min(len(row) + offset - len(line), width - 1), mark) for mark in past]
             rows.append(row + [blank] * (width - len(row)))
+            marks.append(row_marks)
             wrapped += [True] * (len(rows) - start - 1) + [False]
             bands += [()] * (len(rows) - start)
 
@@ -653,18 +687,26 @@ class Video:
             len(rows) > height
             and len(rows) - 1 > new_cursor[0]
             and not bands[-1]
+            and not marks[-1]
             and all(cell == blank for cell in rows[-1])
         ):
             rows.pop()
             wrapped.pop()
             bands.pop()
+            marks.pop()
         top = max(0, min(len(rows) - height, new_cursor[0]))
-        cut = [Line(tuple(row), wrap, bands=row_bands) for row, wrap, row_bands in zip(rows[:top], wrapped, bands)]
+        kept = [tuple(sorted(row_marks, key=itemgetter(0))) for row_marks in marks]
+        cut = [
+            Line(tuple(row), wrap, bands=row_bands, marks=row_marks)
+            for row, wrap, row_bands, row_marks in zip(rows[:top], wrapped, bands, kept)
+        ]
         rows, wrapped, bands = rows[top : top + height], wrapped[top : top + height], bands[top : top + height]
+        kept = kept[top : top + height]
         rows += [self._blank_row(width) for _ in range(height - len(rows))]
         wrapped += [False] * (height - len(wrapped))
         bands += [()] * (height - len(bands))
-        self.grid, self.wrapped_lines, self.bands = rows, wrapped, bands
+        kept += [()] * (height - len(kept))
+        self.grid, self.wrapped_lines, self.bands, self.marks = rows, wrapped, bands, kept
         self.line_attributes = [constants.LINE_SINGLE] * height
         self.width, self.height = width, height
         self.row_gen = [0] * height

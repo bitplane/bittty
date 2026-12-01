@@ -29,6 +29,7 @@ from typing import Protocol
 
 from ..constants import LINE_SINGLE
 from ..image import Band
+from ..marks import Mark
 from ..style import Style
 from ..video import CONTINUATION, Cell, WideHead
 
@@ -51,7 +52,7 @@ class ScrollbackLine:
     cell (0 for a wide glyph's tail), or None when every cell holds exactly one.
     `attribute` is the line's size (DECSWL/DECDWL/DECDHL), as video keeps it. `bands` are
     the images on its rows, each with the cell its row starts at, so a layout at any width
-    finds the row to show it on.
+    finds the row to show it on. `marks` are the marks made on it (bittty.marks), each at its cell.
     """
 
     text: str
@@ -59,12 +60,19 @@ class ScrollbackLine:
     shape: tuple[int, ...] | None = None
     attribute: str = LINE_SINGLE
     bands: tuple[tuple[int, Band], ...] = ()
+    marks: tuple[tuple[int, Mark], ...] = ()
 
     @classmethod
     def of(
-        cls, cells: Sequence[Cell], trim: bool = False, attribute: str = LINE_SINGLE, bands: tuple[Band, ...] = ()
+        cls,
+        cells: Sequence[Cell],
+        trim: bool = False,
+        attribute: str = LINE_SINGLE,
+        bands: tuple[Band, ...] = (),
+        marks: tuple[tuple[int, Mark], ...] = (),
     ) -> ScrollbackLine:
-        """Compact a row of video cells and its images; `trim` drops its trailing unstyled blanks, as at a line's end."""
+        """Compact a row of video cells, its images and marks; `trim` drops its trailing unstyled blanks,
+        as at a line's end (a mark past them stays where it was)."""
         chars = tuple(map(_CHAR, cells))
         text = "".join(chars)
         if trim:
@@ -73,7 +81,7 @@ class ScrollbackLine:
             cells, chars = cells[:cut], chars[:cut]
         regular = len(text) == len(chars) and CONTINUATION not in chars
         shape = None if regular else tuple(map(len, chars))
-        return cls(text, tuple(map(_STYLE, cells)), shape, attribute, tuple((0, band) for band in bands))
+        return cls(text, tuple(map(_STYLE, cells)), shape, attribute, tuple((0, band) for band in bands), marks)
 
     @classmethod
     def join(cls, parts: Sequence[ScrollbackLine]) -> ScrollbackLine:
@@ -81,12 +89,13 @@ class ScrollbackLine:
         regular = all(part.shape is None for part in parts)
         shape = None if regular else tuple(chain.from_iterable(part.shape or (1,) * len(part) for part in parts))
         text = "".join(part.text for part in parts)
-        bands, start = [], 0
+        bands, marks, start = [], [], 0
         for part in parts:
             bands += [(start + at, band) for at, band in part.bands]
+            marks += [(start + at, mark) for at, mark in part.marks]
             start += len(part)
         styles = tuple(chain.from_iterable(part.styles for part in parts))
-        return cls(text, styles, shape, parts[0].attribute, tuple(bands))
+        return cls(text, styles, shape, parts[0].attribute, tuple(bands), tuple(marks))
 
     def __len__(self) -> int:
         """Cells."""

@@ -10,8 +10,10 @@ board.py can depend on this module without a cycle.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+
+from .marks import Mark
 
 if TYPE_CHECKING:
     from .video import Line
@@ -39,9 +41,50 @@ class TitleChanged:
 
 @dataclass(frozen=True)
 class Notification:
-    """A desktop notification was posted (OSC 9 / 777 / 99)."""
+    """A desktop notification to show: iTerm2's OSC 9 (a title), rxvt's OSC 777 ; notify (a title
+    and body), or kitty's OSC 99, whose keys these fields are.
 
-    text: str
+    One with the id of one still shown replaces it, and a replaced one is not reported closed. With
+    "report" among its actions, the chrome hands it back to DisplayPort.notification_activated when
+    the user activates it (or one of its buttons); with reports_close, to notification_closed when it
+    closes. The board answers the child. What the chrome does with the rest is its own affair: kitty
+    focuses the window for "focus", shows it only when the window is unfocused (or invisible) by its
+    occasion, and closes it after `expires` milliseconds (-1 the desktop's policy, 0 never).
+    """
+
+    title: str
+    body: str = ""
+    id: str = ""  # "" for one the child cannot refer to again
+    urgency: int = 1  # 0 low, 1 normal, 2 critical
+    occasion: str = "always"  # always, unfocused or invisible
+    actions: frozenset[str] = field(default_factory=lambda: frozenset({"focus"}))  # focus, report
+    buttons: tuple[str, ...] = ()
+    expires: int = -1
+    application: str = ""  # the sender's name, to filter by
+    types: tuple[str, ...] = ()  # what kind of notification, to filter by (freedesktop's categories)
+    icon_names: tuple[str, ...] = ()  # icons to look for, the first found used: error, warn, info, ...
+    icon: bytes = b""  # an image (PNG, JPEG or GIF), for when no named icon is found
+    sound: str = "system"  # system (the desktop's own), silent, error, warn, info, question, ...
+    reports_close: bool = False
+
+
+@dataclass(frozen=True)
+class NotificationClosed:
+    """The child closed a notification it showed (kitty's p=close)."""
+
+    id: str
+
+
+@dataclass(frozen=True)
+class ProgressChanged:
+    """A task's progress (ConEmu's OSC 9 ; 4), for a tab or taskbar to show.
+
+    state is none (no task), normal, error, indeterminate or paused; percent is 0 to 100. kitty
+    clears a progress not updated for a minute, or five seconds after reaching 100: a chrome may too.
+    """
+
+    state: str
+    percent: int
 
 
 @dataclass(frozen=True)
@@ -62,11 +105,12 @@ class ClipboardChanged:
 
 
 @dataclass(frozen=True)
-class PromptMark:
-    """A shell-integration prompt/command mark (OSC 133)."""
+class MarkPlaced:
+    """A mark was made at a row and column of the page (OSC 133, 633, SetMark); video keeps it."""
 
-    mark: str
+    mark: Mark
     row: int
+    column: int
 
 
 @dataclass(frozen=True)
@@ -260,9 +304,11 @@ PresentEvent = (
     | Bell
     | TitleChanged
     | Notification
+    | NotificationClosed
+    | ProgressChanged
     | ClipboardChanged
     | FileReceived
-    | PromptMark
+    | MarkPlaced
     | PointerShapeChanged
     | FontChanged
     | CwdChanged

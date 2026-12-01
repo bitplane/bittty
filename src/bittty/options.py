@@ -61,6 +61,8 @@ LINUX_SETTERM = "linux.setterm"  # CSI Ps ; Pn ]: the console's hardware registe
 SCREEN_TITLE = "screen.title"  # ESC k title ST: screen's window title, which tmux takes too
 KITTY_POINTER_SHAPES = "kitty.pointer-shapes"  # OSC 22 with operators: a stack of pointer shapes for each screen
 KONSOLE_CURSOR = "konsole.cursor"  # OSC 50 ; CursorShape=n: Konsole's profile change of the cursor
+KITTY_NOTIFICATIONS = "kitty.notifications"  # OSC 99: notifications in chunks, with queries and replies
+FRESH_LINE = "semantic-prompts.fresh-line"  # OSC 133 ; L, and A and N before their mark, begin a fresh line
 
 
 @dataclass(frozen=True)
