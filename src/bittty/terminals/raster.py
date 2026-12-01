@@ -45,7 +45,11 @@ def rasterize(placement: Placement, glyphs: Glyphs) -> tuple[tuple[Ink, ...], ..
     pixels = memoryview(image.rgba)
 
     def sample(left: int, top: int, right: int, bottom: int) -> tuple[int, int, int] | None:
-        """The colour over a box of the image, alpha-weighted; None if mostly clear or past the image."""
+        """The colour over a box of the placement, alpha-weighted; None if mostly clear or off the image."""
+        box = placement.pixels(left, top, right, bottom)
+        if box is None:
+            return None
+        left, top, right, bottom = box
         right, bottom = min(right, image.width), min(bottom, image.height)
         area = (right - left) * (bottom - top)
         if area <= 0:
@@ -104,15 +108,19 @@ def _mean(pixels: list[tuple[int, int, int]]) -> tuple[int, int, int]:
 
 
 def composite(cells: Sequence[Cell], bands: Sequence[Band], glyphs: Glyphs) -> list[Cell]:
-    """A row of text with the images on it drawn over, in order, cut at the row's end."""
+    """A row of text with the images on it drawn in, in order, cut at the row's end. An image
+    under the text shows only in its blank cells, as a glyph can't be drawn over a picture."""
     row = list(cells)
     for band in bands:
         start = band.placement.column
         erased = band.placement.erased
+        under = band.placement.stacking < band.placement.TEXT
         for x, ink in enumerate(rasterize(band.placement, glyphs)[band.row][: len(row) - start], start):
             if ink is None or (x - start, band.row) in erased:
                 continue
             behind, char = row[x]
+            if under and char != " ":
+                continue
             # Half a wide glyph cannot show: blank the other half.
             if char == CONTINUATION:
                 row[x - 1] = (row[x - 1][0], " ")

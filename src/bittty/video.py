@@ -5,7 +5,7 @@ A Board has pages of it: page memory for the primary screen, and the alternate s
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from operator import itemgetter
@@ -275,15 +275,29 @@ class Video:
         be above the page, where the rows the image would start on have scrolled away."""
         bottom = min(y + placement.rows, self.height) - 1
         for row in range(max(y, 0), bottom + 1):
-            self.bands[row] += (Band(placement, row - y),)
+            bands = (*self.bands[row], Band(placement, row - y))
+            self.bands[row] = tuple(sorted(bands, key=lambda band: band.placement.stacking))
         self._touch_rows(max(y, 0), bottom)
+
+    def placements(self) -> dict[Placement, int]:
+        """The images on the page, each with the row its top is on (above the page, if it is cut)."""
+        return {band.placement: y - band.row for y, bands in enumerate(self.bands) for band in bands}
+
+    def remove(self, placements: Collection[Placement]) -> None:
+        """Take these images off the page."""
+        for y, bands in enumerate(self.bands):
+            if any(band.placement in placements for band in bands):
+                self.bands[y] = tuple(band for band in bands if band.placement not in placements)
+                self._touch_row(y)
 
     def _uncover(self, y: int, left: int, right: int) -> None:
         """Take cells [left, right) of row y out of the images on them: on a VT340 text and
         graphics share one bitmap, so whatever sets a cell replaces its pixels (xterm 407 does
-        the same, for text and every erase)."""
+        the same, for text and every erase). An image on a layer of its own is left alone."""
         for band in self.bands[y]:
             placement = band.placement
+            if placement.z is not None:
+                continue
             start, end = max(left, placement.column), min(right, placement.column + placement.columns)
             if start >= end:
                 continue

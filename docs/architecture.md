@@ -27,7 +27,7 @@ operations to device handlers through a flat `registry` dict and runs headless �
 with nothing plugged into its display port behaves identically.
 
 Devices are single-responsibility cards: charset, comm, console, control, cursor, graphics,
-keyboard, macros, modes, mouse, palette, printer, query, style, title, and the **Blitter** — the device that writes video
+kitty graphics, keyboard, macros, modes, mouse, palette, printer, query, style, title, and the **Blitter** — the device that writes video
 memory. It blits; it does not render.
 
 A device is part of the terminal. What plugs *into* it lives in `bittty.peripherals` and is
@@ -83,12 +83,16 @@ on terminals that do not reflow.
 
 Images are in video memory too (`bittty.image`). Every graphics protocol decodes into an
 `Image` of RGBA pixels (and, on a VT340, the colour map entry each pixel is, so it can be
-painted again), and a `Placement` puts it against a cell. Each row it covers holds a band
-naming the placement and which of its rows that is, so an image scrolls with its rows,
-into history and out of it. On a VT340 text and graphics share one bitmap, so writing or
-erasing a cell takes it out of the image (the placement's `erased` cells), and an image
-with no cells left goes. The chrome draws what is left over the text; a venue with no
-graphics gets it in coloured half blocks (`terminals/raster.py`).
+painted again), and a `Placement` puts it against a cell: the part of it shown, how far
+into the cell it starts and how big it is drawn, in pixels, and how it stacks with the
+text. Each row it covers holds a band naming the placement and which of its rows that is,
+so an image scrolls with its rows, into history and out of it. A sixel image is in the
+text's own plane: text and graphics share one bitmap, so writing or erasing a cell takes
+it out of the image (the placement's `erased` cells), and an image with no cells left
+goes. A kitty image is on a layer of its own (`z`), over the text or under it, which text
+leaves alone. Clearing the screen (ED 2) takes them all. The chrome draws them in order;
+a venue with no graphics gets them in coloured half blocks (`terminals/raster.py`), an
+image under the text only in its blank cells.
 
 The **graphics** device draws sixel images on a model with `sixel`, by xterm 407's rules
 or the VT340's own (`bittty.sixel`), which disagree. xterm draws square pixels on its
@@ -107,7 +111,18 @@ at some heights. Both scroll as bands reach the bottom margin, or draw at the to
 under DECSDM. xterm's XTSMGRAPHICS reports the registers and the largest image, and sets
 how many registers there are. Both draw an image as its data arrives, so it has no size
 limit but its own; a CAN ends a VT340's image as ST does, and drops xterm's.
+The **kitty graphics** device draws by the kitty graphics protocol (APC G, `bittty.kitty_graphics`),
+on the kitty and bittty models. The host transmits an image, in chunks if need be, and the
+device keeps it by id until it is replaced, deleted or crowded out by newer ones past the
+quota; it is shown any number of times, cut, scaled to cells, moved within its cell and
+stacked by z, and its placements are deleted by id, by where they are or by z. kitty's
+own code is followed where its spec says otherwise: given both columns and rows, an
+image is stretched to them, not letterboxed.
+
 Not yet done:
+- kitty's Unicode placeholders, relative placements, animation and indexed colour
+  (f=8 and f=16), and images sent as files or shared memory, which the board, having no
+  filesystem of its own, fails as unreadable.
 - Showing an image as it arrives: it reaches the page at its string's end, where xterm and
   a VT340 draw each band as it comes.
 - ReGIS, the VT340's other graphics (DA 3).

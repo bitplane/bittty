@@ -1,3 +1,5 @@
+import pytest
+
 from bittty.constants import ESC
 
 
@@ -66,8 +68,8 @@ def test_alternate_buffer_persistence(parser, board):
     assert "Line 1 primary" in line0
     assert "Line 2 primary" in line1
 
-    # Switch back to alternate and verify its content
-    parser.feed(f"{ESC}[?1049h")
+    # Switch back to alternate with 47, which (unlike 1049) does not clear it, and verify its content
+    parser.feed(f"{ESC}[?47h")
 
     # Content is preserved but appears at lines where it was written
     # (cursor was at line 1 when we switched to alt, so content is on lines 1 and 2)
@@ -102,3 +104,18 @@ def test_alternate_buffer_mixed_operations(parser, board):
     # Disable alternate buffer
     parser.feed("\x1b[?1049l")
     assert board.blitter.in_alt_screen is False  # Back to primary
+
+
+@pytest.mark.parametrize(
+    ("enter", "leave", "left"),
+    [
+        ("\x1b[?1049h", "\x1b[?1049l", ""),  # cleared after switching to it
+        ("\x1b[?1047h", "\x1b[?1047l", ""),  # cleared before switching from it
+        ("\x1b[?47h", "\x1b[?47l", "X"),  # neither
+    ],
+)
+def test_the_alternate_screen_is_cleared_as_xterm_clears_it(board, enter, leave, left):
+    """xterm 407 (charproc.c): 1049 clears the alternate screen after switching to it, 1047
+    before switching from it, and 47 never."""
+    board.feed_host_data(f"{enter}X{leave}{enter}".encode())
+    assert board.capture_text() == left

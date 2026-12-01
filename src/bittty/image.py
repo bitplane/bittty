@@ -8,8 +8,9 @@ with its rows as they scroll, into history and out of it.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
 from dataclasses import dataclass, replace
+from typing import ClassVar
 
 from .palette import RGB
 
@@ -50,22 +51,70 @@ class Image:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Placement:
-    """An image placed with its top left at the top left of a cell in `column`, laid out on
-    cells `cell` pixels (width, height) in size: the cells it reaches are the ones it covers.
-    `erased` are the cells of it, (column, row) from its top left, that text has taken back."""
+    """An image placed against a cell: the top left of a cell in `column`, on cells `cell`
+    pixels (width, height) in size. The cells it reaches are the ones it covers.
+
+    `source` is the part of the image shown, (x, y, width, height) in its pixels, or None for
+    all of it. `offset` moves it right and down from the cell's corner, in pixels, and `size`
+    is how big it is drawn, in pixels, the source scaled to fit; None is the source's own size.
+
+    `z` is how it stacks with the text. None is the text's own plane, as a sixel image is: text
+    and graphics share the bitmap, so whatever sets a cell takes it out of the image (`erased`,
+    the cells (column, row) from its top left that text has taken back). A number is a layer
+    of its own, which text leaves alone: over the text, or under it when negative, and over
+    the lower numbers. `name` is what the protocol that placed it calls it, to find it again
+    by (kitty's image and placement ids); video never looks inside it.
+    """
 
     image: Image
     column: int
     cell: tuple[int, int]
+    source: tuple[int, int, int, int] | None = None
+    offset: tuple[int, int] = (0, 0)
+    size: tuple[int, int] | None = None
+    z: int | None = None
+    name: Hashable = None
     erased: frozenset[tuple[int, int]] = frozenset()
 
     @property
+    def shown(self) -> tuple[int, int, int, int]:
+        """The part of the image shown: (x, y, width, height) in its pixels."""
+        return self.source or (0, 0, self.image.width, self.image.height)
+
+    @property
+    def drawn(self) -> tuple[int, int]:
+        """How big it is drawn, in pixels."""
+        return self.size or self.shown[2:]
+
+    @property
     def columns(self) -> int:
-        return -(-self.image.width // self.cell[0])
+        return -(-(self.offset[0] + self.drawn[0]) // self.cell[0])
 
     @property
     def rows(self) -> int:
-        return -(-self.image.height // self.cell[1])
+        return -(-(self.offset[1] + self.drawn[1]) // self.cell[1])
+
+    TEXT: ClassVar[float] = -0.5  # where the text's plane stacks: over the layers under it, under the rest
+
+    @property
+    def stacking(self) -> float:
+        """Where it is drawn among the others, lowest first."""
+        return self.TEXT if self.z is None else self.z
+
+    def pixels(self, left: int, top: int, right: int, bottom: int) -> tuple[int, int, int, int] | None:
+        """The image's pixels under a box of the placement's, counted from its cell's top left, or
+        None if the box is not on the image."""
+        (x, y, width, height), (drawn_width, drawn_height), (dx, dy) = self.shown, self.drawn, self.offset
+        left, right = max(left - dx, 0), min(right - dx, drawn_width)
+        top, bottom = max(top - dy, 0), min(bottom - dy, drawn_height)
+        if left >= right or top >= bottom or not drawn_width or not drawn_height:
+            return None
+        return (
+            x + left * width // drawn_width,
+            y + top * height // drawn_height,
+            x + max(-(-right * width // drawn_width), left * width // drawn_width + 1),
+            y + max(-(-bottom * height // drawn_height), top * height // drawn_height + 1),
+        )
 
     def repaint(self, colours: Sequence[RGB]) -> Placement:
         """The placement with its image in a colour map's new colours."""

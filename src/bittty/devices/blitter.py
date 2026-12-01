@@ -494,6 +494,7 @@ class Blitter(Device):
         elif mode == constants.ERASE_ALL:
             for y in range(self.rows):
                 self.current_page.clear_line(y, constants.ERASE_ALL, 0, background)
+            self.current_page.reset_bands()  # images on layers of their own too, so clear clears them (kitty)
         elif mode == constants.ERASE_SAVED_LINES and self.board.display.keeps_scrollback:
             self.board.present(ScrollbackCleared())
 

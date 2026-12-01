@@ -19,6 +19,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from ..caps import MODE_STATES
+from ..constants import ERASE_ALL
 from ..keyboard.styles import KeyboardStyle
 from ..operations import Operation
 from ..present import (
@@ -328,12 +329,22 @@ def _restore_cursor_mode(device: ModeDevice) -> None:
     device.board.cursor.restore()
 
 
+def _alt_screen_cleared_on_leaving(device: ModeDevice, value: bool) -> None:
+    """1047: as 47, but clearing the alternate screen before switching from it (xterm 407)."""
+    blitter = device.board.blitter
+    if device.allow_alt_screen and not value and blitter.in_alt_screen:
+        blitter.clear_screen(ERASE_ALL)
+    _alt_screen(device, value)
+
+
 def _alt_screen_and_cursor(device: ModeDevice, value: bool) -> None:
+    """1049: save the cursor and switch to the alternate screen, clearing it after (xterm 407)."""
     if not device.allow_alt_screen:
         return
     if value:
         device.board.cursor.save()
         device.board.blitter.switch_screen(True)
+        device.board.blitter.clear_screen(ERASE_ALL)
     else:
         device.board.blitter.switch_screen(False)
         device.board.cursor.restore()
@@ -657,7 +668,8 @@ XTERM_ALLOW_ALT_SCREEN = ModeSpec(
     apply_fn=_allow_alt_screen, tells=tell_mouse_capture,
 )  # fmt: skip
 XTERM_ALT_SCREEN_1047 = ModeSpec(
-    1047, "xterm", "Use Alternate Screen Buffer", apply_fn=_alt_screen, status_fn=_alt_screen_status,
+    1047, "xterm", "Use Alternate Screen Buffer", apply_fn=_alt_screen_cleared_on_leaving,
+    status_fn=_alt_screen_status,
     tells=tell_mouse_capture,
 )  # fmt: skip
 XTERM_SAVE_CURSOR_1048 = ModeSpec(

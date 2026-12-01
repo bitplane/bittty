@@ -4,7 +4,7 @@ from bittty.image import Band, Image, Placement
 from bittty.style import Color, Style
 from bittty.terminals import StdioTerminal
 from bittty.terminals.raster import HALF_BLOCKS, SPACES, composite, rasterize
-from bittty.video import CONTINUATION, WideHead
+from bittty.video import CONTINUATION, Video, WideHead
 
 RED, BLUE, CLEAR = (255, 0, 0, 255), (0, 0, 255, 255), (0, 0, 0, 0)
 PLAIN = Style()
@@ -91,3 +91,36 @@ def test_an_erased_cell_shows_the_text():
     placement = Placement(_image([RED, RED]), 0, (1, 1), erased=frozenset({(1, 0)}))
     row = composite([(PLAIN, "a"), (PLAIN, "b")], [Band(placement, 0)], SPACES)
     assert row == [(Style(bg=_rgb(RED)), " "), (PLAIN, "b")]
+
+
+def test_only_the_source_rectangle_is_drawn():
+    placement = Placement(_image([RED, BLUE], [RED, BLUE]), 0, (1, 2), source=(1, 0, 1, 2))
+    assert rasterize(placement, HALF_BLOCKS) == (((None, _rgb(BLUE), " "),),)
+
+
+def test_the_image_is_scaled_to_its_size():
+    """A 2 x 1 image drawn 4 x 2: each pixel covers two cells of half blocks."""
+    placement = Placement(_image([RED, BLUE]), 0, (1, 2), size=(4, 2))
+    assert (placement.columns, placement.rows) == (4, 1)
+    assert rasterize(placement, HALF_BLOCKS) == ((*[(None, _rgb(RED), " ")] * 2, *[(None, _rgb(BLUE), " ")] * 2),)
+
+
+def test_the_offset_moves_the_image_in_its_cell():
+    placement = Placement(_image([RED]), 0, (1, 2), offset=(0, 1))
+    assert rasterize(placement, HALF_BLOCKS) == (((_rgb(RED), None, "▄"),),)
+
+
+def test_an_image_under_the_text_shows_only_where_there_is_none():
+    under = Placement(_image([RED, RED], [RED, RED]), 0, (1, 2), z=-1)
+    row = composite([(PLAIN, "a"), (PLAIN, " ")], (Band(under, 0),), HALF_BLOCKS)
+    assert row == [(PLAIN, "a"), (Style(bg=_rgb(RED)), " ")]
+
+
+def test_text_takes_cells_only_from_an_image_in_its_plane():
+    page = Video(4, 2)
+    sixel, layer = Placement(_image([RED] * 2, [RED] * 2), 0, (1, 2)), Placement(_image([RED], [RED]), 2, (1, 2), z=0)
+    page.place(0, sixel)
+    page.place(0, layer)
+    page.set(0, 0, "abcd")
+    [(band)] = page.bands[0]  # the image in the text's plane went with its cells; the layer stayed
+    assert band.placement is layer

@@ -6,6 +6,7 @@ import re
 from threading import RLock
 
 from ..operations import Operation, OperationSink, StringReceiver, control_name
+from .apc import parse_apc_operation
 from .csi import parse_csi_operation
 from .dcs import DCS_HEADER, hook_dcs_operation, parse_dcs_operation
 from .escape import ESCAPE_OPERATION_NAMES, parse_charset_operation, parse_escape_operation, parse_hash_operation
@@ -120,7 +121,7 @@ _CTRL_OPS: dict[str, Operation] = {}
 _STRING_OPERATIONS = {
     "osc": parse_osc_operation,
     "dcs": parse_dcs_operation,
-    "apc": lambda content, raw: Operation("APC", (content,), raw),
+    "apc": parse_apc_operation,
     "pm": lambda content, raw: Operation("PM", (content,), raw),
     "sos": lambda content, raw: Operation("SOS", (content,), raw),
 }

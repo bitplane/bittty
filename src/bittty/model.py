@@ -301,6 +301,16 @@ class SixelGraphics:
 
 
 @dataclass(frozen=True)
+class KittyGraphics:
+    """A model that draws images by the kitty graphics protocol (see
+    `devices.kitty_graphics`): how many bytes of pixels it keeps before the oldest images go
+    (kitty's 320 MB), and the pixels in a cell when the chrome has not said."""
+
+    quota: int = 320 * 1024 * 1024
+    cell: tuple[int, int] = (10, 20)
+
+
+@dataclass(frozen=True)
 class VgaAttributes:
     """A model whose cells are VGA text: a character and an attribute byte, as the linux
     console builds it (see `bittty.linux_attributes`). VGA text has no italic, underline or
@@ -376,6 +386,7 @@ class Model:
     # None: the terminal draws its own attributes, rather than VGA text's colours and blink.
     vga_attributes: VgaAttributes | None = None
     sixel: SixelGraphics | None = None  # None: no sixel graphics
+    kitty_graphics: KittyGraphics | None = None  # None: no kitty graphics
 
     @property
     def term(self) -> str:
@@ -484,6 +495,7 @@ BITTTY = Model(
     keyboard_types=(4, 5),
     bell_volumes=XTERM_BELL_VOLUMES,
     sixel=SixelGraphics(),
+    kitty_graphics=KittyGraphics(),
 )
 
 VT100 = Model(
@@ -726,6 +738,7 @@ KITTY = Model(
     modes=Repertoire(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
     ),  # legacy text keys: Alt sends ESC
+    kitty_graphics=KittyGraphics(),
 )
 
 DEFAULT = BITTTY
