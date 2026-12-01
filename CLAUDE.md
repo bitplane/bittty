@@ -18,7 +18,7 @@ pre-commit run --all-files  # lint and format (ruff)
 
 ## Where things are
 
-- `docs/architecture.md`: the components and the vocabulary. Read it before naming anything.
+- The vocabulary, below. Read it before naming anything.
 - `docs/DEC_private.md`: the mode inventory, generated from the `ModeSpec`s in
   `devices/modes.py` and the models' repertoires. Edit those, then run
   `python -m bittty.mode_table`. A test fails when the doc is stale.
@@ -46,3 +46,23 @@ pre-commit run --all-files  # lint and format (ruff)
 - Imports at module level. Python 3.10+. Line length 120. pytest functional style.
 - Don't guess. Read the code, the docs, or the sources in `.venv`.
 - Propose simplifications when you see the code drifting toward spaghetti.
+
+## Vocabulary
+
+| Term | Means | Never means |
+|---|---|---|
+| board | the emulator machine | the chrome |
+| device | a card in the terminal | something you plug in |
+| peripheral | a simulation of what's on the far end of a cable | a device |
+| terminal | the chrome a human looks at | the emulator core |
+| video | the cell-grid memory (pages) | — |
+| blitter | the device that writes video | a renderer |
+| model | the model number (XTERM, VT220) | MVC-model |
+| renderer | chrome-side output production | anything board-side |
+| connection | a cable implementation (PTY, pipe, socket, stream) | — |
+| port | a full-duplex jack on the board | — |
+
+- "display" survives only in `DisplayPort`, the video-connector pun.
+- "frontend" and "backend" are not used: say the chrome and the board.
+- `bittty.Terminal` is deliberately not exported at top level; import chrome classes from
+  `bittty.terminals`.

@@ -80,6 +80,10 @@ class Board:
         margin_bell_columns: int = 10,
     ) -> None:
         self.command = command
+        # Host output (feed_host_data, parser.feed) and resizes take turns under this lock, so
+        # neither sees the other half done. Nothing else is thread-safe: devices and rendering
+        # belong on the owning event loop, and a receive callback runs under the lock, so it
+        # must not wait on another thread that feeds or resizes the board.
         self._output_lock = RLock()
         self.stdin = stdin
         self.stdout = stdout
