@@ -28,6 +28,7 @@ from .charset import POWER_ON_CHARSETS, CharsetDevice
 from .comm import CommDevice
 from .console import ConsoleDevice
 from .graphics import GraphicsDevice
+from .iterm2 import Iterm2Device
 from .kitty_graphics import KittyGraphicsDevice
 from .control import ControlDevice
 from .cursor import CursorDevice
@@ -113,6 +114,7 @@ class Board:
         self.console = ConsoleDevice(self, margin_bell_columns)
         self.graphics = GraphicsDevice(self)
         self.kitty_graphics = KittyGraphicsDevice(self)
+        self.iterm2 = Iterm2Device(self)
 
         self.control = ControlDevice(self)
         self.query = QueryDevice(self)
@@ -261,6 +263,7 @@ class Board:
         self.title.reset(hard=hard)
         self.graphics.reset(hard=hard)
         self.kitty_graphics.reset(hard=hard)
+        self.iterm2.reset(hard=hard)
         self.charset.reset()
         if hard:
             self.mouse.reset()

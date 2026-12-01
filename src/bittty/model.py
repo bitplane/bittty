@@ -312,6 +312,15 @@ class KittyGraphics:
 
 
 @dataclass(frozen=True)
+class Iterm2Images:
+    """A model that shows iTerm2's inline images (see `devices.iterm2`): the largest file it takes,
+    decoded (a guard of its own: iTerm2 has none), and the pixels in a cell when the chrome has not said."""
+
+    max_file: int = 64 * 1024 * 1024
+    cell: tuple[int, int] = (10, 20)
+
+
+@dataclass(frozen=True)
 class VgaAttributes:
     """A model whose cells are VGA text: a character and an attribute byte, as the linux
     console builds it (see `bittty.linux_attributes`). VGA text has no italic, underline or
@@ -388,6 +397,7 @@ class Model:
     vga_attributes: VgaAttributes | None = None
     sixel: SixelGraphics | None = None  # None: no sixel graphics
     kitty_graphics: KittyGraphics | None = None  # None: no kitty graphics
+    iterm2_images: Iterm2Images | None = None  # None: no iTerm2 inline images
     # Its colours are the user's settings (xterm's resources, a theme), not the hardware's, so a
     # chrome's venue sets them (TerminalCaps.colours): drawn through the board, they look like the venue.
     colours_from_venue: bool = False
@@ -501,6 +511,7 @@ BITTTY = Model(
     bell_volumes=XTERM_BELL_VOLUMES,
     sixel=SixelGraphics(),
     kitty_graphics=KittyGraphics(),
+    iterm2_images=Iterm2Images(),
     colours_from_venue=True,
 )
 

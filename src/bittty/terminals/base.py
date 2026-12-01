@@ -25,6 +25,7 @@ from ..present import (
     ChildExited,
     ChromeResourcesChanged,
     ClipboardChanged,
+    FileReceived,
     ConsoleRequest,
     CrtChanged,
     CursorBlinkChanged,
@@ -182,6 +183,7 @@ class Terminal:
     def on_title(self, title: str, icon_title: str) -> None: ...
     def on_notify(self, text: str) -> None: ...
     def on_clipboard(self, selection: str, text: str) -> None: ...
+    def on_file(self, name: str, data: bytes) -> None: ...
     def on_prompt_mark(self, mark: str, row: int) -> None: ...
     def on_pointer(self, shape: str) -> None: ...
     def on_font(self, font: str) -> None: ...
@@ -215,6 +217,7 @@ _DISPATCH = {
     TitleChanged: lambda d, e: d.on_title(e.title, e.icon_title),
     Notification: lambda d, e: d.on_notify(e.text),
     ClipboardChanged: lambda d, e: d.on_clipboard(e.selection, e.text),
+    FileReceived: lambda d, e: d.on_file(e.name, e.data),
     PromptMark: lambda d, e: d.on_prompt_mark(e.mark, e.row),
     PointerShapeChanged: lambda d, e: d.on_pointer(e.shape),
     FontChanged: lambda d, e: d.on_font(e.font),

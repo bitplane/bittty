@@ -21,7 +21,7 @@ _DECCIR = re.compile(r"([0-9]+);([0-9]+);([0-9]+);([@-O]);([@-O]);([@-O]);([0-3]
 def hook_dcs_operation(header: re.Match, raw: str) -> Operation | None:
     """The operation a complete DCS header hooks, or None if its data is kept whole."""
     params, intermediates, final = header.groups()
-    name = _HOOKED.get((intermediates, final))
+    name = _HOOKED.get((intermediates, final))  # a malformed final names nothing: kept whole, found unhandled
     if name is None or params.strip("0123456789;"):
         return None
     return Operation(name, (tuple(int(p) if p else None for p in params.split(";")) if params else (),), raw)

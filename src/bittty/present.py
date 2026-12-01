@@ -45,6 +45,15 @@ class Notification:
 
 
 @dataclass(frozen=True)
+class FileReceived:
+    """The child sent a file to download, not to show (iTerm2's OSC 1337 ; File= without inline=1).
+    What becomes of it is the chrome's to decide: the board keeps nothing."""
+
+    name: str
+    data: bytes
+
+
+@dataclass(frozen=True)
 class ClipboardChanged:
     """A clipboard selection was set (OSC 52 write)."""
 
@@ -252,6 +261,7 @@ PresentEvent = (
     | TitleChanged
     | Notification
     | ClipboardChanged
+    | FileReceived
     | PromptMark
     | PointerShapeChanged
     | FontChanged

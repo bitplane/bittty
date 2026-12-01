@@ -10,7 +10,7 @@ from .apc import parse_apc_operation
 from .csi import parse_csi_operation
 from .dcs import DCS_HEADER, hook_dcs_operation, parse_dcs_operation
 from .escape import ESCAPE_OPERATION_NAMES, parse_charset_operation, parse_escape_operation, parse_hash_operation
-from .osc import parse_osc_operation
+from .osc import OSC_HEADER, hook_osc_operation, parse_osc_operation
 
 # -------------------------
 # Unified 7-bit + 8-bit tokens (GROUND only)
@@ -125,6 +125,8 @@ _STRING_OPERATIONS = {
     "pm": lambda content, raw: Operation("PM", (content,), raw),
     "sos": lambda content, raw: Operation("SOS", (content,), raw),
 }
+# The strings whose header may hook a function: their header's pattern, and what it hooks.
+_HOOKS = {"dcs": (DCS_HEADER, hook_dcs_operation), "osc": (OSC_HEADER, hook_osc_operation)}
 # A hooked string whose function nothing here carries out: its data goes nowhere.
 _IGNORED = StringReceiver(lambda data: None, lambda cancelled: None)
 # ESC SP F/G = 7/8-bit C1 transmission; ESC SP L/M/N = ANSI conformance level 1/2/3.
@@ -204,7 +206,7 @@ class Parser:
         self._seq_start = start
         self._discarding_string = False
         self._scan_from = self._payload_start()
-        self._hooking = self.mode == "dcs"
+        self._hooking = self.mode in _HOOKS
 
     def _payload_start(self) -> int:
         """Where the current sequence's payload begins: an 8-bit introducer is one character, ESC x two."""
@@ -366,15 +368,14 @@ class Parser:
         self._compact()
 
     def _hook(self) -> bool:
-        """Read a DCS's header, and hook its function if its data goes as it arrives; True to wait for more."""
-        header = DCS_HEADER.match(self.buffer, self._payload_start())
-        final = header[3]
+        """Read a string's header, and hook its function if its data goes as it arrives; True to wait for more."""
+        pattern, hook = _HOOKS[self.mode]
+        header = pattern.match(self.buffer, self._payload_start())
+        final = header[pattern.groups]  # the last group: the final, or the separator
         if not final and header.end() - self._seq_start <= self.max_string_size:
             return True
         self._hooking = False
-        if not "@" <= final <= "~":
-            return False  # malformed, or too long: kept whole, to be found unhandled or discarded
-        operation = hook_dcs_operation(header, self.buffer[self._seq_start : header.end()])
+        operation = hook(header, self.buffer[self._seq_start : header.end()])
         if operation is not None:
             self._stream = self._registry.get(operation.name, self._handle)(operation) or _IGNORED
             self.pos = self._scan_from = header.end()

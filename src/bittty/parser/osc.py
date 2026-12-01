@@ -7,7 +7,23 @@ arguments.
 
 from __future__ import annotations
 
+import re
+
 from ..operations import Operation
+
+# An OSC's header, its number and the ; after it: the second group is empty while the header
+# is still arriving, and not ; when there is no number to hook.
+OSC_HEADER = re.compile(r"([0-9]*)(.?)", re.DOTALL)
+# The commands whose text goes to the device as it arrives (see `StringReceiver`): iTerm2's,
+# whose inline images come whole in one command.
+_HOOKED = {1337: "ITERM2"}
+
+
+def hook_osc_operation(header: re.Match, raw: str) -> Operation | None:
+    """The operation a complete OSC header hooks, or None if its text is kept whole."""
+    number, separator = header.groups()
+    name = _HOOKED.get(int(number)) if number and separator == ";" else None
+    return None if name is None else Operation(name, (), raw)
 
 
 def text(data: str) -> tuple:
