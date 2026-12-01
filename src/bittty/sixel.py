@@ -46,6 +46,11 @@ VT340_REGISTERS = (
 _HOLE = 0xFFFF  # no register: the pixel shows what is behind the image
 _RUN = re.compile(r"[?-~]+")  # sixels, the bulk of any image
 _BITS = [tuple(bit for bit in range(6) if sixel >> bit & 1) for sixel in range(64)]
+# For each of a sixel's six bits, a run of sixels that all have it set: one slice of pixels.
+_BIT_RUNS = [
+    re.compile("[" + "".join(re.escape(chr(0x3F + sixel)) for sixel in range(64) if sixel >> bit & 1) + "]+")
+    for bit in range(6)
+]
 _SPACE = " \t\n\v\f\r"
 # The states of a colour introducer's parameters, in order, and the raster attributes'.
 _REGISTER, _COLOUR_SPACE, _PC1, _PC2, _PC3, _COLOUR_DONE = range(1, 7)
@@ -353,7 +358,16 @@ class Vt340SixelDecoder:
         self._grow(self.sixel_height)
 
     def feed(self, data: str) -> None:
-        for char in data:
+        i, end = 0, len(data)
+        while i < end:
+            if self.command is None:
+                run = _RUN.match(data, i)
+                if run:
+                    self._run(run.group())
+                    i = run.end()
+                    continue
+            char = data[i]
+            i += 1
             if "?" <= char <= "~":
                 self._sixel(ord(char) - 0x3F, self._apply())
             elif "0" <= char <= "9" or char == ";":
@@ -420,6 +434,20 @@ class Vt340SixelDecoder:
                     for row in self.rows[top : top + self.aspect]:
                         row[self.x : self.x + repeat] = run
         self.x += repeat
+
+    def _run(self, sixels: str) -> None:
+        """Sixels with no command before them, each once: what _sixel does, a bit's runs at a time."""
+        self._fill()
+        x, entry, aspect, y = self.x, self.entry, self.aspect, self.y
+        sixels = sixels[: max(self.max_width - x, 0)]  # past the right margin they go nowhere
+        for bit, pattern in enumerate(_BIT_RUNS):
+            rows = self.rows[y + bit * aspect : y + (bit + 1) * aspect]
+            for run in pattern.finditer(sixels):
+                start, stop = x + run.start(), x + run.end()
+                pixels = array("B", [entry]) * (stop - start)
+                for row in rows:
+                    row[start:stop] = pixels
+        self.x = x + len(sixels)
 
     def _return(self) -> None:
         self.width = max(self.width, self.x)

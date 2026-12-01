@@ -17,7 +17,7 @@ from .. import constants
 from ..caps import TerminalCaps
 from ..connections import Connection, DisplayPort, HostPort, StreamConnection
 from ..model import DEFAULT, Model
-from ..operations import Operation
+from ..operations import Operation, StringReceiver
 from ..parser import Parser
 from ..present import ChildExited, PresentEvent, ScreenChanged
 from ..pty import UnixPTY, WindowsPTY
@@ -275,12 +275,12 @@ class Board:
             charsets, self.modes.auto_wrap = self._ansi_state
             self.charset.restore(charsets)
 
-    def handle_operation(self, operation: Operation) -> None:
+    def handle_operation(self, operation: Operation) -> StringReceiver | None:
         handler = self.registry.get(operation.name)
         if handler is not None:
-            handler(operation)
-            return
+            return handler(operation)
         logger.debug("Unhandled operation: %s", operation)
+        return None
 
     # --- screen capture --- #
 

@@ -113,6 +113,28 @@ def test_bittty_says_it_has_sixel():
     assert ";4;" in wire.data[0]
 
 
+@pytest.mark.parametrize("ending", ["\x18", "\x1b[m"])
+def test_a_cancelled_image_is_dropped_but_its_scrolling_and_colours_stay(ending):
+    """xterm 407 draws an image as it arrives, scrolling as each band needs, but a CAN, or an
+    ESC that is not ST, never finishes it: no image, and the cursor stays (captured under Xvfb).
+    The registers it set are set (graphics_sixel.c sets them as it reads them)."""
+    board, wire = _board()
+    board.feed_host_data(b"\x1b[?1070l\x1b[3;1HMARK\x1b[11;5H")
+    board.feed_host_data(("\x1bPq#1;2;100;0;0#1" + bands(6) + ending + "\x1b[6n").encode())
+    assert _placements(board) == [] and wire.data == ["\x1b[11;5R"]
+    assert board.capture_text().splitlines()[0] == "MARK"
+    board.feed_host_data(six("#1~").encode())
+    assert _placements(board)[-1][1].image.rgba[:4] == bytes((255, 0, 0, 255))
+
+
+def test_an_image_is_not_limited_by_the_size_of_a_control_string():
+    board, _ = _board()
+    board.parser.max_string_size = 32
+    board.feed_host_data(("\x1b[1;1H" + six("#1" + "~" * 100)).encode())
+    [(_, placement, _)] = _placements(board)
+    assert placement.image.width == 100
+
+
 def test_a_terminal_without_sixel_ignores_it():
     board, wire = _board(VT220)
     board.feed_host_data(("\x1b[5;5H" + six("#1" + bands(3)) + "\x1b[6n").encode())

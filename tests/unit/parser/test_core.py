@@ -2,7 +2,7 @@
 
 import pytest
 
-from bittty.operations import Operation
+from bittty.operations import Operation, StringReceiver
 from bittty.parser.core import Parser
 from tests.unit.helpers import OperationLog
 
@@ -25,6 +25,65 @@ def test_control_string_content_is_between_introducer_and_terminator(data, name,
     log = OperationLog()
     Parser(log).feed(data)
     assert log.operations == [Operation(name, (content,), data)]
+
+
+class Hooked(OperationLog):
+    """A sink with a device for sixel: the string's data comes to it as it arrives (DEC's hook,
+    put and unhook), and the log says what came."""
+
+    def __init__(self):
+        super().__init__()
+        self.registry = {"SIXEL": self.hook}
+
+    def hook(self, operation):
+        self.operations.append(operation)
+        return StringReceiver(lambda data: self.operations.append(("put", data)), self.unhook)
+
+    def unhook(self, cancelled):
+        self.operations.append(("unhook", cancelled))
+
+
+def test_a_sixel_reaches_its_device_as_it_arrives():
+    log = Hooked()
+    parser = Parser(log)
+    for chunk in ("\x1bP0;", "1q#1~~", "~-~\x1b", "\\"):
+        parser.feed(chunk)
+    assert log.operations == [
+        Operation("SIXEL", ((0, 1),), "\x1bP0;1q"),
+        ("put", "#1~~"),
+        ("put", "~-~"),
+        ("unhook", False),
+    ]
+    assert parser.buffer == ""
+
+
+@pytest.mark.parametrize(("ending", "after"), [("\x18", []), ("\x1a", []), ("\x1b[m", ["SGR"])])
+def test_a_cancelled_sixel_is_unhooked_as_cancelled(ending, after):
+    """CAN, SUB, or an ESC that is not ST, and the sequence it begins goes ahead."""
+    log = Hooked()
+    Parser(log).feed("\x1bPq~" + ending)
+    assert log.operations[1:3] == [("put", "~"), ("unhook", True)]
+    assert [operation.name for operation in log.operations[3:]] == after
+
+
+def test_a_sixel_has_no_size_limit_and_is_not_kept():
+    log = Hooked()
+    parser = Parser(log, max_string_size=32)
+    parser.feed("\x1bPq")
+    for _ in range(10):
+        parser.feed("~" * 16)
+        assert len(parser.buffer) <= 1
+    parser.feed("\x07")
+    assert "".join(data for name, data in log.operations[1:-1]) == "~" * 160
+    assert log.operations[-1] == ("unhook", False)
+
+
+def test_a_sixel_nothing_draws_is_dropped_as_it_arrives():
+    parser = Parser(OperationLog(), max_string_size=32)
+    parser.feed("\x1bPq")
+    for _ in range(10):
+        parser.feed("~" * 16)
+        assert len(parser.buffer) <= 1
 
 
 @pytest.mark.parametrize("data", ["\x1b]2;new title\x07", "\x1b]2;new title\x1b\\", "\x9d2;new title\x9c"])

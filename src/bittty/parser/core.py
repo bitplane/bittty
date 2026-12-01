@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from threading import RLock
 
-from ..operations import Operation, OperationSink, control_name
+from ..operations import Operation, OperationSink, StringReceiver, control_name
 from .csi import parse_csi_operation
-from .dcs import parse_dcs_operation
+from .dcs import DCS_HEADER, hook_dcs_operation, parse_dcs_operation
 from .escape import ESCAPE_OPERATION_NAMES, parse_charset_operation, parse_escape_operation, parse_hash_operation
 from .osc import parse_osc_operation
 
@@ -124,6 +124,8 @@ _STRING_OPERATIONS = {
     "pm": lambda content, raw: Operation("PM", (content,), raw),
     "sos": lambda content, raw: Operation("SOS", (content,), raw),
 }
+# A hooked string whose function nothing here carries out: its data goes nowhere.
+_IGNORED = StringReceiver(lambda data: None, lambda cancelled: None)
 # ESC SP F/G = 7/8-bit C1 transmission; ESC SP L/M/N = ANSI conformance level 1/2/3.
 _ESC_SPACE_OPS = {
     "F": ("S7C1T", ()),
@@ -180,6 +182,8 @@ class Parser:
         # bounds for current paired sequence
         self._seq_start = 0  # index where introducer starts
         self._scan_from = 0  # index just after introducer (for searching finals)
+        self._hooking = False  # a DCS whose header may yet hook a function
+        self._stream: StringReceiver | None = None  # the hooked string's receiver
 
         # Fast dispatch: hot tokens call the sink's registry handlers directly, skipping
         # the handle_operation frame, so a repeated CSI costs one memo hit and one call.
@@ -199,6 +203,7 @@ class Parser:
         self._seq_start = start
         self._discarding_string = False
         self._scan_from = self._payload_start()
+        self._hooking = self.mode == "dcs"
 
     def _payload_start(self) -> int:
         """Where the current sequence's payload begins: an 8-bit introducer is one character, ESC x two."""
@@ -324,6 +329,13 @@ class Parser:
                     self.mode = None
                     continue
 
+            if self._hooking and self._hook():
+                break  # the header is still arriving
+            if self._stream is not None:
+                if self._put():
+                    break
+                continue
+
             # STRING modes (OSC/DCS/APC/PM/SOS) — ST or BEL terminate; CAN/SUB cancels
             m = STR_TERM_RE.search(self.buffer, self._scan_from)
             if not m:
@@ -351,6 +363,38 @@ class Parser:
             # loop to handle next token immediately
 
         self._compact()
+
+    def _hook(self) -> bool:
+        """Read a DCS's header, and hook its function if its data goes as it arrives; True to wait for more."""
+        header = DCS_HEADER.match(self.buffer, self._payload_start())
+        final = header[3]
+        if not final and header.end() - self._seq_start <= self.max_string_size:
+            return True
+        self._hooking = False
+        if not "@" <= final <= "~":
+            return False  # malformed, or too long: kept whole, to be found unhandled or discarded
+        operation = hook_dcs_operation(header, self.buffer[self._seq_start : header.end()])
+        if operation is not None:
+            self._stream = self._registry.get(operation.name, self._handle)(operation) or _IGNORED
+            self.pos = self._scan_from = header.end()
+        return False
+
+    def _put(self) -> bool:
+        """Put a hooked string's data to its receiver, and unhook it at the end; True to wait for more."""
+        buffer, stream = self.buffer, self._stream
+        m = STR_TERM_RE.search(buffer, self._scan_from)
+        stop = m.start() if m else len(buffer) - buffer.endswith("\x1b")  # ESC may begin ST
+        if stop > self._scan_from:
+            stream.put(buffer[self._scan_from : stop])
+        if m is None:
+            self.pos = self._scan_from = stop
+            return True
+        cancelled = m.lastgroup in ("cancel", "esc")
+        self.pos = m.start() if m.lastgroup == "esc" else m.end()  # an ESC begins the next sequence
+        self.mode, self._stream = None, None
+        self._printed.last_printed_char = None
+        stream.unhook(cancelled)
+        return False
 
     def _feed_vt52(self) -> bool:
         """Scan in VT52 mode; True once the buffer is used up, False on leaving VT52 mode."""

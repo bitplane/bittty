@@ -105,10 +105,12 @@ partners' colours. An image scrolled into history keeps its colours. An opaque i
 its background to the margins, and the cursor ends where the last band starts, a row high
 at some heights. Both scroll as bands reach the bottom margin, or draw at the top left
 under DECSDM. xterm's XTSMGRAPHICS reports the registers and the largest image, and sets
-how many registers there are.
+how many registers there are. Both draw an image as its data arrives, so it has no size
+limit but its own; a CAN ends a VT340's image as ST does, and drops xterm's.
 Not yet done:
+- Showing an image as it arrives: it reaches the page at its string's end, where xterm and
+  a VT340 draw each band as it comes.
 - ReGIS, the VT340's other graphics (DA 3).
-- Images bigger than the parser's 1 MB limit on a control string, which are dropped.
 
 The terminal (chrome) reports its measured ambiguous-character width through `TerminalCaps`;
 mode 8840 may override that baseline for future writes.

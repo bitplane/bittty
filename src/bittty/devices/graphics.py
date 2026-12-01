@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..image import Placement
-from ..operations import Operation, param
+from ..operations import Operation, StringReceiver, param
 from ..options import XTERM_EXTRAS
 from ..palette import colour_map_text
 from ..sixel import Vt340SixelDecoder, XtermSixelDecoder, eight_bit
@@ -30,6 +30,9 @@ class GraphicsDevice(Device):
     Each image starts from the power-on colour registers (mode 1070, set at power-on) or from
     the shared ones, which it leaves as it changed them. The VT340's rules are at
     `draw_vt340_sixel`.
+
+    Both draw an image as its data arrives, scrolling as they go (the parser hooks the DCS
+    and puts its data here as it comes), so an image has no size limit but its own.
 
     xterm's XTSMGRAPHICS reports how many registers an image has and how big it can be, and
     sets the number of registers; an xterm without sixel answers that it cannot.
@@ -56,8 +59,10 @@ class GraphicsDevice(Device):
         """The pixels a cell holds: the chrome's, or the model's when it has not said."""
         return self.board.caps.cell_px or self.spec.cell
 
-    def draw_sixel(self, operation: Operation) -> None:
-        params, data = operation.args
+    def draw_sixel(self, operation: Operation) -> StringReceiver:
+        """xterm's image. One cancelled (CAN, or an ESC that is not ST) is never finished: it is
+        dropped, the cursor stays, and what it scrolled and the registers it set stay so."""
+        (params,) = operation.args
         board, blitter, modes = self.board, self.board.blitter, self.board.modes
         scrolling = not modes.sixel_display
         cell_width, cell_height = self.cell()
@@ -81,16 +86,21 @@ class GraphicsDevice(Device):
             transparent=param(params, 1, 0) == 1,
             newline=newline,
         )
-        decoder.feed(data)
-        if not private:
-            self.registers = decoder.registers
-        image = decoder.image()
-        if image.width and image.height:
-            blitter.current_page.place(top, Placement(image, left, (cell_width, cell_height)))
-        if scrolling:
-            self._place_cursor(top, left, image.width, image.height, cell_width, cell_height)
 
-    def draw_vt340_sixel(self, operation: Operation) -> None:
+        def unhook(cancelled: bool) -> None:
+            if not private:
+                self.registers = decoder.registers
+            if cancelled:
+                return
+            image = decoder.image()
+            if image.width and image.height:
+                blitter.current_page.place(top, Placement(image, left, (cell_width, cell_height)))
+            if scrolling:
+                self._place_cursor(top, left, image.width, image.height, cell_width, cell_height)
+
+        return StringReceiver(decoder.feed, unhook)
+
+    def draw_vt340_sixel(self, operation: Operation) -> StringReceiver | None:
         """A VT340's image (see `Vt340SixelDecoder`), on its own 10 x 20 pixel cells.
 
         With sixel scrolling it starts at the cursor, which must be above the bottom margin,
@@ -100,16 +110,17 @@ class GraphicsDevice(Device):
         image's last when the last band crosses into a row: hackerb9 found these heights on a
         real VT340. Under DECSDM the image starts at the top left, nothing scrolls, and the
         cursor stays. The colour map is the screen's: an entry the image changes changes the
-        images already drawn in it, and the text (see `colour_map_text`).
+        images already drawn in it, and the text (see `colour_map_text`). CAN, SUB or an ESC
+        end the image as ST does (j4james, in Windows Terminal's state machine).
         """
-        params, data = operation.args
+        (params,) = operation.args
         board, blitter = self.board, self.board.blitter
         cell_width, cell_height = self.spec.cell
         scrolling = not board.modes.sixel_display
         if scrolling:
             top, left, first, last = board.cursor.y, board.cursor.display_x, blitter.scroll_top, blitter.scroll_bottom
             if top > last:
-                return
+                return None
         else:
             top, left, first, last = 0, 0, 0, board.height - 1
         colours = list(self.registers)
@@ -122,22 +133,26 @@ class GraphicsDevice(Device):
             macro=param(params, 0, 0),
             transparent=param(params, 1, 0) == 1,
         )
-        decoder.feed(data)
-        decoder.finish()
-        if decoder.scrolls:
-            blitter.scroll(decoder.scrolls)
-            top -= decoder.scrolls
-        image = decoder.image()
-        cut = (first - top) * cell_height if first > 0 and top < first else 0
-        row = top + decoder.y // cell_height
-        if cut:
-            image, top = image.below(cut), first
-        if self.registers != colours:
-            self._repaint()
-        if image.width and image.height:
-            blitter.current_page.place(top, Placement(image, left, (cell_width, cell_height)))
-        if scrolling:
-            board.cursor.set_position(left, row)
+
+        def unhook(cancelled: bool) -> None:
+            nonlocal top
+            decoder.finish()
+            if decoder.scrolls:
+                blitter.scroll(decoder.scrolls)
+                top -= decoder.scrolls
+            image = decoder.image()
+            cut = (first - top) * cell_height if first > 0 and top < first else 0
+            row = top + decoder.y // cell_height
+            if cut:
+                image, top = image.below(cut), first
+            if self.registers != colours:
+                self._repaint()
+            if image.width and image.height:
+                blitter.current_page.place(top, Placement(image, left, (cell_width, cell_height)))
+            if scrolling:
+                board.cursor.set_position(left, row)
+
+        return StringReceiver(decoder.feed, unhook)
 
     def _repaint(self) -> None:
         """Show the VT340's colour map as it now is, in the images on the pages and the text.

@@ -8,10 +8,23 @@ from ..operations import Operation
 
 # DECDMAC: Pid;Pdt;Pen ! z D...D
 _DECDMAC = re.compile(r"([0-9]*)(?:;([0-9]*))?(?:;([0-9]*))?!z(.*)", re.DOTALL)
-# Sixel graphics: Ps1;Ps2;Ps3 q, then the picture
-_SIXEL = re.compile(r"([0-9;]*)q")
+# A DCS's header: parameters, intermediates, and the final that with them names its function.
+# The third group is empty while the header is still arriving, and not a final if it is malformed.
+DCS_HEADER = re.compile(r"([0-9:;<=>?]*)([ -/]*)(.?)", re.DOTALL)
+# The functions whose data goes to the device as it arrives (see `StringReceiver`), by
+# intermediates and final: sixel graphics, Ps1 (aspect);Ps2 (background);Ps3 (grid) q.
+_HOOKED = {("", "q"): "SIXEL"}
 # DECCIR: row;column;page;Srend;Satt;Sflag;Pgl;Pgr;Scss;Sdesig
 _DECCIR = re.compile(r"([0-9]+);([0-9]+);([0-9]+);([@-O]);([@-O]);([@-O]);([0-3]);([0-3]);([@-O]);((?:[ -/]*[0-~])*)")
+
+
+def hook_dcs_operation(header: re.Match, raw: str) -> Operation | None:
+    """The operation a complete DCS header hooks, or None if its data is kept whole."""
+    params, intermediates, final = header.groups()
+    name = _HOOKED.get((intermediates, final))
+    if name is None or params.strip("0123456789;"):
+        return None
+    return Operation(name, (tuple(int(p) if p else None for p in params.split(";")) if params else (),), raw)
 
 
 def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
@@ -20,10 +33,6 @@ def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
         return Operation("DECRQSS", (string_buffer[2:],), raw)
     if string_buffer.startswith("+q"):  # XTGETTCAP - Request termcap/terminfo strings
         return Operation("XTGETTCAP", (string_buffer[2:],), raw)
-    sixel = _SIXEL.match(string_buffer)
-    if sixel is not None:  # sixel graphics: Ps1 (aspect), Ps2 (background), Ps3 (grid) q, then the data
-        params = tuple(int(p) if p else None for p in sixel[1].split(";")) if sixel[1] else ()
-        return Operation("SIXEL", (params, string_buffer[sixel.end() :]), raw)
     if string_buffer.startswith("1$t"):  # DECRSPS - restore a DECCIR cursor information report
         match = _DECCIR.fullmatch(string_buffer[3:])
         if match is None:

@@ -91,6 +91,16 @@ def test_an_opaque_image_fills_the_screen_to_the_margins():
     assert (placement.image.width, placement.image.height) == (760, 400)
 
 
+@pytest.mark.parametrize("ending", ["\x18", "\x1b[m"])
+def test_a_cancelled_image_ends_as_if_finished(ending):
+    """j4james (Windows Terminal's state machine): CAN, SUB or ESC end a DCS's data as ST does."""
+    board, wire = _board()
+    board.feed_host_data(("\x1b[5;5H\x1bP9;1q" + _tall(30) + ending).encode())
+    [(_, placement, _), *_] = _placements(board)
+    assert (placement.image.width, placement.image.height) == (1, 30)
+    assert _report(board, wire) == "\x1b[6;5R"
+
+
 def test_sixel_display_mode_draws_at_the_top_left_and_never_scrolls():
     board, wire = _board()
     board.feed_host_data(b"\x1b[1;1Htop\x1b[?80h\x1b[5;5H" + six("-".join(["~"] * 50), "0;1").encode())
