@@ -94,9 +94,14 @@ class PaletteDevice(Device):
             self._set_slot(slot, rgb)
 
     def text_colours(self, colours: PaletteDefaults) -> None:
-        """Draw text, bold text and the cursor in these colours: a VT340's come from its colour map."""
+        """Draw text, bold text and the cursor in these colours: a VT340's come from its colour map.
+
+        `blink` is None on a terminal that blinks text its own way; otherwise blinking text is
+        drawn in its colours in the other phase, reversed as reverse video says.
+        """
         self.generation += 1
         self.foreground, self.background, self.cursor = colours.foreground, colours.background, colours.cursor
+        self.blink = colours.blink
         if colours.bold:
             self.special_colors[0], self.special_color_enabled[0] = colours.bold, True
 

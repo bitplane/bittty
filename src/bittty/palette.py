@@ -111,14 +111,16 @@ def format_rgb(rgb: RGB) -> str:
 
 @dataclass(frozen=True)
 class PaletteDefaults:
-    """A terminal's default colours: the 16 ANSI colours plus fg/bg/cursor, and bold text's
-    when it has its own (xterm's colorBD, OSC 5 ; 0)."""
+    """A terminal's default colours: the 16 ANSI colours plus fg/bg/cursor, bold text's when
+    it has its own (xterm's colorBD, OSC 5 ; 0), and the text colours blinking text shows in
+    its other phase when the terminal blinks text by recolouring it."""
 
     base16: tuple[RGB, ...] = XTERM_16
     foreground: RGB = (255, 255, 255)
     background: RGB = (0, 0, 0)
     cursor: RGB = (255, 255, 255)
     bold: RGB | None = None
+    blink: PaletteDefaults | None = None
 
 
 XTERM_PALETTE = PaletteDefaults()
@@ -127,8 +129,16 @@ XTERM_PALETTE = PaletteDefaults()
 def colour_map_text(colours: Sequence[RGB]) -> PaletteDefaults:
     """A VT340's text colours, which are entries in its colour map (hackerb9, vt340test
     colormap.md): text is 7 on 0, bold text 15, and the cursor 7. Change an entry and all
-    the text in it changes."""
-    return PaletteDefaults(foreground=colours[7], background=colours[0], cursor=colours[7], bold=colours[15])
+    the text in it changes. Blinking text shows each entry's partner, the entry with its low
+    three bits flipped: 7 on 0 blinks to 0 on 7, bold 15 on 0 to 8 on 7, reversed bold 0 on
+    15 to 7 on 8."""
+
+    def text(entries: Sequence[RGB], blink: PaletteDefaults | None = None) -> PaletteDefaults:
+        return PaletteDefaults(
+            foreground=entries[7], background=entries[0], cursor=entries[7], bold=entries[15], blink=blink
+        )
+
+    return text(colours, blink=text([colours[entry ^ 7] for entry in range(16)]))
 
 
 VGA_PALETTE = PaletteDefaults(
