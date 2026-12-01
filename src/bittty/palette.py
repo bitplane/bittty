@@ -111,34 +111,44 @@ def format_rgb(rgb: RGB) -> str:
 
 @dataclass(frozen=True)
 class PaletteDefaults:
-    """A terminal's default colours: the 16 ANSI colours plus fg/bg/cursor, bold text's when
-    it has its own (xterm's colorBD, OSC 5 ; 0), and the text colours blinking text shows in
-    its other phase when the terminal blinks text by recolouring it."""
+    """A terminal's default colours: the 16 ANSI colours plus fg/bg/cursor, and bold text's
+    when it has its own (xterm's colorBD, OSC 5 ; 0). A terminal whose text and images are
+    entries in one colour map, as a VT340's are, has the map, and its colours with each entry
+    swapped for its partner (see `colour_map_text`)."""
 
     base16: tuple[RGB, ...] = XTERM_16
     foreground: RGB = (255, 255, 255)
     background: RGB = (0, 0, 0)
     cursor: RGB = (255, 255, 255)
     bold: RGB | None = None
-    blink: PaletteDefaults | None = None
+    colour_map: tuple[RGB, ...] | None = None
+    inverse: PaletteDefaults | None = None
 
 
 XTERM_PALETTE = PaletteDefaults()
 
 
 def colour_map_text(colours: Sequence[RGB]) -> PaletteDefaults:
-    """A VT340's text colours, which are entries in its colour map (hackerb9, vt340test
-    colormap.md): text is 7 on 0, bold text 15, and the cursor 7. Change an entry and all
-    the text in it changes. Blinking text shows each entry's partner, the entry with its low
-    three bits flipped: 7 on 0 blinks to 0 on 7, bold 15 on 0 to 8 on 7, reversed bold 0 on
-    15 to 7 on 8."""
+    """A VT340's colours, which are its colour map's (hackerb9, vt340test colormap.md): text is
+    7 on 0, bold text 15, and the cursor 7. Change an entry and all the text in it changes.
 
-    def text(entries: Sequence[RGB], blink: PaletteDefaults | None = None) -> PaletteDefaults:
+    Each entry's partner is the entry with its low three bits flipped. Blinking text shows the
+    partners in its other phase: 7 on 0 blinks to 0 on 7, bold 15 on 0 to 8 on 7, reversed
+    bold 0 on 15 to 7 on 8. The cursor flashes between each pixel under it and its partner, over
+    images (colormap/cursorblink.sh) as over text, which is in the same bitmap.
+    """
+
+    def text(entries: Sequence[RGB], inverse: PaletteDefaults | None = None) -> PaletteDefaults:
         return PaletteDefaults(
-            foreground=entries[7], background=entries[0], cursor=entries[7], bold=entries[15], blink=blink
+            foreground=entries[7],
+            background=entries[0],
+            cursor=entries[7],
+            bold=entries[15],
+            colour_map=tuple(entries),
+            inverse=inverse,
         )
 
-    return text(colours, blink=text([colours[entry ^ 7] for entry in range(16)]))
+    return text(colours, inverse=text([colours[entry ^ 7] for entry in range(16)]))
 
 
 VGA_PALETTE = PaletteDefaults(

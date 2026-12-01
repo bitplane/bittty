@@ -99,12 +99,13 @@ the order an image defines its colours. The map is the screen's: text is entry 7
 0 and bold text 15, so an image that changes an entry changes the images already drawn in
 it and the text, which the palette shows as its foreground, background, cursor and bold
 colour. Blinking text shows each entry's partner (its low three bits flipped), so bold 15
-on 0 blinks to 8 on 7: the palette's `blink` holds the text colours of that phase. An
-image scrolled into history keeps its colours. An opaque image fills its background to the
-margins, and the cursor ends where the last band starts, a row high at some heights. Both
-scroll as bands reach the bottom margin, or draw at the top left under DECSDM. xterm's
-XTSMGRAPHICS reports the registers and the largest image, and sets how many registers
-there are.
+on 0 blinks to 8 on 7, and the cursor flashes each pixel under it to its partner, over
+images as over text. The palette's `colour_map` is the map, and its `inverse` the
+partners' colours. An image scrolled into history keeps its colours. An opaque image fills
+its background to the margins, and the cursor ends where the last band starts, a row high
+at some heights. Both scroll as bands reach the bottom margin, or draw at the top left
+under DECSDM. xterm's XTSMGRAPHICS reports the registers and the largest image, and sets
+how many registers there are.
 Not yet done:
 - ReGIS, the VT340's other graphics (DA 3).
 - Images bigger than the parser's 1 MB limit on a control string, which are dropped.

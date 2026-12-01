@@ -145,7 +145,7 @@ class GraphicsDevice(Device):
         colours = eight_bit(self.registers)
         for page in self.board.blitter.videos:
             page.repaint(colours)
-        self.board.palette.text_colours(colour_map_text(colours))
+        self.board.palette.draw_in(colour_map_text(colours))
 
     def graphics_attributes(self, operation: Operation) -> None:
         """XTSMGRAPHICS: CSI ? item ; action ; value S, answered CSI ? item ; status ; values S.

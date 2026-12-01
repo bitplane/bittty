@@ -154,15 +154,27 @@ def test_blinking_text_shows_each_entrys_partner():
     """hackerb9: blink flips each entry's low three bits, so text 7 on 0 blinks to 0 on 7, bold 15
     on 0 to 8 on 7, and reversed bold 0 on 15 to 7 on 8."""
     board, _ = _board()
-    blink = board.palette.blink
-    assert (blink.foreground, blink.background, blink.bold) == ((0, 0, 0), (135, 135, 135), (66, 66, 66))
+    inverse = board.palette.inverse
+    assert (inverse.foreground, inverse.background, inverse.bold) == ((0, 0, 0), (135, 135, 135), (66, 66, 66))
     board.feed_host_data(six("".join(f"#{n};2;{n * 5};0;0" for n in range(16)), "0;1").encode())
-    blink = board.palette.blink
-    assert (blink.foreground, blink.background, blink.bold) == ((191, 0, 0), (76, 0, 0), (89, 0, 0))
+    inverse = board.palette.inverse
+    assert (inverse.foreground, inverse.background, inverse.bold) == ((191, 0, 0), (76, 0, 0), (89, 0, 0))
 
 
-def test_an_xterm_blinks_its_own_way():
-    assert Board(width=80, height=24, model=XTERM).palette.blink is None
+def test_the_cursor_shows_each_pixels_partner():
+    """hackerb9 (colormap/cursorblink.sh): the cursor over an image flashes each pixel's entry to
+    its partner, so red, entry 1 here, shows as entry 6's yellow."""
+    board, _ = _board()
+    board.feed_host_data(six("#5;2;100;0;0~", "0;1").encode())
+    [(_, placement, _)] = _placements(board)
+    under_cursor = placement.image.repaint(board.palette.inverse.colour_map)
+    assert under_cursor.rgba[:4] == bytes((204, 204, 51, 255))
+    assert board.palette.colour_map[1] == board.palette.inverse.colour_map[6] == (255, 0, 0)
+
+
+def test_an_xterm_has_no_colour_map_or_inverse():
+    palette = Board(width=80, height=24, model=XTERM).palette
+    assert palette.colour_map is palette.inverse is None
 
 
 def test_an_image_that_takes_the_texts_entries_recolours_the_text():

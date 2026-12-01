@@ -89,19 +89,21 @@ class PaletteDevice(Device):
         self.special_colors: dict[int, RGB] = {}  # OSC 5 special-role colours
         self.special_color_enabled: dict[int, bool] = {}  # OSC 6
         self.stack: deque[tuple] = deque(maxlen=10)  # XTPUSHCOLORS / XTPOPCOLORS, ten deep like xterm's
-        self.text_colours(self._defaults)
+        self.draw_in(self._defaults)
         for slot, rgb in self.board.palette_overrides.items():
             self._set_slot(slot, rgb)
 
-    def text_colours(self, colours: PaletteDefaults) -> None:
+    def draw_in(self, colours: PaletteDefaults) -> None:
         """Draw text, bold text and the cursor in these colours: a VT340's come from its colour map.
 
-        `blink` is None on a terminal that blinks text its own way; otherwise blinking text is
-        drawn in its colours in the other phase, reversed as reverse video says.
+        On such a terminal `colour_map` is the map and `inverse` its partners' colours, which
+        blinking text shows in its other phase (reversed as reverse video says), and the cursor
+        shows over text and images, an image's pixels painted as `image.repaint(inverse.colour_map)`.
+        Elsewhere both are None, and the terminal blinks and draws its cursor its own way.
         """
         self.generation += 1
         self.foreground, self.background, self.cursor = colours.foreground, colours.background, colours.cursor
-        self.blink = colours.blink
+        self.colour_map, self.inverse = colours.colour_map, colours.inverse
         if colours.bold:
             self.special_colors[0], self.special_color_enabled[0] = colours.bold, True
 
