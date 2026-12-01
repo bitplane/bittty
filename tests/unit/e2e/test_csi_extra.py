@@ -91,3 +91,20 @@ def test_non_numeric_csi_parameter_reads_as_absent():
     board.parser.feed("X")
 
     assert board.capture_text().splitlines()[0] == "Xine1"
+
+
+@pytest.mark.parametrize(
+    ("sequence", "top"),
+    [
+        ("\x1b[T", ""),  # SD 1
+        ("\x1b[2T", ""),  # SD 2
+        ("\x1b[0T", "top"),  # highlight mouse tracking: one parameter, zero
+        ("\x1b[1;2;3;4;5T", "top"),  # highlight mouse tracking: func ; startx ; starty ; firstrow ; lastrow
+        ("\x1b[1;2T", "top"),  # more than one parameter is never SD
+    ],
+)
+def test_csi_t_scrolls_down_only_with_one_parameter_not_zero(sequence, top):
+    """xterm 407 (CASE_TRACK_MOUSE): any other CSI T is highlight mouse tracking, which bittty does not do."""
+    board, parser = _term()
+    parser.feed("top" + sequence)
+    assert board.blitter.current_page.get_line_text(0).rstrip() == top

@@ -19,10 +19,9 @@ from .osc import OSC_HEADER, hook_osc_operation, parse_osc_operation
 GROUND_PATTERNS = {
     # A run of printable text as one match. Without this the engine fails the
     # whole alternation at every printable position; with it, bulk text is one
-    # C-speed class scan per run. Excludes C0, DEL, and the C1 characters the
-    # patterns below claim; the other C1 characters print. Every character
-    # starts some match, so the matches tile the buffer.
-    "text": r"[^\x00-\x1F\x7F\x84\x85\x88\x8D-\x90\x96-\x98\x9B\x9D-\x9F]+",
+    # C-speed class scan per run. Excludes C0, DEL and C1, which the patterns
+    # below claim. Every character starts some match, so the matches tile the buffer.
+    "text": r"[^\x00-\x1F\x7F-\x9F]+",
     # A complete CSI in one match (params, intermediates, final — the ECMA-48 byte
     # ranges are regular). Matching whole sequences here keeps the scanner in a
     # single finditer pass; the old starter below is the fallback for incomplete
@@ -38,6 +37,8 @@ GROUND_PATTERNS = {
     "pm": r"(?:\x1b\^|\x9E)",
     "sos": r"(?:\x1bX|\x98)",
     "csi": r"(?:\x1b\[|\x9B)",
+    # screen's ESC k title ST; a string only on a model that sets a title from it (SCREEN_TITLE).
+    "title": r"\x1bk",
     # SCS (charset designation) MUST precede generic ESC minis
     # G0-G3 94-character and G1-G3 96-character sets, with a designator of one final or
     # an intermediate and a final (ESC ( % 5)
@@ -47,15 +48,16 @@ GROUND_PATTERNS = {
     "ss3": r"(?:\x1bO|\x8F)",
     # ESC # n — line size / alignment (DECALN is ESC # 8). Before generic ESC minis.
     "esc_hash": r"\x1b#[0-9]",
-    # ESC % @ / ESC % G — select coding system (UTF-8). Before generic ESC minis.
-    "esc_percent": r"\x1b%[@G]",
     # ESC SP F/G — C1 transmission (S7C1T/S8C1T); ESC SP L/M/N — ANSI conformance level.
     "esc_space": r"\x1b\x20[FGLMN]",
-    # End-of-buffer guard: bare ESC, an incomplete paired starter, or an incomplete
-    # two-char prefix ( ) * + # % SP at buffer end. MUST precede the generic 'esc'
-    # alternative, or a chunk split after e.g. ESC ( is consumed as an ESC mini and
-    # the designator that arrives next chunk prints as text.
-    "trail": r"(?:\x1b(?:[\[\]P_^X()*+#%\x20]|[()*+\-./][ -/]?)?|\x90|\x9B|\x9D|\x9E|\x9F|\x98)\Z",
+    # Any other ESC with intermediates (ECMA-35: SP to /, then a final): ESC $ B designates
+    # a multibyte set, ESC % G selects UTF-8. None does anything here; each is consumed whole.
+    "esc_intermediate": r"\x1b[ -/]+[0-~]",
+    # End-of-buffer guard: bare ESC, an incomplete paired starter, or ESC and intermediates
+    # still waiting for their final. MUST precede the generic 'esc' alternative, or a chunk
+    # split after e.g. ESC ( is consumed as an ESC mini and the designator that arrives next
+    # chunk prints as text.
+    "trail": r"(?:\x1b(?:[\[\]P_^X]|[ -/]+)?|\x90|\x9B|\x9D|\x9E|\x9F|\x98)\Z",
     # Generic simple ESC minis (not starters for paired strings)
     # excludes [, ], P, _, ^, X, and ST (\)
     "esc": r"\x1b[^][P_^XO\x1b]",  # a stray ESC \ (ST) is one of these: it does nothing
@@ -66,6 +68,8 @@ GROUND_PATTERNS = {
     "ctrl": r"[\x00-\x06\x08-\x1A\x1C-\x1F\x7F]",
     # Raw 8-bit C1 format/area controls: IND NEL HTS RI SPA EPA.
     "c1_ctrl": r"[\x84\x85\x88\x8d\x96\x97]",
+    # Any other C1 character, a stray ST among them: xterm 407 does nothing with it.
+    "c1_other": r"[\x80-\x9F]",
     "bel": r"\x07",
 }
 
@@ -124,6 +128,7 @@ _STRING_OPERATIONS = {
     "apc": parse_apc_operation,
     "pm": lambda content, raw: Operation("PM", (content,), raw),
     "sos": lambda content, raw: Operation("SOS", (content,), raw),
+    "title": lambda content, raw: Operation("SCREEN_TITLE", (content,), raw),
 }
 # The strings whose header may hook a function: their header's pattern, and what it hooks.
 _HOOKS = {"dcs": (DCS_HEADER, hook_dcs_operation), "osc": (OSC_HEADER, hook_osc_operation)}
@@ -155,12 +160,13 @@ _TOKEN_OPERATIONS = {
     "ss2": lambda data: Operation("SS2", raw=data),
     "ss3": lambda data: Operation("SS3", raw=data),
     "esc": lambda data: parse_escape_operation(data) or Operation("ESC", raw=data),
+    "title": lambda data: Operation("ESC", raw=data),  # ESC k on a model without screen's titles
     "esc_charset": parse_charset_operation,
     "esc_hash": lambda data: parse_hash_operation(data) or Operation("ESC_HASH", (data[2],), data),
     "esc_space": lambda data: Operation(*_ESC_SPACE_OPS[data[2]], data),
-    # ESC % @ / ESC % G select the coding system; bittty is always Unicode, so it does nothing.
-    "esc_percent": lambda data: None,
+    "esc_intermediate": lambda data: None,  # ESC % G (UTF-8) among them: bittty is always Unicode
     "esc_esc": lambda data: None,  # the second ESC begins the sequence again
+    "c1_other": lambda data: None,
 }
 
 
@@ -198,6 +204,7 @@ class Parser:
         # REP repeats only a graphic character printed immediately before it (xterm), so
         # every other token, even one that does nothing, makes the blitter forget it.
         self._printed = sink.blitter
+        self.screen_titles = "SCREEN_TITLE" in self._registry  # ESC k begins a string
         self.vt52 = False  # DECANM reset: the VT52 grammar replaces the ANSI one
 
     # ---- internal helpers ----
@@ -265,7 +272,7 @@ class Parser:
                         self.pos = end
                         continue
 
-                    if kind in PAIRED:
+                    if kind in PAIRED or (kind == "title" and self.screen_titles):
                         # enter a paired sequence; keep starter in buffer
                         self.mode = kind
                         self._set_seq_bounds(self.pos)

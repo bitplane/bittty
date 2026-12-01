@@ -159,9 +159,12 @@ from .options import (
     DEC_USER_KEYS,
     EDITING,
     KITTY_KEYBOARD,
+    KITTY_POINTER_SHAPES,
+    KONSOLE_CURSOR,
     LINUX_SETTERM,
     LOCATOR_PORT,
     NO_PRINTER,
+    SCREEN_TITLE,
     VT510_COMM_PORTS,
     VT510_PRINTER_PORT,
     XTERM_EXTRAS,
@@ -498,6 +501,8 @@ BITTTY = Model(
             DEC_KEY_MEMORY,
             DEC_EXTENDED_CPR,
             LINUX_SETTERM,
+            KITTY_POINTER_SHAPES,
+            KONSOLE_CURSOR,
         }
     ),
     modes=Repertoire(
@@ -695,6 +700,7 @@ SCREEN = Model(
     modes=Repertoire(SCREEN_MODES),
     color_depth="256",
     keymap=SCREEN_KEYMAP,
+    control_capabilities=EDITING | {SCREEN_TITLE},
     colours_from_venue=True,
 )
 
@@ -707,6 +713,7 @@ TMUX = Model(
     da3_response=None,
     color_depth="256",
     keymap=TMUX_KEYMAP,
+    control_capabilities=EDITING | {SCREEN_TITLE},
     modes=Repertoire(
         TMUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
     ),  # Alt/Meta is always an ESC prefix
@@ -754,7 +761,7 @@ KITTY = Model(
     da3_response=None,
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
-    control_capabilities=EDITING | {KITTY_KEYBOARD},
+    control_capabilities=EDITING | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES},
     reflows=True,
     modes=Repertoire(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})

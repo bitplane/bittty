@@ -186,10 +186,23 @@ class PaletteDevice(Device):
             self.roles[role] = rgb
 
     def special_color_enable(self, operation: Operation) -> None:
-        """OSC 6 — enable or disable a special colour."""
-        index, _, value = operation.args[0].partition(";")
-        if index.isdigit() and int(index) < len(SPECIAL_ROLES):
-            self.enabled[SPECIAL_ROLES[int(index)]] = value not in ("0", "")
+        """OSC 6 — which ; value pairs, each enabling (not 0) or disabling a special colour.
+
+        As xterm 407's misc.c reads them: an empty field is 0, and the first that is not a
+        number, or an empty last field, ends them (so iTerm2's OSC 6 ; 1 ; bg ; ... does nothing).
+        """
+        fields = operation.args[0].split(";")
+        numbers = []
+        for n, field in enumerate(fields):
+            if field.isascii() and field.isdigit():
+                numbers.append(int(field))
+            elif field or n == len(fields) - 1:
+                break
+            else:
+                numbers.append(0)
+        for which, value in zip(numbers[::2], numbers[1::2]):
+            if which < len(SPECIAL_ROLES):
+                self.enabled[SPECIAL_ROLES[which]] = value != 0
 
     def dynamic_colors(self, number: int, data: str) -> None:
         """OSC 10-19 — set, or (spec == '?') query, dynamic colour number and the ones after it."""

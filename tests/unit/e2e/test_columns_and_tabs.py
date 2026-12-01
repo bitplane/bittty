@@ -1,5 +1,7 @@
 """DECIC/DECDC column edits, HPB/VPB position-backward, and CTC/DECST8C tab control."""
 
+import pytest
+
 from bittty import Board, MemoryConnection
 
 
@@ -120,3 +122,11 @@ def test_decscpp_reports_changed_dimensions_to_the_pty():
     board.parser.feed("\x1b[132$|")
 
     assert board.host.connection.resizes == [(3, 132)]
+
+
+@pytest.mark.parametrize("parameter", ["1", "2", "4"])
+def test_tab_clear_does_nothing_but_0_and_3(parameter):
+    """xterm 407: TBC 1, 2 and 4 leave the stop under the cursor."""
+    board, parser = _term(width=20)
+    parser.feed(f"\x1b[9G\x1b[{parameter}g")
+    assert 8 in board.cursor.tab_stops

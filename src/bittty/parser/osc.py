@@ -43,16 +43,26 @@ def clipboard(data: str) -> tuple:
     return (selection, payload)
 
 
+# ConEmu numbers its OSC 9 commands 1 to 12 (progress is 4, the working directory 9), and
+# Windows Terminal takes them from it; iTerm2's OSC 9 is a notification's text.
+_CONEMU = re.compile(r"(?:[1-9]|1[0-2])(?:;|$)")
+
+
+def iterm2_notification(data: str) -> tuple | None:
+    """OSC 9 ; text — unless it is one of ConEmu's commands, which are not notifications."""
+    return None if _CONEMU.match(data) else (data,)
+
+
 def kitty_notification(data: str) -> tuple:
     """OSC 99 ; metadata ; payload."""
     _, _, body = data.partition(";")
     return (body or data,)
 
 
-def rxvt_notification(data: str) -> tuple:
-    """OSC 777 ; notify ; title ; body."""
+def rxvt_notification(data: str) -> tuple | None:
+    """OSC 777 ; notify ; title ; body. Its other commands (VTE's precmd, preexec, container) are not notifications."""
     parts = data.split(";")
-    return ("; ".join(parts[1:]) if len(parts) >= 3 and parts[0] == "notify" else data,)
+    return ("; ".join(parts[1:]),) if len(parts) >= 3 and parts[0] == "notify" else None
 
 
 def _numbered(number: int):
@@ -76,7 +86,7 @@ DYNAMIC_COLORS = {  # xterm's dynamic colours: the palette's roles (bittty.palet
     19: "highlight_foreground",  # selection foreground
 }
 
-# number -> (operation name, text decoder).
+# number -> (operation name, text decoder). A decoder returns None for text its command does not take.
 OSC_COMMANDS = {
     0: ("SET_ICON_AND_WINDOW_TITLE", text),
     1: ("SET_ICON_TITLE", text),
@@ -86,7 +96,7 @@ OSC_COMMANDS = {
     6: ("OSC_SPECIAL_COLOR_ENABLE", text),  # n ; 0|1 — enable or disable a special colour
     7: ("OSC_CWD", text),  # the working directory, as a file:// URI
     8: ("OSC_HYPERLINK", hyperlink),
-    9: ("OSC_NOTIFY", text),  # iTerm2 desktop notification
+    9: ("OSC_NOTIFY", iterm2_notification),  # iTerm2 desktop notification
     **{number: ("OSC_DYNAMIC_COLOR", _numbered(number)) for number in DYNAMIC_COLORS},
     22: ("OSC_POINTER_SHAPE", text),  # the mouse pointer's shape
     50: ("OSC_FONT", text),  # set or query the font
@@ -107,8 +117,8 @@ def parse_osc_operation(content: str, raw: str) -> Operation:
         command = int(number)
     except ValueError:
         return Operation("OSC_INVALID", (content,), raw)
-    row = OSC_COMMANDS.get(command)
-    if row is None:
+    name, decode = OSC_COMMANDS.get(command, (None, None))
+    args = decode(data) if decode is not None else None
+    if args is None:
         return Operation("OSC_UNHANDLED", (command, data), raw)
-    name, decode = row
-    return Operation(name, decode(data), raw)
+    return Operation(name, args, raw)

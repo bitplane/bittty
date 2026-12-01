@@ -114,7 +114,6 @@ CSI_CONTROLS = {
     ("", "M"): ("DL", count),  # Delete Lines
     ("", "P"): ("DCH", count),  # Delete Characters
     ("", "S"): ("SU", count),  # Scroll Up
-    ("", "T"): ("SD", default(1)),  # Scroll Down
     ("", "U"): ("NP", count),  # Next Page
     ("", "V"): ("PP", count),  # Preceding Page
     ("", "W"): ("CTC", ps),  # Cursor Tabulation Control
@@ -146,13 +145,14 @@ CSI_CONTROLS = {
     ("?", "h"): ("DECSET", modes(True, True)),  # DEC Private Mode Set
     ("?", "i"): ("DECMC", ps),  # Media Copy (DEC)
     ("?", "l"): ("DECRST", modes(False, True)),  # DEC Private Mode Reset
-    ("?", "m"): ("XTQMODKEYS", default(None)),  # query a key-modifier option
+    ("?", "m"): ("XTQMODKEYS", listed),  # query key-modifier options
     ("?", "r"): ("XTRESTORE", listed),  # restore DEC private modes
     ("?", "s"): ("XTSAVE", listed),  # save DEC private modes
     ("?", "u"): ("KITTY_QUERY", none),  # kitty keyboard: query flags
     # --- xterm and kitty (> < =) ---
     (">", "c"): ("DA2", ps),  # Secondary Device Attributes
     (">", "f"): ("XTFMTKEYS", listed),  # set key-format options
+    (">", "g"): ("XTQFMTKEYS", listed),  # query key-format options
     (">", "m"): ("XTMODKEYS", listed),  # set key-modifier options
     (">", "p"): ("XTSMPOINTER", listed),  # pointer mode
     (">", "q"): ("XTVERSION", ps),  # report terminal name and version
@@ -239,7 +239,21 @@ CSI_REQUESTS = {
 }
 
 
+def _scroll_down_or_highlight(params):
+    """xterm: CSI T with one parameter, not zero, scrolls down; any other is highlight mouse tracking."""
+    if len(params) > 1 or params == [0]:
+        return ("XTHIMOUSE", listed)  # func ; startx ; starty ; firstrow ; lastrow
+    return ("SD", count)  # Scroll Down
+
+
+# Controls whose operation depends on how many parameters they have: (prefix, final) -> chooser.
+CSI_CHOSEN = {("", "T"): _scroll_down_or_highlight}
+
+
 def _row(prefix: str, final: str, params):
+    chooser = CSI_CHOSEN.get((prefix, final))
+    if chooser is not None:
+        return chooser(params)
     return CSI_CONTROLS.get((prefix, final)) or CSI_REQUESTS.get((prefix, final), {}).get(param(params, 0, 0))
 
 
@@ -257,8 +271,8 @@ def parse_csi_operation(raw: str) -> Operation | None:
     params, prefix, final = parsed
     if (prefix, final) == ("", "m"):  # SGR reads the raw text itself: colours have sub-parameters
         return Operation("SGR", parse_sgr_with_reset(raw), raw)
-    # A ? marker on a control with no DEC private form is ignored: CSI ? 1 @ is ICH.
-    row = _row(prefix, final, params) or (_row("", final, params) if prefix == "?" else None)
+    # A control with no row is nothing: xterm 407 acts on no CSI ? but those above, so CSI ? 3 g is not TBC.
+    row = _row(prefix, final, params)
     if row is None:
         return None
     name, decode = row

@@ -46,9 +46,25 @@ def test_xtqmodkeys_reports_each_resource(setup, replies):
     assert [query(board, wire, resource) for resource in range(8)] == [f"\x1b[>{reply}m" for reply in replies]
 
 
-def test_xtqmodkeys_ignores_resources_xterm_does_not_have():
+def test_xtqmodkeys_answers_each_parameter_and_an_unknown_resource_with_65535():
+    """xterm 407: CSI ? 8 ; m ; 1 ; 4 m answers four times; an absent or unknown value is DEFAULT, sent unsigned."""
     board, wire = driver()
-    assert query(board, wire, 8) == ""
+    board.feed_host_data(b"\x1b[?8m\x1b[?m\x1b[?1;4m")
+    assert wire.data == ["\x1b[>8;65535m", "\x1b[>65535;65535m", "\x1b[>1;2m", "\x1b[>4;0m"]
+
+
+def test_xtqfmtkeys_answers_in_xtfmtkeys_form():
+    """xterm 407: CSI > Pp g, whose reply restores the format (ctlseqs gives CSI ? Pp g; the parse table does not)."""
+    board, wire = driver("\x1b[>4;1f\x1b[>1;3f")
+    board.feed_host_data(b"\x1b[>0;1;4;5;8g\x1b[>g")
+    assert "".join(wire.data) == "\x1b[>0;0f\x1b[>1;3f\x1b[>4;1f\x1b[>5;0f\x1b[>8;65535f\x1b[>65535;65535f"
+
+
+def test_a_private_tab_clear_is_nothing_on_xterm():
+    """CSI ? g is in no parse table of xterm 407's: not TBC, and not answered."""
+    board, wire = driver()
+    board.feed_host_data(b"\x1b[9G\x1b[?0g\x1b[?3g")
+    assert wire.data == [] and 8 in board.cursor.tab_stops
 
 
 def test_query_is_not_sgr_on_a_terminal_without_modifier_resources():

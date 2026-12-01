@@ -13,7 +13,7 @@ import base64
 from typing import TYPE_CHECKING
 
 from .. import constants
-from ..options import LINUX_SETTERM
+from ..options import KITTY_POINTER_SHAPES, KONSOLE_CURSOR, LINUX_SETTERM
 from ..operations import param
 from ..present import (
     Bell,
@@ -37,6 +37,51 @@ if TYPE_CHECKING:
 # The linux console's power-on tone and cursor blink (vt.c).
 _BELL_HZ, _BELL_MS, _CURSOR_BLINK_MS = 750, 125, 200
 
+# kitty's pointer shapes (screen.c, change_pointer_shape): the CSS names, and the X cursor names
+# it takes for them. A query answers 1 only for a CSS name.
+_CSS_POINTERS = (
+    "default text pointer help wait progress crosshair cell vertical-text move e-resize ne-resize nw-resize"
+    " n-resize se-resize sw-resize s-resize w-resize ew-resize ns-resize nesw-resize nwse-resize zoom-in"
+    " zoom-out alias copy not-allowed no-drop grab grabbing"
+).split()
+_POINTERS = {name: name for name in _CSS_POINTERS} | {
+    **dict.fromkeys(("left_ptr", "arrow"), "default"),
+    **dict.fromkeys(("xterm", "ibeam", "beam"), "text"),
+    **dict.fromkeys(("pointing_hand", "hand2", "hand"), "pointer"),
+    **dict.fromkeys(("question_arrow", "whats_this"), "help"),
+    **dict.fromkeys(("clock", "watch"), "wait"),
+    **dict.fromkeys(("half-busy", "left_ptr_watch"), "progress"),
+    "tcross": "crosshair",
+    **dict.fromkeys(("plus", "cross"), "cell"),
+    **dict.fromkeys(("fleur", "pointer-move"), "move"),
+    "right_side": "e-resize",
+    "top_right_corner": "ne-resize",
+    "top_left_corner": "nw-resize",
+    "top_side": "n-resize",
+    "bottom_right_corner": "se-resize",
+    "bottom_left_corner": "sw-resize",
+    "bottom_side": "s-resize",
+    "left_side": "w-resize",
+    **dict.fromkeys(("sb_h_double_arrow", "split_h"), "ew-resize"),
+    **dict.fromkeys(("sb_v_double_arrow", "split_v"), "ns-resize"),
+    **dict.fromkeys(("size_bdiag", "size-bdiag"), "nesw-resize"),
+    **dict.fromkeys(("size_fdiag", "size-fdiag"), "nwse-resize"),
+    "zoom_in": "zoom-in",
+    "zoom_out": "zoom-out",
+    "dnd-link": "alias",
+    "dnd-copy": "copy",
+    **dict.fromkeys(("forbidden", "crossed_circle"), "not-allowed"),
+    "dnd-no-drop": "no-drop",
+    **dict.fromkeys(("openhand", "hand1"), "grab"),
+    **dict.fromkeys(("closedhand", "dnd-none"), "grabbing"),
+}
+# What kitty's query answers for its special names: its default options, the I-beam and the arrow.
+_POINTER_SETTINGS = {"__default__": "text", "__grabbed__": "default"}
+_POINTER_STACK = 16  # kitty keeps 16 shapes for each screen, dropping the oldest
+
+# Konsole's OSC 50 cursor shapes (Enum::CursorShapeEnum): block, I-beam, underline; as DECSCUSR's blinking style.
+_KONSOLE_CURSORS = {0: 1, 1: 5, 2: 3}
+
 
 class ConsoleDevice(Device):
     """Keeps the window, bell, answerback and desktop registers, and answers for them."""
@@ -49,6 +94,7 @@ class ConsoleDevice(Device):
         self.clipboard: dict[str, str] = {}  # OSC 52 selections
         self.cwd: str = ""  # OSC 7 reported working directory
         self.pointer_shape: str = ""  # OSC 22 mouse-pointer shape
+        self._pointers: tuple[list[str], list[str]] = ([], [])  # kitty: a stack of shapes for each screen
         self.font: str = ""  # OSC 50 font selection
         # XTWINOPS window state; a windowing terminal actuates these.
         self.window_iconified: bool = False
@@ -78,6 +124,10 @@ class ConsoleDevice(Device):
             "OSC_POINTER_SHAPE": self.handle_pointer_shape,
             "OSC_FONT": self.handle_font,
         }
+        if KITTY_POINTER_SHAPES in board.model.provides:
+            self.handlers["OSC_POINTER_SHAPE"] = self.kitty_pointer_shape
+        if KONSOLE_CURSOR in board.model.provides:
+            self.handlers["OSC_FONT"] = self.konsole_profile
         self.volumes = board.model.bell_volumes
         if self.volumes:
             self.handlers["DECSWBV"] = lambda op: self.set_bell_volume("warning_bell_volume", op.args[0])
@@ -180,6 +230,63 @@ class ConsoleDevice(Device):
         """OSC 22 — the requested mouse-pointer shape."""
         self.pointer_shape = operation.args[0]
         self.board.present(PointerShapeChanged(self.pointer_shape))
+
+    def kitty_pointer_shape(self, operation: Operation) -> None:
+        """OSC 22, kitty's: > pushes names, < pops one, = (or no operator) sets the top, ? asks about names.
+
+        Each screen has its own stack; the pointer is the top of the active screen's, or the chrome's own.
+        """
+        text = operation.args[0]
+        op, names = (text[0], text[1:]) if text[:1] in ("<", ">", "=", "?") else ("=", text)
+        stack = self._pointers[self.board.blitter.in_alt_screen]
+        if op == "?":
+            settings = {**_POINTER_SETTINGS, "__current__": (stack[-1] if stack else "") or "0"}
+            answers = ("1" if name in _CSS_POINTERS else settings.get(name, "0") for name in names.split(","))
+            self.board.reply(f"\x1b]22;{','.join(answers)}\x1b\\")
+            return
+        if op == "<":
+            del stack[-1:]
+        else:
+            for name in names.split(","):
+                shape = _POINTERS.get(name, "" if not name else None)  # an empty name is the chrome's own
+                if shape is None or (op == ">" and not name):
+                    continue  # kitty logs a name it does not know, and pushes no empty one
+                if op == ">" or not stack:
+                    del stack[: max(0, len(stack) + 1 - _POINTER_STACK)]
+                    stack.append(shape)
+                else:
+                    stack[-1] = shape
+        self.show_pointer()
+
+    def show_pointer(self) -> None:
+        """Present the active screen's pointer shape (kitty's), if it changed."""
+        if KITTY_POINTER_SHAPES not in self.board.model.provides:
+            return  # xterm's one shape does not change with the screen
+        stack = self._pointers[self.board.blitter.in_alt_screen]
+        shape = stack[-1] if stack else ""
+        if shape != self.pointer_shape:
+            self.pointer_shape = shape
+            self.board.present(PointerShapeChanged(shape))
+
+    def reset(self, hard: bool = True) -> None:
+        """kitty empties its pointer stacks at RIS and DECSTR."""
+        for stack in self._pointers:
+            stack.clear()
+        self.show_pointer()
+
+    def konsole_profile(self, operation: Operation) -> None:
+        """OSC 50, Konsole's: CursorShape=n and BlinkingCursorEnabled=b change the cursor, each from the
+        default (DECSCUSR 0's blinking block) unless given. Anything else is xterm's font."""
+        items = dict(item.partition("=")[::2] for item in operation.args[0].split(";"))
+        if "CursorShape" not in items and "BlinkingCursorEnabled" not in items:
+            self.handle_font(operation)
+            return
+        shape = items.get("CursorShape", "0")[:1]
+        style = _KONSOLE_CURSORS.get(int(shape) if shape.isdigit() else 0, 1)
+        blinking = items.get("BlinkingCursorEnabled", "true").lower()
+        if blinking in ("false", "0"):
+            style += 1  # DECSCUSR's steady form of the shape
+        self.board.cursor.set_cursor_style(style)
 
     def handle_font(self, operation: Operation) -> None:
         """OSC 50 — set the font, or answer a query (data == '?') with the current one."""

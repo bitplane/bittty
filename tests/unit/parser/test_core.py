@@ -207,12 +207,20 @@ def test_discarded_osc_payload_cannot_become_linux_palette_command(board, payloa
     assert board.capture_text() == "visible"
 
 
-@pytest.mark.parametrize("chunks", [["a\x81b\x9cc"], ["a\x81", "b\x9c", "c"], ["a\x81\x1b", "[Cb\x9c\x1b", "[Cc"]])
-def test_c1_characters_with_no_meaning_print(board, chunks):
-    """Only the C1 controls bittty acts on are controls; the rest, a stray ST among them, print."""
+@pytest.mark.parametrize(
+    ("chunks", "text"),
+    [
+        (["a\x81b\x9cc"], "abc"),
+        (["a\x81", "b\x9c", "c"], "abc"),
+        (["a\x81\x1b", "[Cb\x9c\x1b", "[Cc"], "a b c"),
+        (["a\x80\x83\x86\x87\x89\x8a\x8c\x91\x99\x9ab"], "ab"),
+    ],
+)
+def test_c1_characters_with_no_meaning_do_nothing(board, chunks, text):
+    """xterm 407 in UTF-8: U+0080 to U+009F that are no control it knows, a stray ST among them, take no cell."""
     for chunk in chunks:
         board.parser.feed(chunk)
-    assert board.capture_text().replace(" ", "") == "a\x81b\x9cc"
+    assert board.capture_text() == text and board.cursor.x == len(text)
 
 
 def test_vt52_escape_split_across_chunks(board):

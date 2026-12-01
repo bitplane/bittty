@@ -356,10 +356,10 @@ class CursorDevice(Device):
             self.x = max(left, self.previous_tab_stop())
 
     def clear_tab_stop(self, mode: int) -> None:
-        """TBC — clear the tab stop at the cursor (0) or all tab stops (3)."""
+        """TBC — clear the tab stop at the cursor (0) or all tab stops (3); xterm 407 does nothing for others."""
         if mode == 3:
             self.tab_stops.clear()
-        else:
+        elif mode == 0:
             self.tab_stops.discard(self.x)
 
     def tab_control(self, mode: int) -> None:

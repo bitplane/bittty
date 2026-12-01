@@ -58,6 +58,9 @@ DEC_UPSS = "dec.upss"  # DECAUPSS: the host assigns the user-preferred supplemen
 XTERM_EXTRAS = "xterm.extras"  # title modes, pointer mode and XTREPORTSGR
 XTERM_MODIFY_KEYS = "xterm.modify-keys"  # key modifier resources beyond modifyOtherKeys, and their query
 LINUX_SETTERM = "linux.setterm"  # CSI Ps ; Pn ]: the console's hardware registers (blanking, bell tone, colours)
+SCREEN_TITLE = "screen.title"  # ESC k title ST: screen's window title, which tmux takes too
+KITTY_POINTER_SHAPES = "kitty.pointer-shapes"  # OSC 22 with operators: a stack of pointer shapes for each screen
+KONSOLE_CURSOR = "konsole.cursor"  # OSC 50 ; CursorShape=n: Konsole's profile change of the cursor
 
 
 @dataclass(frozen=True)

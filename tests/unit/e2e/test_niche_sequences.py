@@ -36,6 +36,13 @@ def test_selective_erase_keeps_protected_characters():
     assert "gone" not in line  # unprotected text erased
 
 
+def test_selective_erase_of_saved_lines_leaves_the_screen():
+    """xterm 407: DECSED 3, like ED 3, erases the saved lines and nothing on the screen."""
+    board, parser, _ = _driver()
+    parser.feed("text\x1b[?3J")
+    assert board.blitter.current_page.get_line_text(0).startswith("text")
+
+
 def test_decudk_redefines_a_function_key():
     board, parser, transport = _driver()
     # DECUDK: define key 17 (F6) to send "HELLO"; St is the hex of the string.

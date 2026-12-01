@@ -71,6 +71,11 @@ _KEYPAD_KEYS = KEYPAD_LEGACY | {"kp_tab": "Tab", "kp_space": "Space"}
 _DISALLOWED_PASTE = str.maketrans(dict.fromkeys("\b\x7f\x05\x04\x1b\x00", " "))
 
 
+def _unsigned(number: int | None) -> int:
+    """A reply's parameter as xterm sends it: its DEFAULT, -1, in 16 unsigned bits."""
+    return 0xFFFF if number is None else number
+
+
 def _x_control(char: str) -> str:
     """What Ctrl makes of a character in X: '@'-'~' become C0, a few aliases too, the rest are unchanged."""
     code = ord(char)
@@ -112,8 +117,9 @@ class KeyboardDevice(Device):
             "XTMODKEYS": lambda op: self.modify_keys.set(op.args[0]),
         }
         if XTERM_MODIFY_KEYS in board.model.provides:
-            self.handlers["XTQMODKEYS"] = self.report_modify_keys
+            self.handlers["XTQMODKEYS"] = lambda op: self._report_resources(self.modify_keys, op.args[0], "m")
             self.handlers["XTFMTKEYS"] = lambda op: self.format_keys.set(op.args[0])
+            self.handlers["XTQFMTKEYS"] = lambda op: self._report_resources(self.format_keys, op.args[0], "f")
         if DEC_USER_KEYS in board.model.provides:
             self.handlers["DECUDK"] = lambda op: self.user_keys.load(*op.args)
             self.handlers["DSR_USER_KEYS"] = self.report_user_keys
@@ -164,11 +170,14 @@ class KeyboardDevice(Device):
         """xterm modifyOtherKeys level (0/1/2)."""
         return self.modify_keys[MODIFY_OTHER_KEYS]
 
-    def report_modify_keys(self, operation: Operation) -> None:
-        """XTQMODKEYS (CSI ? Pp m) — answer in XTMODKEYS form, so the reply restores the setting."""
-        resource = operation.args[0]
-        if resource in self.modify_keys.settable:
-            self.board.reply(f"{constants.ESC}[>{resource};{self.modify_keys[resource]}m")
+    def _report_resources(self, resources: KeyResources, asked: tuple, final: str) -> None:
+        """XTQMODKEYS (CSI ? Pp m) and XTQFMTKEYS (CSI > Pp g): each answered in the form that sets it.
+
+        As xterm 407 does, an absent parameter or a resource it lacks is DEFAULT (-1), sent as an unsigned 16 bits.
+        """
+        for resource in asked or (None,):
+            value = resources[resource] if resource in resources.settable else None
+            self.board.reply(f"{constants.ESC}[>{_unsigned(resource)};{_unsigned(value)}{final}")
 
     def _extended_key(self, code: int, mods: KeyModifiers, resource: int) -> str | bytes:
         return self.board.c1(extended_key(code, xterm_modifier(mods), self.format_keys[resource]))

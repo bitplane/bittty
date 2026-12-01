@@ -515,15 +515,20 @@ class Blitter(Device):
             self.current_page.set_cell(owner, y, " ", self.board.style.background())
 
     def selective_erase_display(self, mode: int) -> None:
-        """DECSED — erase in display, leaving DECSCA-protected characters."""
+        """DECSED — erase in display, leaving DECSCA-protected characters; 3 erases the saved lines, as ED 3 does."""
+        if mode == constants.ERASE_SAVED_LINES:
+            self.clear_screen(mode)
+            return
         self.board.cursor.cancel_pending_wrap()
         cx, cy, w, h = self.board.cursor.x, self.board.cursor.y, self.width, self.rows
         if mode == constants.ERASE_FROM_CURSOR_TO_END:
             rows = [(cx, w, cy)] + [(0, w, y) for y in range(cy + 1, h)]
         elif mode == constants.ERASE_FROM_START_TO_CURSOR:
             rows = [(0, w, y) for y in range(cy)] + [(0, cx + 1, cy)]
-        else:  # ERASE_ALL
+        elif mode == constants.ERASE_ALL:
             rows = [(0, w, y) for y in range(h)]
+        else:
+            return
         for x0, x1, y in rows:
             for x in range(x0, x1):
                 self._selective_clear(x, y)
@@ -682,6 +687,7 @@ class Blitter(Device):
             self.in_alt_screen = False
         if changed:
             self.board.modes.reconcile(tell_mouse_capture)
+            self.board.console.show_pointer()
 
     def alignment_test(self) -> None:
         """Fill the screen with 'E' characters for alignment testing."""

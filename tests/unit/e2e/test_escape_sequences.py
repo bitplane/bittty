@@ -1,3 +1,5 @@
+import pytest
+
 from bittty.constants import BEL, ESC
 
 
@@ -139,3 +141,26 @@ def test_decrc_restore_cursor(board):
     # Should be back at saved position
     assert board.cursor.y == 4  # 0-indexed from line 5
     assert board.cursor.x == 14  # 0-indexed from column 15
+
+
+@pytest.mark.parametrize(
+    "sequence",
+    [
+        "\x1b$B",  # ISO-2022-JP: designate JIS X 0208 to G0
+        "\x1b$(D",  # designate JIS X 0212 to G0: two intermediates
+        "\x1b&@",  # ISO-2022-JP: announce a revision
+        "\x1b#A",  # ESC # with a final that is no line size
+        "\x1b%8",  # select a coding system bittty does not know
+        "\x1b Z",  # ESC SP with a final that is no conformance level
+    ],
+)
+def test_an_escape_sequence_with_intermediates_is_consumed_whole(board, sequence):
+    """ECMA-35: ESC, intermediates (SP to /), a final (0 to ~). One bittty does not know does nothing."""
+    board.parser.feed(f"a{sequence}b")
+    assert board.blitter.current_page.get_line_text(0).rstrip() == "ab"
+
+
+def test_intermediates_cut_off_at_the_end_of_a_chunk_wait_for_their_final(board):
+    board.parser.feed("a\x1b$(")
+    board.parser.feed("Db")
+    assert board.blitter.current_page.get_line_text(0).rstrip() == "ab"

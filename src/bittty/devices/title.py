@@ -6,7 +6,7 @@ import re
 from collections import deque
 from typing import TYPE_CHECKING
 
-from ..options import XTERM_EXTRAS
+from ..options import SCREEN_TITLE, XTERM_EXTRAS
 from ..present import TitleChanged
 from .base import Device
 
@@ -32,6 +32,8 @@ class TitleDevice(Device):
         # xterm title modes: set in hex, query in hex, set in UTF-8, query in UTF-8. The UTF-8
         # pair changes nothing here: bittty's labels are always Unicode.
         self.modes = [False] * 4
+        if SCREEN_TITLE in board.model.provides:  # the parser reads ESC k as a string when this is here
+            self.handlers["SCREEN_TITLE"] = lambda op: self.set_title(op.args[0])
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["XTSMTITLE"] = lambda op: self._set_modes(op.args[0], True)
             self.handlers["XTRMTITLE"] = lambda op: self._set_modes(op.args[0], False)

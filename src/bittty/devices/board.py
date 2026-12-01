@@ -264,6 +264,7 @@ class Board:
         self.graphics.reset(hard=hard)
         self.kitty_graphics.reset(hard=hard)
         self.iterm2.reset(hard=hard)
+        self.console.reset(hard=hard)
         self.charset.reset()
         if hard:
             self.mouse.reset()

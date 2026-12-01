@@ -147,21 +147,12 @@ def test_parse_byte_csi_param_intermediate(board):
     assert final == "p"
 
 
-def test_parse_byte_csi_intermediate_param_final(board):
-    """Test CSI_INTERMEDIATE with parameter and final byte."""
-    parser = board.parser
-
-    # Put some text at cursor position first
+def test_a_private_marker_on_a_control_with_no_private_form_is_nothing(board):
+    """xterm 407's CSI ? table goes to ground for @: CSI ? 1 ; 2 @ is not ICH."""
     board.blitter.write_text("ABC")
-    board.cursor.x = 1  # Move cursor to position 1 (between A and B)
-
-    # Send ICH (Insert Character) command: ESC [ ? 1 ; 2 @
-    # Should insert 1 blank character at cursor position
-    parser.feed("\x1b[?1;2@")
-
-    # Verify that a space was inserted at position 1
-    line_text = board.blitter.current_page.get_line_text(0).rstrip()
-    assert line_text == "A BC"  # Space inserted between A and BC
+    board.cursor.x = 1
+    board.parser.feed("\x1b[?1;2@")
+    assert board.blitter.current_page.get_line_text(0).rstrip() == "ABC"
 
 
 def test_csi_params_with_sub_parameters(board):
