@@ -19,6 +19,7 @@ import shutil
 import signal
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 
 from ..devices.board import Board
 from ..image import Band, Placement
@@ -29,7 +30,7 @@ from ..style import Style
 from ..video import Cell, render_cells
 from .base import Terminal
 from .colors import REDUCED, in_palette, reduce_cells
-from .probe import REPLIES, REPLY, probe_caps
+from .probe import COLOUR_QUERY, REPLIES, REPLY, parse_colours, probe_caps
 from .raster import HALF_BLOCKS, composite
 from .scrollback import Scrollback
 
@@ -73,6 +74,7 @@ _PASTE_END = "\x1b[201~"
 _PAGE_VIEW = re.compile(r"\x1b\[([56]);2(?::([123]))?~")  # Shift+PageUp/PageDown; :3 is a release
 _TEXT_RUN = re.compile(r"[^\x00-\x1f\x7f-\x9f]+|[\x00-\x1f\x7f-\x9f]+")
 _KEYBOARD_REPLY = re.compile(REPLIES["keyboard"])
+_SCHEME_REPLY, _COLOUR_REPLY, _DA1_REPLY = (re.compile(REPLIES[name]) for name in ("scheme", "colour", "da1"))
 
 
 class StdioTerminal(Terminal):
@@ -128,6 +130,7 @@ class StdioTerminal(Terminal):
         self.dirty = False  # the screen changed; the run loop repaints on its tick
         self.next_frame = 0.0  # the loop's clock when it may paint again
         self.reverse_screen = False  # DECSCNM, drawn here when the palette is
+        self.recolouring: list[str] | None = None  # the venue's colours being asked again, as they come
         self.phase = 0  # of blinking: 0 as the text is, 1 its other phase
         self._repaint: set[int] = set()  # rows to paint though unchanged: blinking, or the cursor's
         self._palette_seen: int | None = None  # the palette's generation last drawn in
@@ -257,7 +260,12 @@ class StdioTerminal(Terminal):
                 self.old_termios = None
         # ?1004: the host reports focus in/out (CSI I / CSI O) — drives our own
         # software cursor and is forwarded to a child that enabled 1004 itself.
-        print("\033[?5;12;2004s\033[?2004h\033[?5l\033[?12l\033[?25l\033[?1004h\033[2J\033[H", end="", flush=True)
+        # ?2031: the host says when its own colours change, and they are asked for again.
+        print(
+            "\033[?5;12;2004;2031s\033[?2004h\033[?5l\033[?12l\033[?25l\033[?1004h\033[?2031h\033[2J\033[H",
+            end="",
+            flush=True,
+        )
         self.on_mouse_capture(self.child_mouse_mode)
 
     def restore_terminal(self) -> None:
@@ -275,7 +283,7 @@ class StdioTerminal(Terminal):
             termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, self.old_termios)
         # 0q: DECLL has no save/restore analogue, so extinguish the LEDs rather
         # than leak the child's indications onto the outer terminal.
-        print("\033[?1004l\033[?25h\033[2J\033[H\033[?5;12;2004r\033[0q", end="", flush=True)
+        print("\033[?1004l\033[?25h\033[2J\033[H\033[?5;12;2004;2031r\033[0q", end="", flush=True)
 
     # --- rendering --- #
 
@@ -569,6 +577,15 @@ class StdioTerminal(Terminal):
         if keyboard_reply := _KEYBOARD_REPLY.fullmatch(raw):
             if self.host_keyboard_pushed:
                 self.host_keyboard_flags = int(keyboard_reply.group(1)) & ALL_FLAGS
+        elif _SCHEME_REPLY.fullmatch(raw):  # the venue's colours changed: ask them, ending at a DA
+            self.recolouring = []
+            print(COLOUR_QUERY + "\033[c", end="", flush=True)
+        elif self.recolouring is not None and _COLOUR_REPLY.fullmatch(raw):
+            self.recolouring.append(raw)
+        elif self.recolouring is not None and _DA1_REPLY.fullmatch(raw):
+            colours = dict(self.caps.colours) | dict(parse_colours("".join(self.recolouring)))
+            self.recolouring = None
+            self.set_caps(replace(self.caps, colours=tuple(colours.items())))
         elif REPLY.fullmatch(raw):
             return
         elif raw == "\x1b[200~":

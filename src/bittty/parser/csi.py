@@ -234,6 +234,7 @@ CSI_REQUESTS = {
         26: ("DSR_KEYBOARD", none),  # keyboard language
         62: ("DSR_MACRO_SPACE", none),  # DECMSR: macro space
         63: ("DSR_MEMORY_CHECKSUM", lambda params: (param(params, 1, 0),)),  # DECCKSR: memory checksum
+        996: ("DSR_COLOUR_SCHEME", none),  # Contour: are the terminal's colours dark or light
     },
 }
 

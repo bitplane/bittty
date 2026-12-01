@@ -3,8 +3,8 @@ xterm, and that board's screen is what the user would see."""
 
 import pytest
 
-from bittty import Board, TerminalCaps
-from bittty.model import VT340, XTERM
+from bittty import Board, MemoryConnection, TerminalCaps
+from bittty.model import BITTTY, VT340, XTERM
 from bittty.style import Color, Style
 from bittty.terminals import StdioTerminal
 from bittty.terminals.colors import in_palette
@@ -165,3 +165,29 @@ def test_a_vt340_cursor_over_an_image_shows_its_pixels_partners(capsys):
     terminal = _terminal(VT340)
     terminal.board.feed_host_data(b"\x1bP0;1q#5;2;100;0;0!10~-!10~-!10~-!10~\x1b\\\x1b[1;1H")
     assert _cell(_shown(capsys, terminal))[0].bg == _rgb((204, 204, 51))
+
+
+def test_a_change_of_the_venues_theme_is_the_boards(capsys):
+    """The venue's 2031 report makes the terminal ask its colours again; with the answers (up to
+    the DA that ends them) the board takes them, and tells a child that asked under 2031."""
+    terminal = _terminal(BITTTY)
+    child = MemoryConnection()
+    terminal.board.host.attach(child)
+    terminal.board.feed_host_data(b"\x1b[?2031h")
+    capsys.readouterr()
+    terminal.handle_input("\x1b[?997;2n")
+    asked = capsys.readouterr().out
+    assert "\x1b]10;?\x07\x1b]11;?\x07" in asked and asked.endswith("\x1b[c")
+    terminal.handle_input("\x1b]10;rgb:0000/0000/0000\x1b\\\x1b]11;rgb:ffff/ffff/ffff\x1b\\")
+    assert terminal.board.palette.background == (0, 0, 0)  # not until the answers are all in
+    terminal.handle_input("\x1b[?62;c")
+    assert (terminal.board.palette.foreground, terminal.board.palette.background) == ((0, 0, 0), (255, 255, 255))
+    assert child.data == ["\x1b[?997;2n"]
+
+
+def test_the_venue_is_asked_for_2031_and_given_it_back(capsys):
+    terminal = _terminal(XTERM)
+    terminal.setup_terminal()
+    assert "\x1b[?2031h" in capsys.readouterr().out
+    terminal.restore_terminal()
+    assert "2031r" in capsys.readouterr().out

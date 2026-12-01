@@ -30,10 +30,11 @@ REPLIES = {
     "cursor": r"\x1b\[([0-9]+);([0-9]+)R",  # CPR row;column, around the measured text
     "grapheme_mode": r"\x1b\[\?2027;([0-4])\$y",  # DECRPM for the Unicode Core mode
     "keyboard": r"\x1b\[\?([0-9]{1,10})u",  # the Kitty keyboard flags in force
+    "scheme": r"\x1b\[\?997;[12]n",  # its colours changed, dark or light (mode 2031)
     "da1": r"\x1b\[\?[0-9;]*c",  # Primary DA: the handshake terminator
 }
 REPLY = re.compile("|".join(REPLIES.values()))
-_COLOUR, _CELL, _WINDOW, _CPR, _GRAPHEME_MODE, _KEYBOARD, _DA1 = map(re.compile, REPLIES.values())
+_COLOUR, _CELL, _WINDOW, _CPR, _GRAPHEME_MODE, _KEYBOARD, _SCHEME, _DA1 = map(re.compile, REPLIES.values())
 _ROLES = {"10": "foreground", "11": "background", "12": "cursor"}
 _RGB = re.compile(r"rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)")
 # Only the replies are consumed. Other bytes (including partial UTF-8 after the final DA)
@@ -72,8 +73,8 @@ _WIDTH_QUERY = "\0337\033[1;1H\033[6n§\033[6n\033[1;1H\033[2K\0338"
 _GRAPHEME_SAMPLE = "⛓️‍💥"
 _GRAPHEME_WIDTH_QUERY = f"\0337\033[1;1H\033[6n{_GRAPHEME_SAMPLE}\033[6n\033[1;1H\033[2K\0338"
 # The venue's colours: its ANSI 16, then its text's and cursor's.
-_COLOUR_QUERY = "\033]4;" + ";".join(f"{n};?" for n in range(16)) + "\007\033]10;?\007\033]11;?\007\033]12;?\007"
-PROBE_QUERY = _WIDTH_QUERY + _GRAPHEME_WIDTH_QUERY + _COLOUR_QUERY + "\033[16t\033[14t\033[?2027$p\033[?u\033[c"
+COLOUR_QUERY = "\033]4;" + ";".join(f"{n};?" for n in range(16)) + "\007\033]10;?\007\033]11;?\007\033]12;?\007"
+PROBE_QUERY = _WIDTH_QUERY + _GRAPHEME_WIDTH_QUERY + COLOUR_QUERY + "\033[16t\033[14t\033[?2027$p\033[?u\033[c"
 
 
 def color_depth_from_env(env) -> str:
@@ -103,13 +104,18 @@ def _cursor_delta(positions: list[tuple[int, int]], offset: int) -> int | None:
     return after_col - before_col
 
 
-def parse_probe_replies(buf: str, env) -> TerminalCaps:
-    """Build TerminalCaps from a probe-reply buffer, unioned with env (probe wins)."""
+def parse_colours(buf: str) -> tuple[tuple[int | str, tuple[int, int, int]], ...]:
+    """The colours in replies to COLOUR_QUERY: (entry or role, RGB) pairs, as TerminalCaps.colours has them."""
     colours = []
     for m in _COLOUR.finditer(buf):
         if (rgb := _RGB.fullmatch(m.group(2))) is not None:
             key = int(m.group(1)[2:]) if m.group(1).startswith("4;") else _ROLES[m.group(1)]
             colours.append((key, (_high_byte(rgb.group(1)), _high_byte(rgb.group(2)), _high_byte(rgb.group(3)))))
+    return tuple(colours)
+
+
+def parse_probe_replies(buf: str, env) -> TerminalCaps:
+    """Build TerminalCaps from a probe-reply buffer, unioned with env (probe wins)."""
     cell_px = None
     if (m := _CELL.search(buf)) is not None:  # reply is height;width
         cell_px = (int(m.group(2)), int(m.group(1)))
@@ -130,7 +136,7 @@ def parse_probe_replies(buf: str, env) -> TerminalCaps:
         color_depth=color_depth_from_env(env),
         cell_px=cell_px,
         window_px=window_px,
-        colours=tuple(colours),
+        colours=parse_colours(buf),
         ambiguous_width=ambiguous_width,
         grapheme_mode=grapheme_mode,
         kitty_keyboard_flags=int(m.group(1)) if (m := _KEYBOARD.search(buf)) else None,

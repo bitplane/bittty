@@ -715,7 +715,7 @@ TEXT_REFLOW = ModeSpec(
 )
 CONTOUR_PASSIVE_MOUSE = ModeSpec(2029, "Contour", "Passive Mouse Tracking")
 CONTOUR_SELECTION_REPORT = ModeSpec(2030, "Contour", "Report grid cell selection")
-CONTOUR_PALETTE_UPDATES = ModeSpec(2031, "Contour", "Color palette updates")
+CONTOUR_PALETTE_UPDATES = ModeSpec(2031, "Contour", "Color palette updates", "palette_updates")
 INBAND_RESIZE = ModeSpec(
     2048, "@rockorager", "In-Band Window Resize Notifications", "inband_resize", apply_fn=_inband_resize
 )

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from ..operations import Operation
 from ..palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb, parse_color_spec
 from ..parser.osc import DYNAMIC_COLORS
+from .modes import CONTOUR_PALETTE_UPDATES
 from .base import Device
 
 if TYPE_CHECKING:
@@ -49,6 +50,8 @@ class PaletteDevice(Device):
             "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
             "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_special_colors(),
         }
+        if CONTOUR_PALETTE_UPDATES in board.model.settable_modes:
+            self.handlers["DSR_COLOUR_SCHEME"] = lambda op: self.report_scheme()
         # Every handler bumps the generation; a query op over-bumps, which only
         # costs the chrome one spurious cache rebuild — never a stale colour.
         self.handlers = {name: self._counted(handler) for name, handler in self.handlers.items()}
@@ -138,6 +141,24 @@ class PaletteDevice(Device):
                 self._defaults = replace(self._defaults, **{key: rgb})
                 self.roles[key] = rgb
         self.changed()
+        if self.board.modes.palette_updates:  # mode 2031: the terminal's own colours changed
+            self.report_scheme()
+
+    @property
+    def dark(self) -> bool:
+        """Whether the terminal's own colours, not the child's changes to them, are dark: its
+        default background darker than its default foreground."""
+
+        def luminance(role: str) -> float:
+            value = getattr(self._defaults, role)
+            r, g, b = self._default_colors[value] if isinstance(value, int) else value
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        return luminance("background") < luminance("foreground")
+
+    def report_scheme(self) -> None:
+        """CSI ? 997 ; 1 n for dark, 2 for light (Contour's color-palette-update-notifications)."""
+        self.board.reply(f"\x1b[?997;{1 if self.dark else 2}n")
 
     def set_entries(self, colours: list[RGB], start: int = 0) -> None:
         """Change entries of the table, from start: a VT340's images change its colour map."""
