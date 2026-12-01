@@ -162,6 +162,7 @@ from .options import (
     FRESH_LINE,
     KITTY_NOTIFICATIONS,
     KITTY_POINTER_SHAPES,
+    KITTY_TEXT_SIZING,
     KONSOLE_CURSOR,
     LINUX_SETTERM,
     LOCATOR_PORT,
@@ -505,6 +506,7 @@ BITTTY = Model(
             LINUX_SETTERM,
             KITTY_POINTER_SHAPES,
             KITTY_NOTIFICATIONS,
+            KITTY_TEXT_SIZING,
             KONSOLE_CURSOR,
             FRESH_LINE,
         }
@@ -765,7 +767,7 @@ KITTY = Model(
     da3_response=None,
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
-    control_capabilities=EDITING | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES, KITTY_NOTIFICATIONS},
+    control_capabilities=EDITING | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES, KITTY_NOTIFICATIONS, KITTY_TEXT_SIZING},
     reflows=True,
     modes=Repertoire(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})

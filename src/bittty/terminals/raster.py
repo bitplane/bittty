@@ -112,6 +112,8 @@ def composite(cells: Sequence[Cell], bands: Sequence[Band], glyphs: Glyphs) -> l
     under the text shows only in its blank cells, as a glyph can't be drawn over a picture."""
     row = list(cells)
     for band in bands:
+        if not isinstance(band.placement, Placement):
+            continue  # sized text: the cells show it at their size
         start = band.placement.column
         erased = band.placement.erased
         under = band.placement.stacking < band.placement.TEXT

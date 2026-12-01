@@ -388,7 +388,11 @@ class StdioTerminal(Terminal):
         drawn += [(Style(), " ")] * (self.width - len(drawn))  # in the board's background, not the venue's
         if cursor_x is not None and cursor_x < len(drawn) and bands:  # the pixels under it in their partners
             table = self.port.palette.table(partnered=True)
-            partnered = [Band(self._in_partners(band.placement, table), band.row) for band in bands]
+            partnered = [
+                Band(self._in_partners(band.placement, table), band.row)
+                for band in bands
+                if isinstance(band.placement, Placement)
+            ]
             drawn[cursor_x] = composite(cells, partnered, self.glyphs)[cursor_x]
         other_phase = partners and self.phase == 1
         return render_cells(

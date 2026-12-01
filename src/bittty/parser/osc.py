@@ -160,6 +160,25 @@ def osc_633(data: str) -> tuple[str, tuple] | None:
     return None if mark is None else ("MARK", (mark, False))
 
 
+_TEXT_SIZE_KEYS = frozenset("wsndvhxycr")
+
+
+def osc_66(data: str) -> tuple[str, tuple] | None:
+    """kitty's text sizing: metadata ; text. The metadata is key=number pairs split by colons, each key
+    one of kitty's letters; anything else and kitty drops the whole command. Passed on as
+    ((key, number), ...), text."""
+    metadata, separator, text = data.partition(";")
+    if not separator:
+        return None
+    fields = []
+    for field in metadata.split(":") if metadata else ():
+        key, equals, value = field.partition("=")
+        if key not in _TEXT_SIZE_KEYS or not equals or not (value.isascii() and value.isdigit()):
+            return None
+        fields.append((key, int(value)))
+    return ("OSC_TEXT_SIZE", (tuple(fields), text))
+
+
 def _numbered(number: int):
     return lambda data: (number, data)
 
@@ -202,7 +221,7 @@ OSC_COMMANDS = {
 }
 
 # Commands whose operation depends on their text: number -> chooser of (name, arguments), or None.
-OSC_CHOSEN = {9: osc_9, 133: osc_133, 633: osc_633, 777: osc_777}
+OSC_CHOSEN = {9: osc_9, 66: osc_66, 133: osc_133, 633: osc_633, 777: osc_777}
 
 
 def parse_osc_operation(content: str, raw: str) -> Operation:

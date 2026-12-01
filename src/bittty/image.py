@@ -4,6 +4,10 @@ Every graphics protocol decodes into these, and every terminal (chrome) draws fr
 neither end knows the other's protocol. An image is placed against an anchor cell; each row it
 covers holds a band naming the placement and which of its cell rows that is, so the image moves
 with its rows as they scroll, into history and out of it.
+
+Text drawn at another size than its cells' (kitty's text sizing) is placed the same way, as a
+`SizedText`. A band carries either; a chrome draws what it can and leaves the rest, the cells
+under it showing what a plain grid would.
 """
 
 from __future__ import annotations
@@ -134,8 +138,46 @@ class Placement:
 
 
 @dataclass(frozen=True, slots=True)
+class SizedText:
+    """Text drawn in a block of cells `columns` wide and `rows` high, at another size than its
+    cells': kitty's text sizing (OSC 66), whose multicell character this is.
+
+    The block is `width` cells of its `scale`, each `scale` cells square; the text is drawn in
+    a font `scale` times the cells', fitted to the block. A `fraction` (n, d) draws it n/d of
+    that size instead, `vertical`ly ("top", "bottom", "centre") and `horizontal`ly ("left",
+    "right", "centre") in the block, for superscripts and the like.
+
+    The cells under it hold what a chrome that cannot size text shows: on the top row the text
+    at its own width, as far as it fits, and blanks for the rest, all in the text's style. A
+    chrome that can draws the band over them, the cells' style its colours. Its rows move
+    together: what erases or tears any of it takes all of it away (video).
+    """
+
+    text: str
+    column: int
+    width: int = 1
+    scale: int = 1
+    fraction: tuple[int, int] | None = None
+    vertical: str = "top"
+    horizontal: str = "left"
+
+    @property
+    def columns(self) -> int:
+        return self.scale * self.width
+
+    @property
+    def rows(self) -> int:
+        return self.scale
+
+    @property
+    def stacking(self) -> float:
+        """In the text's own plane: it is text."""
+        return Placement.TEXT
+
+
+@dataclass(frozen=True, slots=True)
 class Band:
     """The part of a placement on one row: its cell row `row`, counting from 0 at the top."""
 
-    placement: Placement
+    placement: Placement | SizedText
     row: int

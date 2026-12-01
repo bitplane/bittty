@@ -62,6 +62,7 @@ SCREEN_TITLE = "screen.title"  # ESC k title ST: screen's window title, which tm
 KITTY_POINTER_SHAPES = "kitty.pointer-shapes"  # OSC 22 with operators: a stack of pointer shapes for each screen
 KONSOLE_CURSOR = "konsole.cursor"  # OSC 50 ; CursorShape=n: Konsole's profile change of the cursor
 KITTY_NOTIFICATIONS = "kitty.notifications"  # OSC 99: notifications in chunks, with queries and replies
+KITTY_TEXT_SIZING = "kitty.text-sizing"  # OSC 66: text drawn in blocks of cells, at other sizes
 FRESH_LINE = "semantic-prompts.fresh-line"  # OSC 133 ; L, and A and N before their mark, begin a fresh line
 
 

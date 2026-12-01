@@ -6,12 +6,14 @@ A Board has pages of it: page memory for the primary screen, and the alternate s
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 from operator import itemgetter
 
+from wcwidth import iter_graphemes
+
 from . import constants
-from .image import Band, Placement
+from .image import Band, Placement, SizedText
 from .marks import Mark
 from .palette import RGB
 from .style import Style
@@ -71,8 +73,10 @@ class Video:
         # Whether the line continued via DECAWM. Reverse-wrap mode 45 follows
         # this metadata; it is deliberately one boolean per row, not per cell.
         self.wrapped_lines: list[bool] = [False] * height
-        # The images on each row, the topmost last; they move with their rows.
+        # The images and sized text on each row, the topmost last; they move with their rows.
         self.bands: list[tuple[Band, ...]] = [()] * height
+        # Whether sized text taller than a row has been placed: only then can moving rows tear it.
+        self.tall_text = False
         # The marks made on each row, by column (see bittty.marks); they move with their rows too.
         self.marks: list[tuple[tuple[int, Mark], ...]] = [()] * height
 
@@ -285,7 +289,12 @@ class Video:
 
     def placements(self) -> dict[Placement, int]:
         """The images on the page, each with the row its top is on (above the page, if it is cut)."""
-        return {band.placement: y - band.row for y, bands in enumerate(self.bands) for band in bands}
+        return {
+            band.placement: y - band.row
+            for y, bands in enumerate(self.bands)
+            for band in bands
+            if isinstance(band.placement, Placement)
+        }
 
     def remove(self, placements: Collection[Placement]) -> None:
         """Take these images off the page."""
@@ -297,17 +306,99 @@ class Video:
     def _uncover(self, y: int, left: int, right: int) -> None:
         """Take cells [left, right) of row y out of the images on them: on a VT340 text and
         graphics share one bitmap, so whatever sets a cell replaces its pixels (xterm 407 does
-        the same, for text and every erase). An image on a layer of its own is left alone."""
+        the same, for text and every erase). An image on a layer of its own is left alone.
+        Sized text on any of them goes whole, its other cells blanked (kitty)."""
         for band in self.bands[y]:
             placement = band.placement
-            if placement.z is not None:
-                continue
             start, end = max(left, placement.column), min(right, placement.column + placement.columns)
             if start >= end:
+                continue
+            if isinstance(placement, SizedText):
+                self._unsize(y - band.row, placement, (y, left, right))
+                continue
+            if placement.z is not None:
                 continue
             cells = {(x - placement.column, band.row) for x in range(start, end)}
             if not cells <= placement.erased:
                 self._replace(y - band.row, placement, placement.erase(cells))
+
+    def _unsize(self, top: int, sized: SizedText, kept: tuple[int, int, int] | None = None) -> None:
+        """Take sized text off the page, blanking its cells in their styles but for `kept`, the
+        cells (row, left, right) being written or erased over it."""
+        left, right = sized.column, min(sized.column + sized.columns, self.width)
+        for y in range(max(top, 0), min(top + sized.rows, self.height)):
+            row = self.grid[y]
+            for x in range(left, right):
+                if kept is None or y != kept[0] or not kept[1] <= x < kept[2]:
+                    row[x] = (row[x][0], " ")
+            self._touch_row(y)
+        self._replace(top, sized, None)
+
+    def tall_rows(self, y: int) -> list[tuple[int, int]]:
+        """The columns [start, end) of row y under the rows after the first of sized text, by start.
+        Text goes past them rather than over them (kitty)."""
+        return sorted(
+            (band.placement.column, band.placement.column + band.placement.columns)
+            for band in self.bands[y]
+            if band.row and isinstance(band.placement, SizedText)
+        )
+
+    def put_sized(self, y: int, sized: SizedText, style: Style = PLAIN) -> None:
+        """Write sized text into its block, its top left at (sized.column, y), over whatever is there."""
+        left, right = sized.column, sized.column + sized.columns
+        for dy in range(sized.rows):
+            row = self.grid[y + dy]
+            self._prepare_overwrite(row, left, right, style)
+            cells = self._glyph_cells(sized.text, style, sized.columns) if dy == 0 else []
+            row[left:right] = cells + [(style, " ")] * (sized.columns - len(cells))
+            self._uncover(y + dy, left, right)
+            self._touch_row(y + dy)
+        self.place(y, sized)
+        self.tall_text = self.tall_text or sized.rows > 1
+
+    def _glyph_cells(self, text: str, style: Style, available: int) -> list[Cell]:
+        """Grapheme clusters as cells, as many as fit."""
+        cells: list[Cell] = []
+        for cluster in iter_graphemes(text):
+            width = self.width_policy.grapheme_width(cluster)
+            if len(cells) + width > available:
+                break
+            if width == 2:
+                cells += [(style, WideHead(cluster)), (style, CONTINUATION)]
+            elif width:
+                cells.append((style, cluster))
+        return cells
+
+    def _lift_sized(self, y: int, left: int, right: int, count: int) -> list[SizedText]:
+        """Before cells [left, right) of row y move `count` columns (right when positive), those
+        pushed past either end lost: erase the sized text the move tears, and lift off the one-row
+        text that moves whole, moved, to land again after (kitty's ICH and DCH)."""
+        lifted = []
+        for band in self.bands[y]:
+            sized = band.placement
+            if not isinstance(sized, SizedText):
+                continue
+            start, end = sized.column, sized.column + sized.columns
+            if end <= left or start >= right:
+                continue
+            if sized.rows == 1 and left <= min(start, start + count) and max(end, end + count) <= right:
+                self._replace(y, sized, None)
+                lifted.append(replace(sized, column=start + count))
+            else:
+                self._unsize(y - band.row, sized)
+        return lifted
+
+    def shift(self, y: int, left: int, right: int, columns: int, style: Style = PLAIN) -> None:
+        """Shift the cells left..right of row y `columns` places, left when positive; blanks in `style` fill in."""
+        span = right - left + 1
+        n = min(abs(columns), span)
+        lifted = self._lift_sized(y, left, right + 1, -n if columns > 0 else n)
+        blank = (style, " ")
+        segment = self.grid[y][left : right + 1]
+        cells = segment[n:] + [blank] * n if columns > 0 else [blank] * n + segment[: span - n]
+        self.replace_cells(left, y, cells, style)
+        for sized in lifted:
+            self.place(y, sized)
 
     def _replace(self, top: int, old: Placement, new: Placement | None) -> None:
         """Put `new` in place of `old` on every row of the page it covers; None takes it off."""
@@ -321,7 +412,10 @@ class Video:
     def repaint(self, colours: Sequence[RGB]) -> None:
         """Paint the images whose pixels are colour map entries in the map's new colours."""
         placements = {
-            band.placement for bands in self.bands for band in bands if band.placement.image.entries is not None
+            band.placement
+            for bands in self.bands
+            for band in bands
+            if isinstance(band.placement, Placement) and band.placement.image.entries is not None
         }
         repainted = {placement: placement.repaint(colours) for placement in placements}
         for y, bands in enumerate(self.bands):
@@ -330,8 +424,9 @@ class Video:
                 self._touch_row(y)
 
     def reset_bands(self) -> None:
-        """Take every image off the page (RIS)."""
+        """Take every image and sized text off the page (RIS)."""
         self.bands = [()] * self.height
+        self.tall_text = False
         self._touch_page()
 
     def line(self, y: int) -> Line:
@@ -461,17 +556,21 @@ class Video:
 
     def _insert_cells(self, x: int, y: int, cells: list[Cell], style: Style, limit: int) -> None:
         """Insert cells at x, pushing what is there right and off the end at `limit`."""
+        lifted = self._lift_sized(y, x, limit, len(cells)) if self.bands[y] else ()
         row = self.grid[y]
         if row[x][1] == CONTINUATION:
             self._clear_glyph(row, x, style)
         row[x:limit] = (cells + row[x:limit])[: limit - x]
         self.normalize_row(y, style)
         self._touch_row(y)
+        for sized in lifted:
+            self.place(y, sized)
 
     def delete(self, x: int, y: int, count: int = 1) -> None:
         """Delete characters at position."""
         if x >= self.width or count <= 0:  # deleting nothing, or past the end
             return
+        lifted = self._lift_sized(y, x, self.width, -count) if self.bands[y] else ()
         row = self.grid[y]
         end_pos = min(x + count, len(row))
         style = PLAIN
@@ -484,6 +583,8 @@ class Video:
         self.grid[y] = new_row
         self.normalize_row(y)
         self._touch_row(y)
+        for sized in lifted:
+            self.place(y, sized)
 
     def clear_region(self, x1: int, y1: int, x2: int, y2: int, style: Style = PLAIN) -> None:
         """Clear a rectangular region."""
@@ -540,6 +641,8 @@ class Video:
         shift = n if count > 0 else -n
         blank = _blank(style)
         if left == 0 and right == self.width - 1:
+            if self.tall_text:
+                self._tear(top, bottom, shift)
             _scroll_lines(self.grid, top, bottom, shift, [[blank] * self.width for _ in range(n)])
             _scroll_lines(self.line_attributes, top, bottom, shift, [constants.LINE_SINGLE] * n)
             _scroll_lines(self.wrapped_lines, top, bottom, shift, [False] * n)
@@ -549,6 +652,11 @@ class Video:
             return
 
         end = right + 1
+        for y in range(top, bottom + 1):  # sized text cannot move with part of its rows' cells
+            for band in self.bands[y]:
+                if isinstance(band.placement, SizedText) and band.placement.column < end:
+                    if left < band.placement.column + band.placement.columns:
+                        self._unsize(y - band.row, band.placement)
         # Copy towards the moving edge first, so each source row is read before it is overwritten.
         targets = range(top, bottom + 1 - n) if shift > 0 else range(bottom, top + n - 1, -1)
         for y in targets:
@@ -565,8 +673,43 @@ class Video:
         _scroll_lines(self.wrapped_lines, top, bottom, shift, [False] * n)
         self._touch_rows(top, bottom)
 
+    def _tear(self, top: int, bottom: int, shift: int) -> None:
+        """Before rows top..bottom move `shift` up (down when negative): take away the sized text the
+        move would tear, rows of it moving and rows not, or rows of it lost while the rest stays, but
+        at the page's edge, where it goes partly off the page as it would scroll (kitty)."""
+        lost = range(top, top + shift) if shift > 0 else range(bottom + 1 + shift, bottom + 1)
+        at_edge = top == 0 if shift > 0 else bottom == self.height - 1
+        seen = set()
+        for y in range(top, bottom + 1):
+            for band in self.bands[y]:
+                sized, first = band.placement, y - band.row
+                if not isinstance(sized, SizedText) or sized.rows == 1 or id(sized) in seen:
+                    continue
+                seen.add(id(sized))
+                rows = range(max(first, 0), min(first + sized.rows, self.height))
+                inside = top <= rows.start and rows.stop - 1 <= bottom and (first >= 0 or shift > 0)
+                cut = lost.start < rows.stop and rows.start < lost.stop
+                if not inside or (cut and not at_edge and not (lost.start <= rows.start and rows.stop <= lost.stop)):
+                    self._unsize(first, sized)
+
+    def take_sized(self, top: int, bottom: int) -> None:
+        """Take away the sized text with any of its rows in top..bottom (deleted lines, in kitty)."""
+        for y in range(max(top, 0), min(bottom + 1, self.height)):
+            for band in self.bands[y]:
+                if isinstance(band.placement, SizedText):
+                    self._unsize(y - band.row, band.placement)
+
+    def _cut_sized(self, width: int) -> None:
+        """Take away the sized text a page `width` wide would cut."""
+        for y in range(self.height) if width < self.width else ():
+            for band in self.bands[y]:
+                sized = band.placement
+                if isinstance(sized, SizedText) and sized.column + sized.columns > width:
+                    self._unsize(y - band.row, sized)
+
     def resize(self, width: int, height: int) -> None:
         """Resize the page to new dimensions."""
+        self._cut_sized(width)
         # Adjust number of rows
         if len(self.grid) < height:
             # Add new rows
@@ -618,6 +761,7 @@ class Video:
         A mark stays on its cell, or as far past the line's end as it was.
         """
         cursor_x, cursor_y = cursor
+        self._cut_sized(width)
         blank = _BLANK
         lines: list[list[Cell]] = []
         held: list[range | None] = []  # per logical line, the rows it keeps when it holds an image

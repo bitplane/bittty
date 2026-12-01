@@ -180,6 +180,8 @@ class ClusterWriter:
             while remaining:
                 bounds = cursor.prepare_for_text_write()
                 space = bounds[1] - cursor.x
+                if blitter.current_page.bands[cursor.y]:
+                    bounds, space = blitter._past_tall_text(bounds, 1)
                 chunk, remaining = remaining[:space], remaining[space:]
                 blitter.current_page.insert(cursor.x, cursor.y, chunk, style, right=bounds[1])
                 cursor.advance_after_text_write(len(chunk), bounds)
@@ -190,6 +192,8 @@ class ClusterWriter:
         while remaining:
             bounds = cursor.prepare_for_text_write()
             space = bounds[1] - cursor.x
+            if blitter.current_page.bands[cursor.y]:
+                bounds, space = blitter._past_tall_text(bounds, 1)
             chunk, remaining = remaining[:space], remaining[space:]
             start_x, y = cursor.x, cursor.y
             if not remaining:  # the chunk holding the run's last character
@@ -222,14 +226,7 @@ class ClusterWriter:
         if width == 0 or width > blitter.width:
             return  # a zero-width cluster is not a glyph, and one wider than the screen cannot be shown
         cursor = board.cursor
-        bounds = cursor.prepare_for_text_write()
-        if width > bounds[1] - cursor.x:
-            if board.modes.auto_wrap:
-                cursor.x = bounds[1]
-                cursor.mark_pending_wrap(bounds)
-                bounds = cursor.prepare_for_text_write()
-            else:
-                cursor.x = bounds[1] - width
+        bounds = blitter.fit(width)
         x, y = cursor.x, cursor.y
         displaced = self._snapshot_glyph_target(x, y, bounds[1])
         blitter.current_page.write_glyph(x, y, text, width, style, insert=board.modes.insert_mode, right=bounds[1])

@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
+
+from wcwidth import iter_graphemes
 
 from .. import constants
 from ..clusters import ClusterWriter
+from ..image import SizedText
 from ..operations import Operation, param
 from ..marks import Mark
-from ..options import DEC_CHARACTER_EDITING, DEC_LINE_EDITING, DEC_STATUS_LINE, FRESH_LINE
+from ..options import DEC_CHARACTER_EDITING, DEC_LINE_EDITING, DEC_STATUS_LINE, FRESH_LINE, KITTY_TEXT_SIZING
 from ..present import MarkPlaced, RowsScrolledOff, ScrollbackCleared, StatusLineChanged
 from ..style import Style, parse_sgr_sequence
 from ..video import PLAIN, Line, Video
@@ -19,6 +22,8 @@ from .modes import tell_mouse_capture
 
 _REVERSE_ATTRS = {1: "bold", 4: "underline", 5: "blink", 7: "reverse"}
 _STATUS_LINE_KINDS = ("none", "indicator", "host-writable")  # DECSSDT 0-2
+_VERTICAL = ("top", "bottom", "centre")  # OSC 66's v
+_HORIZONTAL = ("left", "right", "centre")  # and h
 
 if TYPE_CHECKING:
     from .board import Board
@@ -145,6 +150,8 @@ class Blitter(Device):
                     "PPB": lambda op: self.move_to_page(self.page - op.args[0]),
                 }
             )
+        if KITTY_TEXT_SIZING in board.model.provides:
+            self.handlers["OSC_TEXT_SIZE"] = lambda op: self.size_text(*op.args)
         if DEC_STATUS_LINE in board.model.provides:
             self.handlers["DECSSDT"] = lambda op: self.select_status_type(op.args[0])
             self.handlers["DECSASD"] = lambda op: self.select_active_display(op.args[0] == 1)
@@ -270,12 +277,15 @@ class Blitter(Device):
         translated_text = board.charset.translate(text)
         cursor = board.cursor
         width = self.width
+        bands = self.current_page.bands
 
         def write_ascii_run(run: str) -> None:
             remaining = run
             while remaining:
                 bounds = cursor.prepare_for_text_write()
                 space = bounds[1] - cursor.x
+                if bands[cursor.y]:
+                    bounds, space = self._past_tall_text(bounds, 1)
                 chunk, remaining = remaining[:space], remaining[space:]
                 if board.modes.insert_mode:
                     self.current_page.insert(cursor.x, cursor.y, chunk, style, right=bounds[1])
@@ -298,7 +308,7 @@ class Blitter(Device):
                     start = index + 1
                     continue
 
-                bounds = cursor.prepare_for_text_write()
+                bounds = cursor.prepare_for_text_write()  # fit(), inline on this hot path
                 if char_width > bounds[1] - cursor.x:
                     if board.modes.auto_wrap:
                         cursor.x = bounds[1]
@@ -306,7 +316,8 @@ class Blitter(Device):
                         bounds = cursor.prepare_for_text_write()
                     else:
                         cursor.x = bounds[1] - char_width
-
+                if bands[cursor.y]:
+                    bounds = self._past_tall_text(bounds, char_width)[0]
                 if board.modes.insert_mode:
                     self.current_page.insert(cursor.x, cursor.y, char, style, right=bounds[1])
                 else:
@@ -319,6 +330,101 @@ class Blitter(Device):
 
         if translated_text:
             self.last_printed_char = translated_text[-1]
+
+    def fit(self, width: int) -> tuple[int, int]:
+        """Put the cursor where a glyph `width` columns wide goes, and return the write bounds: on the
+        next line (under autowrap) or against the margin when it does not fit, then past the lower
+        rows of sized text."""
+        cursor = self.board.cursor
+        bounds = cursor.prepare_for_text_write()
+        if width > bounds[1] - cursor.x:
+            if self.board.modes.auto_wrap:
+                cursor.x = bounds[1]
+                cursor.mark_pending_wrap(bounds)
+                bounds = cursor.prepare_for_text_write()
+            else:
+                cursor.x = bounds[1] - width
+        if self.current_page.bands[cursor.y]:
+            bounds = self._past_tall_text(bounds, width)[0]
+        return bounds
+
+    def _past_tall_text(self, bounds: tuple[int, int], width: int) -> tuple[tuple[int, int], int]:
+        """kitty's rule for text that would go over the lower rows of sized text: it goes past them,
+        to the next line when they leave no room (or, without autowrap, against the margin, taking
+        them away). Returns the bounds and the columns free from the cursor."""
+        cursor, page = self.board.cursor, self.current_page
+        while True:
+            spans = page.tall_rows(cursor.y)
+            x = cursor.x
+            for start, end in spans:
+                if start < x + width and x < end:
+                    x = end
+            if x + width <= bounds[1]:
+                cursor.x = x
+                return bounds, min(next((start for start, _ in spans if start >= x), bounds[1]), bounds[1]) - x
+            row = page.grid[cursor.y]
+            if self.board.modes.auto_wrap:
+                cursor.x = bounds[1]
+                cursor.mark_pending_wrap(bounds)
+                bounds = cursor.prepare_for_text_write()
+                if page.grid[cursor.y] is not row:  # a new line; else the last, below the margins
+                    continue
+            cursor.x = bounds[1] - width
+            return bounds, width
+
+    def size_text(self, fields: tuple[tuple[str, int], ...], text: str) -> None:
+        """kitty's text sizing (OSC 66): text in a block of cells `s` x `w` scaled cells wide and `s`
+        high, in a font `s` times the cells' (n/d of it, aligned by v and h). With no `w`, each
+        grapheme cluster takes a block of its own, as wide as the cluster. Values past kitty's
+        limits are taken down to them; control characters in the text are dropped.
+
+        Drawing part of a character (x, y, c, r) is not done: such a command is ignored, as a
+        terminal without it does. Nor do combining characters after sized text join it.
+        """
+        given = dict(fields)
+        text = "".join(char for char in text if char >= " " and not "\x7f" <= char <= "\x9f")
+        if not text or any(given.get(key) for key in "xycr"):
+            return
+        scale, width = max(1, min(given.get("s", 1), 7)), min(given.get("w", 0), 7)
+        numerator, denominator = min(given.get("n", 0), 15), min(given.get("d", 0), 15)
+        fraction = (numerator, denominator) if 0 < numerator < denominator else None
+        vertical, horizontal = _VERTICAL[min(given.get("v", 0), 2)], _HORIZONTAL[min(given.get("h", 0), 2)]
+        self.reset_grapheme_state()
+        if width:
+            pieces = [(text, width)]
+        else:
+            pieces = [(cluster, self.width_policy.grapheme_width(cluster)) for cluster in iter_graphemes(text)]
+        for piece, columns in pieces:
+            if columns:
+                self._place_sized(SizedText(piece, 0, columns, scale, fraction, vertical, horizontal))
+
+    def _place_sized(self, sized: SizedText) -> None:
+        """Write sized text at the cursor, as kitty does: wrapped or moved as a glyph its block's
+        width would be; the region scrolled up (or the cursor moved up, below it) until its rows fit
+        below the cursor; inserted, in insert mode, on each of them. The cursor ends past it, on its
+        top row. Text too big for the screen, the scroll region or the left and right margins is
+        dropped."""
+        board, cursor = self.board, self.board.cursor
+        columns, rows = sized.columns, sized.rows
+        if columns > self.width or rows > self.scroll_bottom - self.scroll_top + 1:
+            return
+        bounds = self.fit(columns)
+        if columns > bounds[1] - bounds[0]:
+            return
+        if rows > 1:
+            if cursor.y <= self.scroll_bottom:
+                extra = rows - (self.scroll_bottom - cursor.y + 1)
+                if extra > 0:
+                    self.scroll(extra)
+            else:
+                extra = rows - (self.rows - cursor.y)
+            cursor.y -= max(extra, 0)
+        page, x, y = self.current_page, cursor.x, cursor.y
+        if board.modes.insert_mode:
+            for row in range(y, y + rows):
+                page.shift(row, x, bounds[1] - 1, -columns)
+        page.put_sized(y, replace(sized, column=x), board.style.ink)
+        cursor.advance_after_text_write(columns, bounds)
 
     def set_grapheme_clustering(self, enabled: bool) -> None:
         """Switch the write callable so disabled mode has no per-run branch."""
@@ -738,10 +844,13 @@ class Blitter(Device):
             self._scroll_rows(self.board.cursor.y, -count)
 
     def delete_lines(self, count: int) -> None:
-        """DL — delete lines at the cursor's row, then return to the left margin (as xterm does)."""
+        """DL — delete lines at the cursor's row, then return to the left margin (as xterm does).
+        Sized text on them goes, even at the top of the screen, where scrolling would leave the rest."""
         if self._cursor_in_margins():
             self.board.cursor.x = self.left_margin
-            self._scroll_rows(self.board.cursor.y, count)
+            y = self.board.cursor.y
+            self.current_page.take_sized(y, min(y + count, self.scroll_bottom + 1) - 1)
+            self._scroll_rows(y, count)
 
     def insert_characters(self, count: int, style: Style = PLAIN) -> None:
         """ICH — insert blank characters at the cursor, pushing the rest of the line right."""
@@ -793,12 +902,7 @@ class Blitter(Device):
 
     def _shift_line_segment(self, y: int, x0: int, right: int, columns: int, style: Style) -> None:
         """Shift the cells x0..right of row y `columns` places, left when positive; blanks in `style` fill in."""
-        span = right - x0 + 1
-        n = min(abs(columns), span)
-        blank = (style, " ")
-        segment = self.current_page.grid[y][x0 : right + 1]
-        cells = segment[n:] + [blank] * n if columns > 0 else [blank] * n + segment[: span - n]
-        self.current_page.replace_cells(x0, y, cells, style)
+        self.current_page.shift(y, x0, right, columns, style)
 
     def _shift_rows(self, x0: int, columns: int, top: int, bottom: int, style: Style) -> None:
         """Shift the cells from x0 to the right margin of rows top..bottom `columns` places, left when positive."""
