@@ -24,11 +24,27 @@ def test_parse_probe_replies_full():
     buf = "\x1b[1;1R\x1b[1;3R\x1b]11;rgb:1a1a/2b2b/3c3c\x1b\\\x1b[6;32;16t\x1b[4;800;600t\x1b[?2027;1$y\x1b[?62;c"
     caps = parse_probe_replies(buf, {"COLORTERM": "truecolor"})
     assert caps.color_depth == "truecolor"
-    assert caps.background == (0x1A, 0x2B, 0x3C)
+    assert caps.colours == (("background", (0x1A, 0x2B, 0x3C)),)
     assert caps.cell_px == (16, 32)  # (width, height); reply was 6;height;width
     assert caps.window_px == (600, 800)
     assert caps.ambiguous_width == 2
     assert caps.grapheme_mode == "set"
+
+
+def test_the_venues_colours_are_asked_for_and_read():
+    """The 16 ANSI colours (OSC 4), the text's and the cursor's (OSC 10, 11, 12): xterm answers each
+    entry asked for in an OSC 4 of its own, and with BEL or ST as it was asked."""
+    assert "\x1b]4;" + ";".join(f"{n};?" for n in range(16)) + "\x07" in PROBE_QUERY
+    assert all(f"\x1b]{n};?\x07" in PROBE_QUERY for n in (10, 11, 12))
+    buf = "\x1b]4;1;rgb:cdcd/0000/0000\x07\x1b]4;15;rgb:ff/ff/ff\x1b\\\x1b]10;rgb:0101/0202/0303\x07"
+    buf += "\x1b]12;rgb:abab/cdcd/efef\x07\x1b[?62;c"
+    caps = parse_probe_replies(buf, {})
+    assert caps.colours == (
+        (1, (0xCD, 0, 0)),
+        (15, (0xFF, 0xFF, 0xFF)),
+        ("foreground", (1, 2, 3)),
+        ("cursor", (0xAB, 0xCD, 0xEF)),
+    )
 
 
 def test_parse_probe_replies_empty_is_env_only():
@@ -41,7 +57,7 @@ def test_probe_non_tty_returns_env_caps():
     written = []
     caps = probe_caps(None, written.append, {"COLORTERM": "truecolor"})
     assert caps.color_depth == "truecolor"
-    assert caps.cell_px is None and caps.background is None
+    assert caps.cell_px is None and caps.colours == ()
     assert caps.ambiguous_width is None
     assert caps.grapheme_mode is None
     assert written == []  # no query emitted on a non-tty
@@ -104,7 +120,7 @@ def test_a_background_reply_the_probe_cannot_read_is_still_consumed(tty):
     caps = probe_caps(
         slave, lambda query: os.write(master, b"ab\x1b]11;?\x1b\\\x1b[?62;c"), {}, timeout=2.0, on_input=typed.append
     )
-    assert caps.background is None
+    assert caps.colours == ()
     assert typed == [b"ab"]
 
 

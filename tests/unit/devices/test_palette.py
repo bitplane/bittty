@@ -2,7 +2,8 @@
 
 import pytest
 
-from bittty import Board, MemoryConnection
+from bittty import Board, MemoryConnection, TerminalCaps
+from bittty.model import VT340, XTERM
 from bittty.palette import ROLES, XTERM_16, format_rgb, parse_color_spec
 from bittty.parser.osc import DYNAMIC_COLORS
 from bittty.style import Color
@@ -144,3 +145,20 @@ def test_osc105_resets_the_special_colours():
     assert _reply(parser, transport, "\x1b]5;0;?\x07") == f"\x1b]5;0;{format_rgb((0x10, 0x20, 0x30))}\x07"
     parser.feed("\x1b]105\x07")
     assert _reply(parser, transport, "\x1b]5;0;?\x07") == ""  # unset: nothing to report
+
+
+def test_a_model_whose_colours_are_settings_takes_the_venues():
+    """xterm's colours are its resources, so a chrome's venue sets them, and the OSC resets go back to them."""
+    board, parser, _ = _terminal(model=XTERM)
+    venue = TerminalCaps(colours=((1, (1, 2, 3)), ("foreground", (4, 5, 6)), ("background", (7, 8, 9))))
+    board.set_caps(venue)
+    palette = board.palette
+    assert (palette.colors[1], palette.foreground, palette.background) == ((1, 2, 3), (4, 5, 6), (7, 8, 9))
+    parser.feed("\x1b]4;1;#ffffff\x07\x1b]10;#ffffff\x07\x1b]104\x07\x1b]110\x07")
+    assert (palette.colors[1], palette.foreground) == ((1, 2, 3), (4, 5, 6))
+
+
+def test_a_model_whose_colours_are_hardware_keeps_its_own():
+    board, _, _ = _terminal(model=VT340)
+    board.set_caps(TerminalCaps(colours=(("foreground", (4, 5, 6)),)))
+    assert board.palette.foreground == (135, 135, 135)

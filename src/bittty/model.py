@@ -387,6 +387,9 @@ class Model:
     vga_attributes: VgaAttributes | None = None
     sixel: SixelGraphics | None = None  # None: no sixel graphics
     kitty_graphics: KittyGraphics | None = None  # None: no kitty graphics
+    # Its colours are the user's settings (xterm's resources, a theme), not the hardware's, so a
+    # chrome's venue sets them (TerminalCaps.colours): drawn through the board, they look like the venue.
+    colours_from_venue: bool = False
 
     @property
     def term(self) -> str:
@@ -457,6 +460,7 @@ XTERM = Model(
     keyboard_types=(0, 0),
     bell_volumes=XTERM_BELL_VOLUMES,
     upss="B",  # xterm has no user-preferred set in UTF-8 and reports ASCII (charproc.c)
+    colours_from_venue=True,
 )
 
 BITTTY = Model(
@@ -496,6 +500,7 @@ BITTTY = Model(
     bell_volumes=XTERM_BELL_VOLUMES,
     sixel=SixelGraphics(),
     kitty_graphics=KittyGraphics(),
+    colours_from_venue=True,
 )
 
 VT100 = Model(
@@ -678,6 +683,7 @@ SCREEN = Model(
     modes=Repertoire(SCREEN_MODES),
     color_depth="256",
     keymap=SCREEN_KEYMAP,
+    colours_from_venue=True,
 )
 
 # tmux — live-verified against a running tmux: DA1 ?1;2;4c (VT100+AVO, and it advertises
@@ -692,6 +698,7 @@ TMUX = Model(
     modes=Repertoire(
         TMUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
     ),  # Alt/Meta is always an ESC prefix
+    colours_from_venue=True,
 )
 
 # rxvt-unicode — keymap and colours from terminfo (rxvt-unicode-256color). DA1 is VT100+AVO;
@@ -705,6 +712,7 @@ URXVT = Model(
     modes=Repertoire(URXVT_MODES),
     color_depth="256",
     keymap=URXVT_KEYMAP,
+    colours_from_venue=True,
 )
 
 # GNOME Terminal / VTE — live-verified against gnome-terminal (VTE 0.84): DA1 reports
@@ -720,6 +728,7 @@ GNOME = Model(
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
     reflows=True,
+    colours_from_venue=True,
 )
 
 # kitty — live-verified (TERM=xterm-kitty). DA2 firmware field 4000 is the kitty version
@@ -739,6 +748,7 @@ KITTY = Model(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
     ),  # legacy text keys: Alt sends ESC
     kitty_graphics=KittyGraphics(),
+    colours_from_venue=True,
 )
 
 DEFAULT = BITTTY

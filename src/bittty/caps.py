@@ -28,7 +28,9 @@ class TerminalCaps:
     color_depth: str = "unknown"  # "monochrome" / "16" / "256" / "truecolor" / "unknown"
     cell_px: tuple[int, int] | None = None  # character cell size in pixels (CSI 16 t)
     window_px: tuple[int, int] | None = None  # window size in pixels (CSI 14 t)
-    background: tuple[int, int, int] | None = None  # actual background colour (OSC 11)
+    # The venue's own colours, as (entry of the 256, or palette role, RGB) pairs: the ANSI 16 (OSC 4),
+    # its text's and its cursor's (OSC 10, 11, 12). A board whose model's colours are settings takes them.
+    colours: tuple[tuple[int | str, tuple[int, int, int]], ...] = ()
     ambiguous_width: Literal[1, 2] | None = None  # measured width of East Asian Ambiguous characters
     grapheme_mode: ModeState | None = None  # destination's DECRQM state for mode 2027
     kitty_keyboard_flags: int | None = None  # outer terminal's query reply; None means no reply

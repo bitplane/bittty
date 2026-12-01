@@ -142,8 +142,8 @@ it touches the board only through the port, `terminal.port`.
 The rule for the seam is: **push what would otherwise be lost, pull what is still there.**
 
 - *Pulled:* the screen. The port is a `connections.Screen` — `page` (the displayed video),
-  `cursor` (where to draw it, or None), `width`, `height` — read on the terminal's own
-  frame clock. `Terminal.damaged_rows()` says which rows changed since the last paint (all
+  `cursor` (where to draw it, or None), `width`, `height`, and `palette` (the colours it is
+  drawn in) — read on the terminal's own frame clock. `Terminal.damaged_rows()` says which rows changed since the last paint (all
   of them after a page flip). The port also answers what the terminal needs to decode its
   venue's input: `kitty_flags`, `keyboard_selected`, `escape_is_key`.
 - *Pushed:* everything else, as typed `on_*` hooks. `ScreenChanged` (once per chunk of host
@@ -154,6 +154,17 @@ The rule for the seam is: **push what would otherwise be lost, pull what is stil
   costs every line feed. `ScrollbackCleared` is ED 3; `ChildExited` is the host side ending
   (its return code, or None for a dropped line). Bell, title, mode changes and the rest are
   side-effects that were never in video memory.
+
+Colours are the board's palette's to say and the terminal's to draw. A terminal on a
+truecolor venue draws every colour through the palette in RGB (`terminals/colors.py`,
+`in_palette`): text without colours in its roles, an attribute's special colour where it
+is enabled, a reversed screen. Where the palette has partners, as a VT340's has, it
+blinks text and draws the cursor itself, in them; elsewhere the venue blinks and shows its
+own cursor. So that nothing looks different until the child changes a colour, the
+terminal asks its venue for its colours and reports them (`TerminalCaps.colours`), and a
+board whose model's colours are settings (`Model.colours_from_venue`: xterm and the
+emulators, not the hardware) takes them as its own. On a venue of fewer colours they go
+as they are, and the venue's colours draw them.
 
 Scrollback is the terminal's, not the board's: a real terminal has none (xterm's saveLines
 is the window's), and a board that kept history would stop being small and deterministic.

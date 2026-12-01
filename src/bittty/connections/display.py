@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 if TYPE_CHECKING:
     from ..caps import TerminalCaps
     from ..devices.board import Board
+    from ..devices.palette import PaletteDevice
     from ..keyboard.keys import KeyEvent
     from ..mouse import MouseEvent
     from ..present import PresentEvent
@@ -54,6 +55,10 @@ class Screen(Protocol):
     @property
     def cursor(self) -> tuple[int, int] | None:
         """The cursor's (column, row) on the displayed page, or None when none should be drawn."""
+
+    @property
+    def palette(self) -> PaletteDevice:
+        """The colours the page is drawn in: read it, never write it."""
 
 
 class DisplayPort:
@@ -125,6 +130,15 @@ class DisplayPort:
     def powerdown_timeout(self) -> int:
         """Minutes more, once blanked, before the monitor powers down (linux setterm 14); 0 never."""
         return self.board.console.vesa_powerdown
+
+    @property
+    def palette(self) -> PaletteDevice:
+        return self.board.palette
+
+    @property
+    def cursor_blinking(self) -> bool:
+        """Whether the cursor blinks (xterm mode 12, DECSCUSR's odd shapes)."""
+        return self.board.modes.cursor_blinking
 
     @property
     def cursor_blink_ms(self) -> int | None:

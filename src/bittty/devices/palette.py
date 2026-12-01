@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
@@ -125,6 +126,17 @@ class PaletteDevice(Device):
         self.stack: deque[tuple] = deque(maxlen=10)  # XTPUSHCOLORS / XTPOPCOLORS, ten deep like xterm's
         for slot, rgb in self.board.palette_overrides.items():
             self._set_slot(slot, rgb)
+        self.changed()
+
+    def adopt(self, colours: dict[int | str, RGB]) -> None:
+        """Take these as the colours the terminal starts with, and goes back to when reset: the
+        venue's, for a model whose colours are settings. Entries by number, roles by name."""
+        for key, rgb in colours.items():
+            if isinstance(key, int):
+                self._default_colors[key] = self.colors[key] = rgb
+            else:
+                self._defaults = replace(self._defaults, **{key: rgb})
+                self.roles[key] = rgb
         self.changed()
 
     def set_entries(self, colours: list[RGB], start: int = 0) -> None:

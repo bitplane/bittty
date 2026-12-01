@@ -234,6 +234,8 @@ class Board:
             self.modes.set_grapheme_capability(caps.grapheme_mode)
         if caps.ambiguous_width is not None:
             self.blitter.detect_ambiguous_width(caps.ambiguous_width)
+        if caps.colours and self.model.colours_from_venue:
+            self.palette.adopt(dict(caps.colours))
 
     def set_focus(self, focused: bool) -> None:
         """Record the box's focus state and report it to the child (DECSET 1004)."""
