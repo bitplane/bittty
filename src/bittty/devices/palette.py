@@ -6,26 +6,34 @@ from collections import deque
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
-from ..palette import RGB, PaletteDefaults, build_256, format_rgb, parse_color_spec
+from ..palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb, parse_color_spec
 from ..parser.osc import DYNAMIC_COLORS
 from .base import Device
 
 if TYPE_CHECKING:
     from .board import Board
 
-_SPECIALS = ("foreground", "background", "cursor")
-
 
 class PaletteDevice(Device):
-    """Holds the current 256-colour table plus fg/bg/cursor, and applies OSC colour ops."""
+    """The colours a terminal draws in: the 256-colour table (`colors`), and the roles text,
+    the cursor and the rest are drawn in (`roles`, see `palette.ROLES`), each an entry of the
+    table, a colour of its own, or unset. OSC colour sequences change and ask about both.
+
+    A chrome asks for colours, not entries: `colour(role)`, `resolve(style colour)`, and
+    `table()` for an image whose pixels are entries. Where the model has `partners`, as a
+    VT340 does, each takes `partnered=True` for blinking text's other phase and the cursor.
+    `generation` goes up with every change, and images of entries are painted again.
+    """
 
     def __init__(self, board: Board) -> None:
         self.board = board
         self._defaults = board.model.palette
         self._default_colors = build_256(self._defaults.base16)
+        self.partners = self._defaults.partners
         # Colour-state version: bumped after every palette operation (and reset),
         # so chromes can key colour-conversion caches on it and invalidate cheaply.
         self.generation = 0
+        self._painted: list[RGB] | None = None  # the table images of entries were last painted from
         self.reset()
         self.handlers = {
             "OSC_SET_PALETTE": self.set_palette,
@@ -38,7 +46,7 @@ class PaletteDevice(Device):
             "XTPOPCOLORS": lambda op: self.pop_colors(),
             "OSC_SPECIAL_COLOR": self.special_color,
             "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
-            "OSC_RESET_SPECIAL_COLOR": lambda op: self.special_colors.clear(),
+            "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_special_colors(),
         }
         # Every handler bumps the generation; a query op over-bumps, which only
         # costs the chrome one spurious cache rebuild — never a stale colour.
@@ -47,108 +55,140 @@ class PaletteDevice(Device):
     def _counted(self, handler):
         def run(operation: Operation) -> None:
             handler(operation)
-            self.generation += 1
+            self.changed()
 
         return run
 
-    def special_color(self, operation: Operation) -> None:
-        """OSC 5 — set or (spec == '?') query a special colour (0=bold, 1=underline, …)."""
-        index, _, spec = operation.args[0].partition(";")
-        try:
-            idx = int(index)
-        except ValueError:
-            return
-        if spec == "?":
-            rgb = self.special_colors.get(idx)
-            if rgb is not None:
-                self._respond(f"5;{idx};{format_rgb(rgb)}")
-            return
-        rgb = parse_color_spec(spec)
-        if rgb is not None:
-            self.special_colors[idx] = rgb
-
-    def special_color_enable(self, operation: Operation) -> None:
-        """OSC 6 — enable or disable a special colour."""
-        index, _, value = operation.args[0].partition(";")
-        try:
-            self.special_color_enabled[int(index)] = value not in ("0", "")
-        except ValueError:
-            pass
-
-    def reset(self) -> None:
-        """Restore the model's default colours plus construction overrides (RIS)."""
-        self.colors = list(self._default_colors)
-        # The other dynamic colours (OSC 13-19); None reports the colour DYNAMIC_COLORS names.
-        self.mouse_foreground: RGB | None = None
-        self.mouse_background: RGB | None = None
-        self.highlight_foreground: RGB | None = None
-        self.highlight_background: RGB | None = None
-        self.tek_foreground: RGB | None = None
-        self.tek_background: RGB | None = None
-        self.tek_cursor: RGB | None = None
-        self.special_colors: dict[int, RGB] = {}  # OSC 5 special-role colours
-        self.special_color_enabled: dict[int, bool] = {}  # OSC 6
-        self.stack: deque[tuple] = deque(maxlen=10)  # XTPUSHCOLORS / XTPOPCOLORS, ten deep like xterm's
-        self.draw_in(self._defaults)
-        for slot, rgb in self.board.palette_overrides.items():
-            self._set_slot(slot, rgb)
-
-    def draw_in(self, colours: PaletteDefaults) -> None:
-        """Draw text, bold text and the cursor in these colours: a VT340's come from its colour map.
-
-        On such a terminal `colour_map` is the map and `inverse` its partners' colours, which
-        blinking text shows in its other phase (reversed as reverse video says), and the cursor
-        shows over text and images, an image's pixels painted as `image.repaint(inverse.colour_map)`.
-        Elsewhere both are None, and the terminal blinks and draws its cursor its own way.
-        """
+    def changed(self) -> None:
+        """After any change: a new generation, and the images of entries in the colours as they are."""
         self.generation += 1
-        self.foreground, self.background, self.cursor = colours.foreground, colours.background, colours.cursor
-        self.colour_map, self.inverse = colours.colour_map, colours.inverse
-        if colours.bold:
-            self.special_colors[0], self.special_color_enabled[0] = colours.bold, True
+        table = self.table()
+        if table != self._painted:
+            self._painted = table
+            for page in self.board.blitter.videos:
+                page.repaint(table)
 
-    def dynamic_colors(self, number: int, data: str) -> None:
-        """OSC 10-19 — set, or (spec == '?') query, dynamic colour number and the ones after it."""
-        for number, spec in zip(range(number, 20), data.split(";")):
-            slot, unset = DYNAMIC_COLORS[number]
-            if spec == "?":
-                self._respond(f"{number};{format_rgb(getattr(self, slot) or getattr(self, unset))}")
-                continue
-            rgb = parse_color_spec(spec)
-            if rgb is not None:
-                setattr(self, slot, rgb)
+    # --- what things are drawn in --- #
 
-    def reset_dynamic_color(self, number: int) -> None:
-        """OSC 110-119 — unset a dynamic colour; the text colours return to the model's."""
-        slot, unset = DYNAMIC_COLORS[number]
-        setattr(self, slot, None if unset else getattr(self._defaults, slot))
+    def colour(self, role: str, partnered: bool = False) -> RGB | None:
+        """The colour a role is drawn in, or None if neither it nor what it falls back to is set."""
+        value = self.roles[role]
+        if value is None:
+            fallback = ROLES[role]
+            return None if fallback is None else self.colour(fallback, partnered)
+        return self.entry(value, partnered) if isinstance(value, int) else value
 
-    def push_colors(self) -> None:
-        """XTPUSHCOLORS — save the whole palette (256 entries plus fg/bg/cursor); the oldest of ten goes."""
-        self.stack.append((list(self.colors), self.foreground, self.background, self.cursor))
+    def entry(self, index: int, partnered: bool = False) -> RGB:
+        """An entry of the table's colour, or its partner's."""
+        if partnered and self.partners and index < len(self.partners):
+            index = self.partners[index]
+        return self.colors[index]
 
-    def pop_colors(self) -> None:
-        """XTPOPCOLORS — restore the palette saved by the matching XTPUSHCOLORS."""
-        if self.stack:
-            colors, self.foreground, self.background, self.cursor = self.stack.pop()
-            self.colors = list(colors)
+    @property
+    def foreground(self) -> RGB:
+        return self.colour("foreground")
 
-    def _set_slot(self, slot, rgb: RGB) -> None:
-        if slot in _SPECIALS:
-            setattr(self, slot, rgb)
-        elif isinstance(slot, int) and 0 <= slot < 256:
-            self.colors[slot] = rgb
+    @property
+    def background(self) -> RGB:
+        return self.colour("background")
 
-    def resolve(self, color) -> RGB | None:
+    @property
+    def cursor(self) -> RGB:
+        return self.colour("cursor")
+
+    def table(self, partnered: bool = False) -> list[RGB]:
+        """The colours of an image's entries, kitty's indexed colour: 0 to 247 the table's, and
+        248 to 255 the roles in INDEXED_ROLES. A VT340's images use the first 16, its colour map."""
+        entries = [self.entry(index, partnered) for index in range(248)]
+        return entries + [self.colour(role, partnered) for role in INDEXED_ROLES]
+
+    def resolve(self, color, partnered: bool = False) -> RGB | None:
         """Resolve a Style colour to concrete RGB. None means "use the default fg/bg"."""
         if color is None or color.mode == "default":
             return None
         if color.mode == "indexed":
-            index = color.value
-            return self.colors[index] if 0 <= index < 256 else None
+            return self.entry(color.value, partnered) if 0 <= color.value < 256 else None
         if color.mode == "rgb":
             return color.value
         return None
+
+    # --- changes --- #
+
+    def reset(self) -> None:
+        """Restore the model's default colours plus construction overrides (RIS)."""
+        self.colors = list(self._default_colors)
+        self.roles: dict[str, Role] = dict.fromkeys(ROLES)
+        defaults = self._defaults
+        self.roles |= {"foreground": defaults.foreground, "background": defaults.background}
+        self.roles |= {"cursor": defaults.cursor, "bold": defaults.bold}
+        self.enabled = {role: False for role in SPECIAL_ROLES} | {"bold": defaults.bold is not None}  # OSC 6
+        self.stack: deque[tuple] = deque(maxlen=10)  # XTPUSHCOLORS / XTPOPCOLORS, ten deep like xterm's
+        for slot, rgb in self.board.palette_overrides.items():
+            self._set_slot(slot, rgb)
+        self.changed()
+
+    def set_entries(self, colours: list[RGB], start: int = 0) -> None:
+        """Change entries of the table, from start: a VT340's images change its colour map."""
+        self.colors[start : start + len(colours)] = colours
+        self.changed()
+
+    def _reset_special_colors(self) -> None:
+        """OSC 105: the special colours back to the model's."""
+        for role in SPECIAL_ROLES:
+            self.roles[role] = self._defaults.bold if role == "bold" else None
+
+    def special_color(self, operation: Operation) -> None:
+        """OSC 5 — set or (spec == '?') query a special colour (0=bold, 1=underline, …)."""
+        index, _, spec = operation.args[0].partition(";")
+        if not index.isdigit() or int(index) >= len(SPECIAL_ROLES):
+            return
+        role = SPECIAL_ROLES[int(index)]
+        if spec == "?":
+            rgb = self.colour(role)
+            if rgb is not None:
+                self._respond(f"5;{index};{format_rgb(rgb)}")
+            return
+        rgb = parse_color_spec(spec)
+        if rgb is not None:
+            self.roles[role] = rgb
+
+    def special_color_enable(self, operation: Operation) -> None:
+        """OSC 6 — enable or disable a special colour."""
+        index, _, value = operation.args[0].partition(";")
+        if index.isdigit() and int(index) < len(SPECIAL_ROLES):
+            self.enabled[SPECIAL_ROLES[int(index)]] = value not in ("0", "")
+
+    def dynamic_colors(self, number: int, data: str) -> None:
+        """OSC 10-19 — set, or (spec == '?') query, dynamic colour number and the ones after it."""
+        for number, spec in zip(range(number, 20), data.split(";")):
+            role = DYNAMIC_COLORS[number]
+            if spec == "?":
+                self._respond(f"{number};{format_rgb(self.colour(role))}")
+                continue
+            rgb = parse_color_spec(spec)
+            if rgb is not None:
+                self.roles[role] = rgb
+
+    def reset_dynamic_color(self, number: int) -> None:
+        """OSC 110-119 — unset a dynamic colour; the text colours return to the model's."""
+        role = DYNAMIC_COLORS[number]
+        self.roles[role] = getattr(self._defaults, role) if ROLES[role] is None else None
+
+    def push_colors(self) -> None:
+        """XTPUSHCOLORS — save the whole palette (256 entries and the roles); the oldest of ten goes."""
+        self.stack.append((list(self.colors), dict(self.roles)))
+
+    def pop_colors(self) -> None:
+        """XTPOPCOLORS — restore the palette saved by the matching XTPUSHCOLORS."""
+        if self.stack:
+            colors, roles = self.stack.pop()
+            self.colors, self.roles = list(colors), dict(roles)
+
+    def _set_slot(self, slot, rgb: RGB) -> None:
+        if slot in ROLES:
+            self.roles[slot] = rgb
+        elif isinstance(slot, int) and 0 <= slot < 256:
+            self.colors[slot] = rgb
 
     def _respond(self, body: str) -> None:
         self.board.reply(f"\x1b]{body}\x07")

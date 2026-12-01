@@ -12,13 +12,16 @@ from __future__ import annotations
 import base64
 import binascii
 import zlib
+from collections.abc import Sequence
 from typing import NamedTuple
 
 from .image import Image
+from .palette import RGB
 from .png import decode_png
 
 CHARACTER_KEYS = frozenset("atode")  # the keys whose values are one character, not a number
 SIGNED_KEYS = frozenset("zHV")  # the keys whose numbers may be negative
+_BITS = {8: 8, 16: 16, 24: 24, 32: 32}  # a pixel's bits in each format: an index, with alpha, RGB, RGBA
 LARGEST = 10000  # pixels a side: kitty's MAX_IMAGE_DIMENSION
 FILE_ERROR = ("EBADF", "Failed to read image file")  # one answer for every file, so none tells of another
 
@@ -59,8 +62,9 @@ def parse_controls(text: str) -> dict[str, int | str] | None:
     return controls
 
 
-def load(controls: dict[str, int | str], payload: str) -> Image:
-    """The image a transmission's control data and base64 payload describe, or a GraphicsError."""
+def load(controls: dict[str, int | str], payload: str, table: Sequence[RGB]) -> Image:
+    """The image a transmission's control data and base64 payload describe, or a GraphicsError.
+    Indexed colour (f=8, f=16) is painted from `table`, the palette's (`PaletteDevice.table`)."""
     medium = controls.get("t", "d")
     if medium in ("f", "t", "s"):
         raise GraphicsError(*FILE_ERROR)  # a file or shared memory: the board has no filesystem
@@ -84,17 +88,22 @@ def load(controls: dict[str, int | str], payload: str) -> Image:
             return Image(*decode_png(data))
         except ValueError as error:
             raise GraphicsError("EBADPNG", str(error)) from None
-    if form not in (24, 32):
+    if form not in _BITS:
         raise GraphicsError("EINVAL", f"Unknown image format: {form}")
     width, height = controls.get("s", 0), controls.get("v", 0)
     if not width or not height:
         raise GraphicsError("EINVAL", "Zero width/height not allowed")
     if width > LARGEST or height > LARGEST:
         raise GraphicsError("EINVAL", f"Image too large, width or height greater than {LARGEST}")
-    size = width * height * form // 8
+    size = width * height * _BITS[form] // 8
     if len(data) < size:
         raise GraphicsError("ENODATA", f"Insufficient image data: {len(data)} < {size}")
-    return Image(width, height, data[:size] if form == 32 else _opaque(data[:size], width * height))
+    data = data[:size]
+    if form == 8:
+        return Image.painted(width, height, data, table)
+    if form == 16:
+        return Image.painted(width, height, data[0::2], table, data[1::2])
+    return Image(width, height, data if form == 32 else _opaque(data, width * height))
 
 
 def _opaque(rgb: bytes, pixels: int) -> bytes:
@@ -108,7 +117,7 @@ def _opaque(rgb: bytes, pixels: int) -> bytes:
 # What a feature query reports: for each action, the keys it acts on and the values it takes
 # (None for any). Keys with default values, and a, i, I, m and q, are never reported.
 _ANY = None
-_TRANSMISSION = {"f": {24, 32, 100}, "t": {"d"}, "o": {"z"}, "s": _ANY, "v": _ANY}
+_TRANSMISSION = {"f": {8, 16, 24, 32, 100}, "t": {"d"}, "o": {"z"}, "s": _ANY, "v": _ANY}
 _DISPLAY = dict.fromkeys(("p", "x", "y", "w", "h", "X", "Y", "c", "r", "z"), _ANY) | {"C": {1}}
 _DELETION = {"d": set("aAiInNcCpPqQrRxXyYzZ"), "x": _ANY, "y": _ANY, "z": _ANY, "p": _ANY}
 SUPPORTED = {"t": _TRANSMISSION, "q": _TRANSMISSION, "T": _TRANSMISSION | _DISPLAY, "p": _DISPLAY, "d": _DELETION}

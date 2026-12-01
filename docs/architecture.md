@@ -101,11 +101,11 @@ and leaves the cursor on the image's last row. A VT340 draws pixels 2:1 unless t
 otherwise, on its own 10x20 pixel cells, through a colour map of 16 entries given out in
 the order an image defines its colours. The map is the screen's: text is entry 7 on entry
 0 and bold text 15, so an image that changes an entry changes the images already drawn in
-it and the text, which the palette shows as its foreground, background, cursor and bold
-colour. Blinking text shows each entry's partner (its low three bits flipped), so bold 15
-on 0 blinks to 8 on 7, and the cursor flashes each pixel under it to its partner, over
-images as over text. The palette's `colour_map` is the map, and its `inverse` the
-partners' colours. An image scrolled into history keeps its colours. An opaque image fills
+it and the text: the map is the palette's first 16 entries, and the text's roles are
+entries of it. Blinking text shows each entry's partner (its low three bits flipped), so
+bold 15 on 0 blinks to 8 on 7, and the cursor flashes each pixel under it to its partner,
+over images as over text: the palette's `partners`, asked for with `partnered=True`. An
+image scrolled into history keeps its colours. An opaque image fills
 its background to the margins, and the cursor ends where the last band starts, a row high
 at some heights. Both scroll as bands reach the bottom margin, or draw at the top left
 under DECSDM. xterm's XTSMGRAPHICS reports the registers and the largest image, and sets
@@ -115,13 +115,14 @@ The **kitty graphics** device draws by the kitty graphics protocol (APC G, `bitt
 on the kitty and bittty models. The host transmits an image, in chunks if need be, and the
 device keeps it by id until it is replaced, deleted or crowded out by newer ones past the
 quota; it is shown any number of times, cut, scaled to cells, moved within its cell and
-stacked by z, and its placements are deleted by id, by where they are or by z. kitty's
+stacked by z, and its placements are deleted by id, by where they are or by z. An image
+in indexed colour is entries of the palette's table, and changes with it. kitty's
 own code is followed where its spec says otherwise: given both columns and rows, an
 image is stretched to them, not letterboxed.
 
 Not yet done:
-- kitty's Unicode placeholders, relative placements, animation and indexed colour
-  (f=8 and f=16), and images sent as files or shared memory, which the board, having no
+- kitty's Unicode placeholders, relative placements and animation, and images sent as
+  files or shared memory, which the board, having no
   filesystem of its own, fails as unreadable.
 - Showing an image as it arrives: it reaches the page at its string's end, where xterm and
   a VT340 draw each band as it comes.

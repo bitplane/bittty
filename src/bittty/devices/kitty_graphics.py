@@ -32,7 +32,7 @@ class _Stored:
 class KittyGraphicsDevice(Device):
     """The images a model with kitty graphics keeps, and their placements. Not yet done:
     Unicode placeholders (U=1), placements relative to others (P, Q, H, V), animation (a=f,
-    a=a, a=c), indexed colour (f=8, f=16), and files and shared memory (t=f, t=t, t=s), which
+    a=a, a=c), and files and shared memory (t=f, t=t, t=s), which
     the board, having no filesystem of its own, fails as one unreadable file."""
 
     def __init__(self, board: Board) -> None:
@@ -101,7 +101,7 @@ class KittyGraphicsDevice(Device):
     def _add(self, controls: dict, payload: str) -> None:
         """Transmit an image: keep it (unless it is only a query), and show it under a=T."""
         try:
-            image = load(controls, payload)
+            image = load(controls, payload, self.board.palette.table())
         except GraphicsError as error:
             self._answer(controls, str(error))
             return

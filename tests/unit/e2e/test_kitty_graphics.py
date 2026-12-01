@@ -75,6 +75,19 @@ def test_png_is_read_for_its_own_size():
     assert (placement.image.width, placement.image.height) == (2, 2) and _rgb(placement) == SQUARE
 
 
+def test_indexed_colour_is_the_palettes_and_changes_with_it():
+    """f=8: each byte an index, 0-247 the 256-colour table's, 248 on its roles (248 the default
+    background, 249 the foreground); f=16 adds an alpha to each."""
+    board, _ = _board()
+    _feed(board, g("a=T,f=8,s=3,v=1,C=1", bytes((1, 248, 249))), g("a=T,f=16,s=1,v=1,C=1,z=1", bytes((2, 128))))
+    eight, sixteen = (placement for placement, _ in _placements(board))
+    assert eight.image.rgba == bytes((205, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255))
+    assert sixteen.image.rgba == bytes((0, 205, 0, 128))
+    _feed(board, "\x1b]4;1;rgb:12/34/56\x07\x1b]11;rgb:01/02/03\x07")
+    eight = next(placement for placement, _ in _placements(board) if placement.z == 0)
+    assert eight.image.rgba[:8] == bytes((0x12, 0x34, 0x56, 255, 1, 2, 3, 255))
+
+
 def test_compressed_data_is_inflated():
     board, _ = _board()
     _feed(board, g("a=T,f=24,s=2,v=2,o=z", zlib.compress(SQUARE)))
@@ -209,6 +222,7 @@ def test_a_query_answers_without_storing_or_showing():
     [
         ("a=q,i=31,e=T,U=1,C=1", "i=31,e=T,C=1"),  # no Unicode placeholders
         ("a=q,i=31,e=T,f=24,o=z,t=f", "i=31,e=T,f=24,o=z"),  # nor files
+        ("a=q,i=31,e=T,f=8", "i=31,e=T,f=8"),
         ("a=q,i=31,e=f,r=1,X=1", "i=31"),  # nor animation
         ("a=q,i=31,e=d,d=Z", "i=31,e=d,d=Z"),
     ],

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from ..image import Placement
 from ..operations import Operation, StringReceiver, param
 from ..options import XTERM_EXTRAS
-from ..palette import colour_map_text
 from ..sixel import Vt340SixelDecoder, XtermSixelDecoder, eight_bit
 from .base import Device
 
@@ -110,7 +109,7 @@ class GraphicsDevice(Device):
         image's last when the last band crosses into a row: hackerb9 found these heights on a
         real VT340. Under DECSDM the image starts at the top left, nothing scrolls, and the
         cursor stays. The colour map is the screen's: an entry the image changes changes the
-        images already drawn in it, and the text (see `colour_map_text`). CAN, SUB or an ESC
+        images already drawn in it, and the text (see `palette.vt340_palette`). CAN, SUB or an ESC
         end the image as ST does (j4james, in Windows Terminal's state machine).
         """
         (params,) = operation.args
@@ -155,12 +154,10 @@ class GraphicsDevice(Device):
         return StringReceiver(decoder.feed, unhook)
 
     def _repaint(self) -> None:
-        """Show the VT340's colour map as it now is, in the images on the pages and the text.
-        An image scrolled into history has left the bitmap, and keeps the colours it had."""
-        colours = eight_bit(self.registers)
-        for page in self.board.blitter.videos:
-            page.repaint(colours)
-        self.board.palette.draw_in(colour_map_text(colours))
+        """The VT340's colour map is the palette's first 16 entries, so the images on the pages
+        and the text are drawn in it as it now is. An image scrolled into history has left the
+        bitmap, and keeps the colours it had."""
+        self.board.palette.set_entries(eight_bit(self.registers))
 
     def graphics_attributes(self, operation: Operation) -> None:
         """XTSMGRAPHICS: CSI ? item ; action ; value S, answered CSI ? item ; status ; values S.

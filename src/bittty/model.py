@@ -170,7 +170,7 @@ from .options import (
     Option,
     PrinterCapabilities,
 )
-from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults, colour_map_text
+from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults, vt340_palette
 from .sixel import VT340_REGISTERS, eight_bit
 
 # xterm resources the chrome carries out.
@@ -572,7 +572,7 @@ VT340 = Model(
     da1_response="\033[?63;1;2;4;6;8;9;15;16c",
     da2_response="\033[>19;10;0c",
     da3_response=None,
-    palette=colour_map_text(eight_bit(VT340_REGISTERS)),
+    palette=vt340_palette(eight_bit(VT340_REGISTERS)),
     charsets=VT320.charsets,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,

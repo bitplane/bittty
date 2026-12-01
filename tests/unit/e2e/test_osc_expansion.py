@@ -47,9 +47,9 @@ def test_unset_dynamic_colour_query_falls_back_to_text_colour():
 def test_dynamic_colour_reset():
     board, parser, transport = _term()
     parser.feed("\x1b]17;rgb:1010/2020/3030\x07")  # highlight background
-    assert board.palette.highlight_background is not None
+    assert board.palette.roles["highlight_background"] is not None
     parser.feed("\x1b]117;\x07")  # reset it
-    assert board.palette.highlight_background is None
+    assert board.palette.roles["highlight_background"] is None
 
 
 def test_osc_99_is_a_desktop_notification():

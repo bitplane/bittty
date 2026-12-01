@@ -14,39 +14,46 @@ from typing import ClassVar
 
 from .palette import RGB
 
-NO_ENTRY = 255  # a pixel of entries that nothing drew: clear
-
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Image:
     """Pixels: `width` x `height`, row-major RGBA, eight bits a channel.
 
-    On a terminal whose pixels are entries in a colour map, as a VT340's are, `entries` holds
-    each pixel's entry, a byte, so the image can be painted again when the map changes.
+    An image whose pixels are entries of the palette's table, as a VT340's are of its colour
+    map and kitty's indexed colour are of the 256 colours, keeps each pixel's entry, a byte,
+    in `entries`, and its alpha in `alpha` (None: opaque), so it can be painted again when the
+    colours change (`palette.table()`).
     """
 
     width: int
     height: int
     rgba: bytes
     entries: bytes | None = None
+    alpha: bytes | None = None
 
     @classmethod
-    def painted(cls, width: int, height: int, entries: bytes, colours: Sequence[RGB]) -> Image:
-        """An image of colour map entries in the map's colours; NO_ENTRY is clear."""
+    def painted(
+        cls, width: int, height: int, entries: bytes, colours: Sequence[RGB], alpha: bytes | None = None
+    ) -> Image:
+        """An image of entries in the colours of a table of up to 256."""
         rgba = bytearray(len(entries) * 4)
-        for channel, values in enumerate((*zip(*colours), (255,) * len(colours))):
+        for channel, values in enumerate(zip(*colours)):
             rgba[channel::4] = entries.translate(bytes(values).ljust(256, b"\0"))
-        return cls(width, height, bytes(rgba), entries)
+        rgba[3::4] = alpha if alpha is not None else b"\xff" * len(entries)
+        return cls(width, height, bytes(rgba), entries, alpha)
 
     def repaint(self, colours: Sequence[RGB]) -> Image:
-        """The image in a colour map's new colours; one of plain colours stays as it is."""
-        return self if self.entries is None else Image.painted(self.width, self.height, self.entries, colours)
+        """The image in a table's colours; one of plain colours stays as it is."""
+        if self.entries is None:
+            return self
+        return Image.painted(self.width, self.height, self.entries, colours, self.alpha)
 
     def below(self, rows: int) -> Image:
         """The image less its top `rows` rows."""
         start = rows * self.width
         entries = None if self.entries is None else self.entries[start:]
-        return Image(self.width, max(self.height - rows, 0), self.rgba[start * 4 :], entries)
+        alpha = None if self.alpha is None else self.alpha[start:]
+        return Image(self.width, max(self.height - rows, 0), self.rgba[start * 4 :], entries, alpha)
 
 
 @dataclass(frozen=True, slots=True, eq=False)

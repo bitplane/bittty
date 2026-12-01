@@ -47,17 +47,17 @@ def _numbered(number: int):
 # further spec in the same control the next colour up; OSC n+100 resets colour n.
 # number -> (palette slot, what an unset colour reports instead). The text colours are
 # never unset: resetting them restores the model's colour.
-DYNAMIC_COLORS = {
-    10: ("foreground", None),  # text foreground
-    11: ("background", None),  # text background
-    12: ("cursor", None),  # text cursor
-    13: ("mouse_foreground", "foreground"),  # mouse pointer foreground
-    14: ("mouse_background", "background"),  # mouse pointer background
-    15: ("tek_foreground", "foreground"),  # Tektronix foreground
-    16: ("tek_background", "background"),  # Tektronix background
-    17: ("highlight_background", "foreground"),  # selection background
-    18: ("tek_cursor", "cursor"),  # Tektronix cursor
-    19: ("highlight_foreground", "background"),  # selection foreground
+DYNAMIC_COLORS = {  # xterm's dynamic colours: the palette's roles (bittty.palette.ROLES)
+    10: "foreground",  # text foreground
+    11: "background",  # text background
+    12: "cursor",  # text cursor
+    13: "mouse_foreground",  # mouse pointer foreground
+    14: "mouse_background",  # mouse pointer background
+    15: "tek_foreground",  # Tektronix foreground
+    16: "tek_background",  # Tektronix background
+    17: "highlight_background",  # selection background
+    18: "tek_cursor",  # Tektronix cursor
+    19: "highlight_foreground",  # selection foreground
 }
 
 # number -> (operation name, text decoder).

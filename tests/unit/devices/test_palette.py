@@ -3,7 +3,7 @@
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.palette import XTERM_16, format_rgb, parse_color_spec
+from bittty.palette import ROLES, XTERM_16, format_rgb, parse_color_spec
 from bittty.parser.osc import DYNAMIC_COLORS
 from bittty.style import Color
 
@@ -105,11 +105,11 @@ def test_dynamic_colour_sets_queries_and_resets(number):
     assert _reply(parser, transport, query) == power_on
 
 
-@pytest.mark.parametrize("number", [n for n, (_, unset) in DYNAMIC_COLORS.items() if unset])
+@pytest.mark.parametrize("number", [n for n, role in DYNAMIC_COLORS.items() if ROLES[role]])
 def test_unset_dynamic_colour_reports_the_colour_it_stands_for(number):
     _, parser, transport = _terminal()
-    unset = DYNAMIC_COLORS[number][1]
-    stands_for = next(n for n, (slot, _) in DYNAMIC_COLORS.items() if slot == unset)
+    unset = ROLES[DYNAMIC_COLORS[number]]
+    stands_for = next(n for n, role in DYNAMIC_COLORS.items() if role == unset)
     parser.feed(f"\x1b]{stands_for};#abcdef\x07")
     assert _reply(parser, transport, f"\x1b]{number};?\x07") == f"\x1b]{number};{format_rgb((0xAB, 0xCD, 0xEF))}\x07"
 

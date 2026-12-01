@@ -47,3 +47,11 @@ def test_linux_recognises_the_ibm_pc_charset_designator():
     board, parser = _term(model=LINUX)
     parser.feed("\x1b(U")  # designate G0 -> IBM PC ROM
     assert board.charset.g_sets[0] == "U"
+
+
+def test_the_palette_sets_the_default_text_colours():
+    """VGA text has no colours but its palette's: default text is attribute 7 on 0 (vc_def_color),
+    so ESC ] P changing entry 7 or 0 changes the default foreground or background."""
+    board = Board(width=10, height=2, model=LINUX)
+    board.feed_host_data(b"\x1b]P7ff0000\x1b]P0000080")
+    assert (board.palette.foreground, board.palette.background) == ((255, 0, 0), (0, 0, 128))

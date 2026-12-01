@@ -20,7 +20,7 @@ import re
 from array import array
 from collections.abc import Callable, Sequence
 
-from .image import NO_ENTRY, Image
+from .image import Image
 from .palette import RGB
 
 # The VT340's power-on colour registers, in percent (xterm graphics.c init_color_registers).
@@ -44,6 +44,8 @@ VT340_REGISTERS = (
 )
 
 _HOLE = 0xFFFF  # no register: the pixel shows what is behind the image
+NO_ENTRY = 255  # a VT340 pixel nothing drew: clear
+_DRAWN = bytes(255 if entry != NO_ENTRY else 0 for entry in range(256))  # an entry's alpha
 _RUN = re.compile(r"[?-~]+")  # sixels, the bulk of any image
 _BITS = [tuple(bit for bit in range(6) if sixel >> bit & 1) for sixel in range(64)]
 # For each of a sixel's six bits, a run of sixels that all have it set: one slice of pixels.
@@ -394,7 +396,7 @@ class Vt340SixelDecoder:
         """The pixels as the colour map's entries, painted in its colours as they are now."""
         rows = self.rows if self.width else []
         entries = b"".join(row[: self.width].tobytes() for row in rows)
-        return Image.painted(self.width, len(rows), entries, eight_bit(self.table))
+        return Image.painted(self.width, len(rows), entries, eight_bit(self.table), entries.translate(_DRAWN))
 
     def _parameter(self, char: str) -> None:
         params = self.params

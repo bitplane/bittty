@@ -61,7 +61,7 @@ def test_decsace_survives_decstr_but_not_ris():
 def test_osc_5_special_colour_roundtrip():
     board, parser, transport = _term()
     parser.feed("\x1b]5;0;rgb:ffff/0000/0000\x07")  # special colour 0 (bold) = red
-    assert board.palette.special_colors[0] == (255, 0, 0)
+    assert board.palette.colour("bold") == (255, 0, 0)
     parser.feed("\x1b]5;0;?\x07")
     assert transport.data[-1] == "\x1b]5;0;rgb:ffff/0000/0000\x07"
 
@@ -69,14 +69,14 @@ def test_osc_5_special_colour_roundtrip():
 def test_osc_6_special_colour_enable():
     board, parser, _ = _term()
     parser.feed("\x1b]6;1;1\x07")  # enable special colour 1
-    assert board.palette.special_color_enabled[1] is True
+    assert board.palette.enabled["underline"] is True
     parser.feed("\x1b]6;1;0\x07")
-    assert board.palette.special_color_enabled[1] is False
+    assert board.palette.enabled["underline"] is False
 
 
 def test_osc_15_tek_foreground():
     board, parser, _ = _term()
     parser.feed("\x1b]15;rgb:1010/2020/3030\x07")  # Tektronix foreground
-    assert board.palette.tek_foreground == (0x10, 0x20, 0x30)
+    assert board.palette.roles["tek_foreground"] == (0x10, 0x20, 0x30)
     parser.feed("\x1b]115\x07")  # reset it
-    assert board.palette.tek_foreground is None
+    assert board.palette.roles["tek_foreground"] is None
