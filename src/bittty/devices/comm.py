@@ -22,7 +22,7 @@ from ..connections.serial_line import (
     SerialLine,
 )
 from ..operations import param, param_count
-from ..options import DEC_HOST_LINE
+from ..options import DEC_COMM_REPORTS, DEC_HOST_LINE, VT100_LINE_REPORT
 from .base import Device
 
 if TYPE_CHECKING:
@@ -30,6 +30,13 @@ if TYPE_CHECKING:
     from .board import Board
 
 _PRINTER_BAUD = 4800  # the printer line's factory speed
+# The VT100's speeds, as DECREPTPARM codes them (VT100 User Guide, table 3-12).
+_VT100_SPEED = {
+    baud: 8 * index
+    for index, baud in enumerate(
+        (50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2000, 2400, 3600, 4800, 9600, 19200)
+    )
+}
 _PRINTER_PARITIES = frozenset({Parity.NONE, Parity.EVEN, Parity.ODD, Parity.MARK, Parity.SPACE})
 
 
@@ -49,6 +56,27 @@ class CommDevice(Device):
         if self.has_host_line:
             self.handlers["DECSTRL"] = self.set_rate_limit
             board.host.configure(self.line)
+        if DEC_COMM_REPORTS in board.model.provides:
+            # A cable in memory or a pty makes no errors, and bittty runs one session (VT420).
+            self.handlers["DSR_DATA_INTEGRITY"] = lambda op: board.reply("\x1b[?70n")
+            self.handlers["DSR_SESSIONS"] = lambda op: board.reply("\x1b[?83n")
+        if VT100_LINE_REPORT in board.model.provides:
+            self.handlers["DECREQTPARM"] = self.report_parameters
+
+    def report_parameters(self, operation: Operation) -> None:
+        """DECREQTPARM — the VT100's report of its line: CSI sol ; par ; nbits ; xspeed ; rspeed ;
+        clkmul ; flags x. Asked with 0, it says the terminal may also report unprompted (sol 2); with
+        1, only when asked (3). Parity is 1 none, 4 odd, 5 even; bits 1 for eight, 2 for seven; a speed
+        the code of its row in the VT100's table, 0 for 50 baud to 120 for 19200 (xterm's 128 past
+        that); the clock multiplier is 1 and no STP switches are set."""
+        asked = operation.args[0]
+        if asked not in (0, 1):
+            return
+        line = self.line
+        parity = {Parity.ODD: 4, Parity.ODD_UNCHECKED: 4, Parity.EVEN: 5, Parity.EVEN_UNCHECKED: 5}.get(line.parity, 1)
+        bits = 1 if line.data_bits == 8 else 2
+        speeds = (_VT100_SPEED.get(baud, 128) for baud in (line.transmit_baud, line.receive_baud or line.transmit_baud))
+        self.board.reply(f"\x1b[{asked + 2};{parity};{bits};{';'.join(map(str, speeds))};1;0x")
 
     def update(self, **changes) -> None:
         """Change the host line's settings and offer the new line to the connection."""

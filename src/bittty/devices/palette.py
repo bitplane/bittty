@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import re
 from collections import deque
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
+from ..options import KITTY_COLOURS
 from ..palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb, parse_color_spec
 from ..parser.osc import DYNAMIC_COLORS
 from .modes import CONTOUR_PALETTE_UPDATES
@@ -14,6 +17,12 @@ from .base import Device
 
 if TYPE_CHECKING:
     from .board import Board
+
+
+def _atoi(text: str) -> int:
+    """C's atoi: the number its text starts with, after spaces and a sign; 0 when there is none."""
+    match = re.match(r"\s*([+-]?[0-9]+)", text)
+    return int(match[1]) if match else 0
 
 
 class PaletteDevice(Device):
@@ -48,8 +57,10 @@ class PaletteDevice(Device):
             "XTPOPCOLORS": lambda op: self.pop_colors(),
             "OSC_SPECIAL_COLOR": self.special_color,
             "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
-            "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_special_colors(),
+            "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_colours(op.args[0], 256),
         }
+        if KITTY_COLOURS in board.model.provides:
+            self.handlers["OSC_KITTY_COLOURS"] = lambda op: self.kitty_colours(op.args[0])
         if CONTOUR_PALETTE_UPDATES in board.model.settable_modes:
             self.handlers["DSR_COLOUR_SCHEME"] = lambda op: self.report_scheme()
         # Every handler bumps the generation; a query op over-bumps, which only
@@ -165,25 +176,67 @@ class PaletteDevice(Device):
         self.colors[start : start + len(colours)] = colours
         self.changed()
 
-    def _reset_special_colors(self) -> None:
-        """OSC 105: the special colours back to the model's."""
-        for role in SPECIAL_ROLES:
-            self.roles[role] = self._defaults.bold if role == "bold" else None
+    # xterm's colours by number (misc.c): the 256 entries, then its special colours (OSC 5, 6).
+    _COLOURS = 256 + len(SPECIAL_ROLES)
+
+    def _get(self, number: int) -> RGB:
+        """Colour `number` in xterm's numbering; a special colour not set is the text's, as xterm's
+        resources default to it."""
+        if number < 256:
+            return self.colors[number]
+        return self.colour(SPECIAL_ROLES[number - 256]) or self.foreground
+
+    def _set(self, number: int, rgb: RGB) -> None:
+        if number < 256:
+            self.colors[number] = rgb
+        else:
+            self.roles[SPECIAL_ROLES[number - 256]] = rgb
+
+    def _reset(self, number: int) -> None:
+        """Back to the model's: a special colour only if the model has one (xterm 407 resets it to its
+        resource, and leaves it as it is when the resource is not set)."""
+        if number < 256:
+            self.colors[number] = self._default_colors[number]
+        elif SPECIAL_ROLES[number - 256] == "bold" and self._defaults.bold is not None:
+            self.roles["bold"] = self._defaults.bold
+
+    def _change_colours(self, data: str, first: int, opcode: int) -> None:
+        """OSC 4 (first 0) and OSC 5 (first 256): number ; spec pairs, each setting the colour, or
+        with ? asking for it. As xterm 407 does, the first number out of range, or spec it cannot
+        read, ends them."""
+        fields = data.split(";")
+        for field, spec in zip(fields[::2], fields[1::2]):
+            number = _atoi(field)  # as xterm reads it: OSC 4 ; x ; spec sets entry 0
+            if not 0 <= number < self._COLOURS - first:
+                return
+            if spec == "?":
+                self._respond(f"{opcode};{number};{format_rgb(self._get(number + first))}")
+                continue
+            rgb = parse_color_spec(spec)
+            if rgb is None:
+                return
+            self._set(number + first, rgb)
+
+    def _reset_colours(self, data: str, first: int) -> None:
+        """OSC 104 (first 0) and OSC 105 (first 256): the listed colours back to the model's, or with
+        none listed every one, the special colours too (xterm 407). The first that is not a number
+        ends them."""
+        if not data:
+            numbers = range(first, self._COLOURS)
+        else:
+            numbers = []
+            for field in data.split(";"):
+                if not (field.isascii() and field.isdigit()):
+                    break
+                numbers.append(int(field) + first)
+        for number in numbers:
+            if number < self._COLOURS:
+                self._reset(number)
 
     def special_color(self, operation: Operation) -> None:
-        """OSC 5 — set or (spec == '?') query a special colour (0=bold, 1=underline, …)."""
-        index, _, spec = operation.args[0].partition(";")
-        if not index.isdigit() or int(index) >= len(SPECIAL_ROLES):
-            return
-        role = SPECIAL_ROLES[int(index)]
-        if spec == "?":
-            rgb = self.colour(role)
-            if rgb is not None:
-                self._respond(f"5;{index};{format_rgb(rgb)}")
-            return
-        rgb = parse_color_spec(spec)
-        if rgb is not None:
-            self.roles[role] = rgb
+        """OSC 5 — set or query special colours, 0 bold, 1 underline, 2 blink, 3 reverse, 4 italic:
+        OSC 4's colours from 256 on."""
+        self._change_colours(operation.args[0], 256, 5)
 
     def special_color_enable(self, operation: Operation) -> None:
         """OSC 6 — which ; value pairs, each enabling (not 0) or disabling a special colour.
@@ -240,36 +293,66 @@ class PaletteDevice(Device):
         self.board.reply(f"\x1b]{body}\x07")
 
     def set_palette(self, operation: Operation) -> None:
-        """OSC 4 ; n ; spec [; n ; spec ...] — set or (spec == '?') query palette entries."""
-        fields = operation.args[0].split(";")
-        for i in range(0, len(fields) - 1, 2):
-            try:
-                index = int(fields[i])
-            except ValueError:
-                continue
-            if not 0 <= index < 256:
-                continue
-            spec = fields[i + 1]
-            if spec == "?":
-                self._respond(f"4;{index};{format_rgb(self.colors[index])}")
-            else:
-                rgb = parse_color_spec(spec)
-                if rgb is not None:
-                    self.colors[index] = rgb
+        """OSC 4 ; n ; spec [; n ; spec ...] — set or (spec == '?') query colours: the table's, and
+        xterm's special colours from 256."""
+        self._change_colours(operation.args[0], 0, 4)
 
     def reset_palette(self, operation: Operation) -> None:
-        """OSC 104 — reset all palette entries, or just the listed indices."""
-        data = operation.args[0].strip()
-        if not data:
-            self.colors = list(self._default_colors)
-            return
-        for field in data.split(";"):
-            try:
-                index = int(field)
-            except ValueError:
+        """OSC 104 — reset all colours, or just the listed ones."""
+        self._reset_colours(operation.args[0].strip(), 0)
+
+    # kitty's names for the roles OSC 21 sets and asks about.
+    _KITTY_ROLES = {
+        "foreground": "foreground",
+        "background": "background",
+        "selection_background": "highlight_background",
+        "selection_foreground": "highlight_foreground",
+        "cursor": "cursor",
+        "cursor_text": "cursor_text",
+    }
+
+    def kitty_colours(self, data: str) -> None:
+        """OSC 21 — kitty's colour control: key=value fields, a key a role's name or an entry's
+        number. A value sets it (rgb: or #, an @alpha ignored); empty makes a role dynamic, drawn as
+        it falls back (ROLES), and an entry its default; no = at all resets it; ? asks, and an unset
+        role answers empty. A key bittty does not have is answered unknown=, the key in base64
+        without padding (visual_bell and the transparent backgrounds among them, as bittty draws
+        neither). The answer is OSC 21 with the asked and the unknown fields, in order."""
+        answers = []
+        for field in re.sub(r"[^ -~]", "", data).split(";"):
+            key, equals, value = field.partition("=")
+            if not key:
                 continue
-            if 0 <= index < 256:
-                self.colors[index] = self._default_colors[index]
+            role = self._KITTY_ROLES.get(key)
+            number = int(key) if key.isascii() and key.isdigit() and int(key) < 256 else None
+            if role is None and number is None:
+                answers.append(f"unknown={base64.b64encode(key.encode()).decode().rstrip('=')}")
+            elif value == "?" and equals:
+                rgb = self.colors[number] if role is None else self._role_value(role)
+                answers.append(f"{key}={'' if rgb is None else 'rgb:{:02x}/{:02x}/{:02x}'.format(*rgb)}")
+            elif not equals:
+                self._default(role, number)
+            elif value:
+                rgb = parse_color_spec(value.partition("@")[0])
+                if rgb is not None:
+                    self._set_slot(role if role is not None else number, rgb)
+            elif role is not None and ROLES[role] is not None:
+                self.roles[role] = None
+            elif role is None:
+                self.colors[number] = self._default_colors[number]
+        if answers:
+            self.board.reply(f"\x1b]21;{';'.join(answers)}\x1b\\")
+
+    def _role_value(self, role: str) -> RGB | None:
+        """A role's own colour, None when it is unset (it falls back)."""
+        value = self.roles[role]
+        return self.colors[value] if isinstance(value, int) else value
+
+    def _default(self, role: str | None, number: int | None) -> None:
+        if role is None:
+            self.colors[number] = self._default_colors[number]
+        else:
+            self.roles[role] = getattr(self._defaults, role) if ROLES[role] is None else None
 
     def set_linux_palette(self, operation: Operation) -> None:
         """ESC ] P nrrggbb — the linux console's own single-entry palette set."""

@@ -221,7 +221,6 @@ def test_csi_truly_unhandled_sequences(board: Board):
     unhandled_sequences = [
         "\x1b[1p",  # Device status queries
         "\x1b[2t",  # Window operations
-        "\x1b[3^",  # Privacy Message
         "\x1b[6n",  # Device Status Report / Cursor Position Report
         "\x1b[c",  # Device Attributes
     ]

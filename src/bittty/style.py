@@ -350,6 +350,8 @@ _TOKEN_ON = {
 }
 _TOKEN_OFF = {
     "22": _BOLD | _DIM,
+    "221": _BOLD,  # kitty: bold off, leaving faint
+    "222": _DIM,  # and faint off, leaving bold
     "23": _ITALIC | _FRAKTUR,
     "25": _BLINK,
     "27": _REVERSE,

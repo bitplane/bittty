@@ -136,7 +136,9 @@ CSI_CONTROLS = {
     ("", "s"): ("DECSLRM", listed),  # Set Left and Right Margins; Save Cursor (SCOSC) without margin mode
     ("", "t"): ("XTWINOPS", listed),  # xterm window manipulation and reports
     ("", "u"): ("RESTORE", none),  # Restore Cursor (SCORC)
+    ("", "x"): ("DECREQTPARM", ps),  # Request Terminal Parameters (VT100)
     ("", "]"): ("LINUX_SETTERM", listed),  # linux console setterm hardware directives
+    ("", "^"): ("SD_MISPRINT", count),  # SD as ECMA-48's fifth edition misprinted it; xterm keeps it
     # --- DEC private (?) ---
     ("?", "J"): ("DECSED", ps),  # Selective Erase in Display
     ("?", "K"): ("DECSEL", ps),  # Selective Erase in Line
@@ -189,7 +191,7 @@ CSI_CONTROLS = {
     ("$", "r"): ("DECCARA", listed),  # Change Attributes in Rectangular Area
     ("$", "s"): ("DECSPRTT", listed),  # Select Printer Type
     ("$", "t"): ("DECRARA", listed),  # Reverse Attributes in Rectangular Area
-    ("$", "u"): ("DECRQTSR", ps),  # Request Terminal State Report
+    ("$", "u"): ("DECRQTSR", pair),  # Request Terminal State Report, and the colour table's coordinates
     ("$", "v"): ("DECCRA", listed),  # Copy Rectangular Area
     ("$", "w"): ("DECRQPSR", ps),  # Request Presentation State Report
     ("$", "x"): ("DECFRA", listed),  # Fill Rectangular Area
@@ -215,6 +217,7 @@ CSI_CONTROLS = {
     ("*", "x"): ("DECSACE", ps),  # Select Attribute Change Extent
     ("*", "y"): ("DECRQCRA", listed),  # Request Checksum of Rectangular Area
     ("*", "z"): ("DECINVM", ps),  # Invoke Macro
+    ("*", "|"): ("DECSNLS", ps),  # Set Number of Lines per Screen
     ("+", "w"): ("DECSPP", listed),  # Set Port Parameter
     ("+", "x"): ("DECRQPKFM", none),  # Program Key Free Memory Inquiry
     ("+", "z"): ("DECPKA", ps),  # Program Key Action
@@ -232,6 +235,10 @@ CSI_REQUESTS = {
         15: ("DSR_PRINTER", ps),  # printer status
         25: ("DSR_USER_KEYS", none),  # UDK lock status
         26: ("DSR_KEYBOARD", none),  # keyboard language
+        55: ("DSR_LOCATOR_STATUS", none),  # is there a locator
+        56: ("DSR_LOCATOR_TYPE", none),  # what kind of locator
+        75: ("DSR_DATA_INTEGRITY", none),  # communication errors on the line
+        85: ("DSR_SESSIONS", none),  # multiple-session configuration
         62: ("DSR_MACRO_SPACE", none),  # DECMSR: macro space
         63: ("DSR_MEMORY_CHECKSUM", lambda params: (param(params, 1, 0),)),  # DECCKSR: memory checksum
         996: ("DSR_COLOUR_SCHEME", none),  # Contour: are the terminal's colours dark or light

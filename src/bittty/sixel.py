@@ -73,6 +73,24 @@ def hls_to_rgb(hue: int, lightness: int, saturation: int) -> tuple[int, int, int
     return tuple(min(100, max(0, int((v + m) * 100 + 0.5))) for v in (r, g, b))
 
 
+def rgb_to_hls(red: int, green: int, blue: int) -> tuple[int, int, int]:
+    """RGB percentages as DEC HLS, the hue's 0 blue, each part cut to a whole number: what a VT340
+    reports of its default map (hackerb9's vt340test, colormap/getcolortable.*.txt)."""
+    high, low = max(red, green, blue), min(red, green, blue)
+    lightness = (high + low) / 2
+    if high == low:
+        return 0, int(lightness), 0
+    spread = high - low
+    saturation = spread / (high + low) if lightness <= 50 else spread / (200 - high - low)
+    if high == red:
+        hue = 60 * ((green - blue) / spread % 6)
+    elif high == green:
+        hue = 60 * ((blue - red) / spread + 2)
+    else:
+        hue = 60 * ((red - green) / spread + 4)
+    return int((hue + 120) % 360), int(lightness), int(saturation * 100)
+
+
 def _byte(percent: int) -> int:
     """A register's percentage as eight bits: xterm scales it to an X colour's sixteen."""
     return percent * 65535 // 100 >> 8

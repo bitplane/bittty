@@ -52,16 +52,20 @@ DEC_TERMINAL_STATE = "dec.terminal-state"  # DECRQTSR and DECRSTS
 DEC_KEYBOARD_DIALECT = "dec.keyboard-dialect"  # DECKBD: the host selects the keyboard language
 DEC_KEY_MEMORY = "dec.key-memory"  # DECPKA and DECRQPKFM: programmed key memory
 DEC_EXTENDED_CPR = "dec.extended-cpr"  # DECXCPR: the cursor report with its page (VT420)
+DEC_COMM_REPORTS = "dec.comm-reports"  # DSR ?75 and ?85: the line's data integrity and its sessions (VT420)
+DEC_SCREEN_LINES = "dec.screen-lines"  # DECSNLS: the host sets the lines per screen (VT420)
+VT100_LINE_REPORT = "dec.line-report"  # DECREQTPARM: the VT100's report of its line settings
 DEC_HOST_LINE = "dec.host-line"  # the host line's settings: DECSCS, DECSFC, DECSPP, DECSCP and DECSTRL
 XTERM_PASTE = "xterm.paste"  # pastes go with newlines as CR and disallowed controls as spaces
 DEC_UPSS = "dec.upss"  # DECAUPSS: the host assigns the user-preferred supplemental set
-XTERM_EXTRAS = "xterm.extras"  # title modes, pointer mode and XTREPORTSGR
+XTERM_EXTRAS = "xterm.extras"  # title modes, pointer mode, XTREPORTSGR, and CSI ^ as SD
 XTERM_MODIFY_KEYS = "xterm.modify-keys"  # key modifier resources beyond modifyOtherKeys, and their query
 LINUX_SETTERM = "linux.setterm"  # CSI Ps ; Pn ]: the console's hardware registers (blanking, bell tone, colours)
 SCREEN_TITLE = "screen.title"  # ESC k title ST: screen's window title, which tmux takes too
 KITTY_POINTER_SHAPES = "kitty.pointer-shapes"  # OSC 22 with operators: a stack of pointer shapes for each screen
 KONSOLE_CURSOR = "konsole.cursor"  # OSC 50 ; CursorShape=n: Konsole's profile change of the cursor
 KITTY_NOTIFICATIONS = "kitty.notifications"  # OSC 99: notifications in chunks, with queries and replies
+KITTY_COLOURS = "kitty.colours"  # OSC 21: kitty's colour control, by name
 KITTY_TEXT_SIZING = "kitty.text-sizing"  # OSC 66: text drawn in blocks of cells, at other sizes
 FRESH_LINE = "semantic-prompts.fresh-line"  # OSC 133 ; L, and A and N before their mark, begin a fresh line
 

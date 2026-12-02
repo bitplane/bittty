@@ -146,6 +146,7 @@ from .keyboard.keymap import (
     KeyMap,
 )
 from .options import (
+    DEC_COMM_REPORTS,
     DEC_DISPLAYED_EXTENT,
     DEC_EXTENDED_CPR,
     DEC_KEY_MEMORY,
@@ -153,11 +154,13 @@ from .options import (
     DEC_KEYBOARD_LEDS,
     DEC_LINE_EDITING,
     DEC_PRINTER_PORT,
+    DEC_SCREEN_LINES,
     DEC_STATUS_LINE,
     DEC_TERMINAL_STATE,
     DEC_UPSS,
     DEC_USER_KEYS,
     EDITING,
+    KITTY_COLOURS,
     KITTY_KEYBOARD,
     FRESH_LINE,
     KITTY_NOTIFICATIONS,
@@ -168,6 +171,7 @@ from .options import (
     LOCATOR_PORT,
     NO_PRINTER,
     SCREEN_TITLE,
+    VT100_LINE_REPORT,
     VT510_COMM_PORTS,
     VT510_PRINTER_PORT,
     XTERM_EXTRAS,
@@ -453,6 +457,7 @@ XTERM = Model(
     control_capabilities=EDITING
     | frozenset(
         {DEC_KEYBOARD_LEDS, DEC_USER_KEYS, XTERM_MODIFY_KEYS, XTERM_EXTRAS, DEC_DISPLAYED_EXTENT, DEC_EXTENDED_CPR}
+        | {DEC_COMM_REPORTS, DEC_SCREEN_LINES}
         | {XTERM_PASTE}
     ),
     modes=Repertoire(
@@ -503,10 +508,13 @@ BITTTY = Model(
             DEC_KEYBOARD_DIALECT,
             DEC_KEY_MEMORY,
             DEC_EXTENDED_CPR,
+            DEC_COMM_REPORTS,
+            DEC_SCREEN_LINES,
             LINUX_SETTERM,
             KITTY_POINTER_SHAPES,
             KITTY_NOTIFICATIONS,
             KITTY_TEXT_SIZING,
+            KITTY_COLOURS,
             KONSOLE_CURSOR,
             FRESH_LINE,
         }
@@ -537,7 +545,7 @@ VT100 = Model(
     charsets=frozenset({"B", "A", "0", "1", "2"}),
     color_depth="monochrome",
     keymap=VT100_KEYMAP,
-    control_capabilities=frozenset(),  # the editing functions arrived with the VT102
+    control_capabilities=frozenset({VT100_LINE_REPORT}),  # the editing functions arrived with the VT102
 )
 
 VT102 = Model(
@@ -550,7 +558,7 @@ VT102 = Model(
     color_depth="monochrome",
     keymap=VT100_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
-    control_capabilities=frozenset({DEC_LINE_EDITING}),  # IL, DL and DCH; ICH and ECH came with the VT220
+    control_capabilities=frozenset({DEC_LINE_EDITING, VT100_LINE_REPORT}),  # ICH and ECH came with the VT220
 )
 
 VT220 = Model(
@@ -611,6 +619,7 @@ VT340 = Model(
     keyboard_types=(),
     modes=Repertoire(VT320_MODES | {DECSDM}, power_on=frozenset({DECSCLM}), fixed=_fixed(4, HEM) | SET_UP_CRM),
     sixel=SixelGraphics(rules="vt340", registers=16),
+    page_memory=((24, 6), (36, 4), (72, 2)),  # a single session (TP ch. 6); 144 lines are one page
 )
 
 VT420 = Model(
@@ -629,6 +638,8 @@ VT420 = Model(
         DEC_TERMINAL_STATE,
         DEC_DISPLAYED_EXTENT,
         DEC_EXTENDED_CPR,
+        DEC_COMM_REPORTS,
+        DEC_SCREEN_LINES,
     },
     decrqss_valid_is_one=False,
     upss="%5",
@@ -663,6 +674,8 @@ VT510 = Model(
             DEC_KEYBOARD_DIALECT,
             DEC_KEY_MEMORY,
             DEC_EXTENDED_CPR,
+            DEC_COMM_REPORTS,
+            DEC_SCREEN_LINES,
         }
     ),
     decrqss_valid_is_one=False,
@@ -767,7 +780,9 @@ KITTY = Model(
     da3_response=None,
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
-    control_capabilities=EDITING | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES, KITTY_NOTIFICATIONS, KITTY_TEXT_SIZING},
+    control_capabilities=EDITING
+    | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES, KITTY_NOTIFICATIONS, KITTY_TEXT_SIZING}
+    | {KITTY_COLOURS},
     reflows=True,
     modes=Repertoire(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})

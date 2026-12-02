@@ -28,6 +28,7 @@ class TerminalCaps:
     color_depth: str = "unknown"  # "monochrome" / "16" / "256" / "truecolor" / "unknown"
     cell_px: tuple[int, int] | None = None  # character cell size in pixels (CSI 16 t)
     window_px: tuple[int, int] | None = None  # window size in pixels (CSI 14 t)
+    screen_px: tuple[int, int] | None = None  # the display's size in pixels (CSI 15 t)
     # The venue's own colours, as (entry of the 256, or palette role, RGB) pairs: the ANSI 16 (OSC 4),
     # its text's and its cursor's (OSC 10, 11, 12). A board whose model's colours are settings takes them.
     colours: tuple[tuple[int | str, tuple[int, int, int]], ...] = ()

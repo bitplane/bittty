@@ -13,7 +13,7 @@ import base64
 from typing import TYPE_CHECKING
 
 from .. import constants
-from ..options import KITTY_POINTER_SHAPES, KONSOLE_CURSOR, LINUX_SETTERM
+from ..options import DEC_SCREEN_LINES, KITTY_POINTER_SHAPES, KONSOLE_CURSOR, LINUX_SETTERM
 from ..operations import param
 from ..present import (
     Bell,
@@ -96,7 +96,7 @@ class ConsoleDevice(Device):
         self.font: str = ""  # OSC 50 font selection
         # XTWINOPS window state; a windowing terminal actuates these.
         self.window_iconified: bool = False
-        self.window_maximized: bool = False
+        self.window_maximized: str = ""  # "", or "both", "vertically" or "horizontally"
         self.window_fullscreen: bool = False
         self.window_position: tuple[int, int] = (0, 0)
         # linux console setterm hardware registers; a chrome with a display and speaker actuates these.
@@ -130,6 +130,8 @@ class ConsoleDevice(Device):
             self.handlers["DECSMBV"] = lambda op: self.set_bell_volume("margin_bell_volume", op.args[0])
         if LINUX_SETTERM in board.model.provides:
             self.handlers["LINUX_SETTERM"] = self.handle_setterm
+        if DEC_SCREEN_LINES in board.model.provides:
+            self.handlers["DECSNLS"] = self.set_screen_lines
 
     # --- bells --- #
 
@@ -318,10 +320,12 @@ class ConsoleDevice(Device):
             self._present_window_state()
         elif op in (5, 6, 7):  # raise / lower / refresh
             self.request_window({5: "raise", 6: "lower", 7: "refresh"}[op])
-        elif op == 8 and len(params) >= 3:  # resize text area to rows;cols
-            self._resize_from_host(params[2] or board.width, params[1] or board.height)
-        elif op == 9:  # maximize (0 restore, 1 maximize)
-            self.window_maximized = param(params, 1, 0) == 1
+        elif op == 4:  # resize the window to height;width in pixels
+            self._resize_in_pixels(param(params, 1), param(params, 2))
+        elif op == 8:  # resize the text area to rows;columns
+            self._resize_in_cells(param(params, 1), param(params, 2))
+        elif op == 9:  # 0 restore, 1 maximize, 2 maximize vertically, 3 horizontally
+            self.window_maximized = ("", "both", "vertically", "horizontally")[min(param(params, 1, 0), 3)]
             self._present_window_state()
         elif op == 10:  # fullscreen (0 off, 1 on, 2 toggle)
             self.window_fullscreen = (
@@ -333,24 +337,78 @@ class ConsoleDevice(Device):
         elif op == 13:  # report window position
             x, y = self.window_position
             board.reply(f"\x1b[3;{x};{y}t")
-        elif op in (14, 15):  # report window / screen size in pixels (from TerminalCaps)
-            w, h = board.caps.window_px or (0, 0)
-            board.reply(f"\x1b[{4 if op == 14 else 5};{h};{w}t")
+        elif op == 14:  # report the text area's size in pixels, or with 2 the window's
+            w, h = self._window_px() if param(params, 1, 0) == 2 else self._text_px()
+            board.reply(f"\x1b[4;{h};{w}t")
+        elif op == 15:  # report the screen's size in pixels
+            w, h = board.caps.screen_px or self._window_px()
+            board.reply(f"\x1b[5;{h};{w}t")
         elif op == 16:  # report cell size in pixels (from TerminalCaps)
             w, h = board.caps.cell_px or (0, 0)
             board.reply(f"\x1b[6;{h};{w}t")
-        elif op in (18, 19):  # report text-area / screen size in characters
-            board.reply(f"\x1b[{8 if op == 18 else 9};{board.height};{board.width}t")
+        elif op == 18:  # report the text area's size in characters
+            board.reply(f"\x1b[8;{board.height};{board.width}t")
+        elif op == 19:  # report the screen's size in characters
+            width, height = self._screen_cells() or (board.width, board.height)
+            board.reply(f"\x1b[9;{height};{width}t")
         elif op == 20:  # report icon label
             board.reply(f"\x1b]L{board.title.reported(board.title.icon_title)}\x1b\\")
         elif op == 21:  # report window title
             board.reply(f"\x1b]l{board.title.reported(board.title.title)}\x1b\\")
-        elif op == 22:  # save title to the stack
-            board.title.push()
-        elif op == 23:  # restore title from the stack
-            board.title.pop()
+        elif op == 22:  # save titles (0 both, 1 icon, 2 window) on the stack, or in slot Ps3
+            board.title.push(param(params, 1, 0), param(params, 2, 0))
+        elif op == 23:  # restore them from the stack, or from slot Ps3
+            board.title.pop(param(params, 1, 0), param(params, 2, 0))
         elif op >= 24:  # DECSLPP — resize to Ps (>= 24) lines
             self._resize_from_host(board.width, op)
+
+    def set_screen_lines(self, operation: Operation) -> None:
+        """DECSNLS — the host sets the lines per screen, 1 to 255 as xterm takes them (the VT420's
+        are 24, 36, 48 and 72, and their pages)."""
+        lines = operation.args[0]
+        if 1 <= lines <= 255:
+            self._resize_from_host(self.board.width, lines)
+
+    def _text_px(self) -> tuple[int, int]:
+        """The text area's size in pixels, (width, height): its cells, when the venue's are known."""
+        board = self.board
+        if board.caps.cell_px is None:
+            return board.caps.window_px or (0, 0)
+        cell_width, cell_height = board.caps.cell_px
+        return board.width * cell_width, board.height * cell_height
+
+    def _window_px(self) -> tuple[int, int]:
+        """The window's size in pixels: the venue's, where the chrome draws the board."""
+        return self.board.caps.window_px or self._text_px()
+
+    def _screen_cells(self) -> tuple[int, int] | None:
+        """The screen's size in cells, (columns, rows), when the venue's screen and cells are known."""
+        caps = self.board.caps
+        if caps.screen_px is None or caps.cell_px is None:
+            return None
+        return caps.screen_px[0] // caps.cell_px[0], caps.screen_px[1] // caps.cell_px[1]
+
+    def _resize_in_cells(self, rows: int | None, columns: int | None) -> None:
+        """XTWINOPS 8, as xterm 407 takes it: a size left out stays as it is, and 0 is the screen's."""
+        board, screen = self.board, self._screen_cells()
+        if rows == 0:
+            rows = screen[1] if screen else None
+        if columns == 0:
+            columns = screen[0] if screen else None
+        self._resize_from_host(board.width if columns is None else columns, board.height if rows is None else rows)
+
+    def _resize_in_pixels(self, height: int | None, width: int | None) -> None:
+        """XTWINOPS 4: the text area as many cells as fit the pixels; left out stays, 0 is the screen's.
+        Without the venue's cell size there is no telling, and nothing changes."""
+        caps = self.board.caps
+        if caps.cell_px is None:
+            return
+        (cell_width, cell_height), (now_width, now_height) = caps.cell_px, self._text_px()
+        screen_width, screen_height = caps.screen_px or (None, None)
+        width = now_width if width is None else screen_width if width == 0 else width
+        height = now_height if height is None else screen_height if height == 0 else height
+        if width is not None and height is not None:
+            self._resize_from_host(width // cell_width, height // cell_height)
 
     def _resize_from_host(self, width: int, height: int) -> None:
         """Apply a resize the *child* asked for, within the host-request ceiling.

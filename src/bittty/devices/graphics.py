@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from ..image import Placement
 from ..operations import Operation, StringReceiver, param
 from ..options import XTERM_EXTRAS
-from ..sixel import Vt340SixelDecoder, XtermSixelDecoder, eight_bit
+from ..sixel import Vt340SixelDecoder, XtermSixelDecoder, eight_bit, hls_to_rgb, rgb_to_hls
 from .base import Device
 
 if TYPE_CHECKING:
@@ -46,6 +46,9 @@ class GraphicsDevice(Device):
             self.register_count = self.spec.registers  # XTSMGRAPHICS sets it, and RIS leaves it
             vt340 = self.spec.rules == "vt340"
             self.handlers["SIXEL"] = self.draw_vt340_sixel if vt340 else self.draw_sixel
+        self.colour_map = bool(self.spec) and self.spec.rules == "vt340"  # the registers are the text's colours
+        if self.colour_map:
+            self.handlers["DECRSTS_CTR"] = lambda op: self.restore_colour_table(op.args[0])
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["XTSMGRAPHICS"] = self.graphics_attributes
 
@@ -152,6 +155,37 @@ class GraphicsDevice(Device):
                 board.cursor.set_position(left, row)
 
         return StringReceiver(decoder.feed, unhook)
+
+    def report_colour_table(self, space: int) -> None:
+        """DECCTR: each register as Pc ; Pu ; Px ; Py ; Pz, split by /, in HLS (Pu 1: hue 0-360, blue at
+        0, lightness and saturation in percent; asked with 0 or 1) or RGB (Pu 2: percents)."""
+        if space not in (0, 1, 2):
+            return
+        system = 2 if space == 2 else 1
+        groups = (
+            ";".join(map(str, (number, system, *(colour if system == 2 else rgb_to_hls(*colour)))))
+            for number, colour in enumerate(self.registers[: self.spec.registers])
+        )
+        self.board.reply(f"\x1bP2$s{'/'.join(groups)}\x1b\\")
+
+    def restore_colour_table(self, data: str) -> None:
+        """DECRSTS 2: set registers from a DECCTR. At the first group that is not one, the rest is
+        ignored, and what came before it stays (VT340)."""
+        registers = list(self.registers)
+        for group in data.split("/"):
+            values = [int(value) if value.isascii() and value.isdigit() else -1 for value in group.split(";")]
+            if len(values) != 5:
+                break
+            number, system, x, y, z = values
+            limits = {1: (360, 100, 100), 2: (100, 100, 100)}.get(system)
+            if not 0 <= number < self.spec.registers or limits is None or min(x, y, z) < 0:
+                break
+            if x > limits[0] or y > limits[1] or z > limits[2]:
+                break
+            registers[number] = hls_to_rgb(x, y, z) if system == 1 else (x, y, z)
+        if registers != self.registers:
+            self.registers = registers
+            self._repaint()
 
     def _repaint(self) -> None:
         """The VT340's colour map is the palette's first 16 entries, so the images on the pages

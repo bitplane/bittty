@@ -128,6 +128,15 @@ class FontChanged:
 
 
 @dataclass(frozen=True)
+class UserVarChanged:
+    """The child set a variable of its own for the chrome to show or match on (iTerm2's OSC 1337
+    SetUserVar, which WezTerm reads too)."""
+
+    name: str
+    value: str
+
+
+@dataclass(frozen=True)
 class CwdChanged:
     """The reported working directory changed (OSC 7)."""
 
@@ -136,7 +145,9 @@ class CwdChanged:
 
 @dataclass(frozen=True)
 class WindowRequest:
-    """A window action was requested: "raise" / "lower" / "refresh" / "urgent"."""
+    """A window action was requested: "raise", "lower", "refresh" or "focus" (taken from another
+    application); "urgent" until the user looks, "urgent-once", or "not-urgent" (iTerm2's dock icon
+    bouncing, the window manager's urgency hint); "flash" or "fireworks" (iTerm2's)."""
 
     kind: str
 
@@ -162,7 +173,7 @@ class WindowStateChanged:
     """Window iconify/maximize/fullscreen/position state changed (XTWINOPS)."""
 
     iconified: bool
-    maximized: bool
+    maximized: str  # "", or "both", "vertically" or "horizontally"
     fullscreen: bool
     position: tuple[int, int]
 
@@ -312,6 +323,7 @@ PresentEvent = (
     | PointerShapeChanged
     | FontChanged
     | CwdChanged
+    | UserVarChanged
     | WindowRequest
     | KeyboardLockChanged
     | KeyboardIndicatorChanged

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections import deque
 from typing import TYPE_CHECKING
 
 from ..options import SCREEN_TITLE, XTERM_EXTRAS
@@ -14,6 +13,7 @@ if TYPE_CHECKING:
     from .board import Board
 
 _HEX_LABEL = re.compile(r"(?:[0-9A-Fa-f]{2})*")
+_SLOTS = 10
 
 
 class TitleDevice(Device):
@@ -23,7 +23,9 @@ class TitleDevice(Device):
         self.board = board
         self.title = "Terminal"
         self.icon_title = "Terminal"
-        self._stack: deque[tuple[str, str]] = deque(maxlen=10)  # xterm's depth: XTWINOPS 22/23 slots 1-10
+        # XTWINOPS 22/23: xterm's ring of ten (window, icon) slots, None for a title not saved.
+        self._slots: list[tuple[str | None, str | None]] = [(None, None)] * _SLOTS
+        self._used = 0
         self.handlers = {
             "SET_ICON_AND_WINDOW_TITLE": lambda op: self.set_both(op.args[0]),
             "SET_ICON_TITLE": lambda op: self.set_icon_title(op.args[0]),
@@ -86,12 +88,35 @@ class TitleDevice(Device):
             self.icon_title = label
         self._notify()
 
-    def push(self) -> None:
-        """XTWINOPS 22 — save the current window and icon titles; the oldest of ten goes."""
-        self._stack.append((self.title, self.icon_title))
+    def push(self, which: int = 0, slot: int = 0) -> None:
+        """XTWINOPS 22 — save the titles, as xterm 407 does: both (0), the icon's (1) or the
+        window's (2), on a ring of ten (the eleventh push overwrites the first), or in slot 1-10."""
+        item = (self.title if which in (0, 2) else None, self.icon_title if which in (0, 1) else None)
+        if slot <= 0:
+            slot, self._used = self._used + 1, self._used + 1
+        self._slots[(slot - 1) % _SLOTS] = item
 
-    def pop(self) -> None:
-        """XTWINOPS 23 — restore the most recently saved titles."""
-        if self._stack:
-            self.title, self.icon_title = self._stack.pop()
+    def pop(self, which: int = 0, slot: int = 0) -> None:
+        """XTWINOPS 23 — restore the titles pushed last, or those in slot 1-10, which stay there. A
+        title the item did not save is taken from the nearest older slot that has one (xterm 407)."""
+        if slot > 0:
+            index = (slot - 1) % _SLOTS
+        elif self._used > 0:
+            self._used -= 1
+            index = self._used % _SLOTS
+        else:
+            return
+        window, icon = (self._older(index, part) for part in (0, 1))
+        if slot <= 0:
+            self._slots[index] = (None, None)
+        if which in (0, 2) and window is not None:
+            self.title = window
+        if which in (0, 1) and icon is not None:
+            self.icon_title = icon
+        if which in (0, 1, 2):
             self._notify()
+
+    def _older(self, index: int, part: int) -> str | None:
+        """Part of slot `index` (0 the window's title, 1 the icon's), else of the nearest older slot."""
+        saved = (self._slots[(index - n) % _SLOTS][part] for n in range(_SLOTS))
+        return next((title for title in saved if title is not None), None)

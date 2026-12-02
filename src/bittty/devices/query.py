@@ -6,6 +6,8 @@ import re
 from typing import TYPE_CHECKING
 
 from .. import constants
+from ..keyboard.keys import KeyEvent
+from ..keyboard.termcap import TERMCAP_KEYS
 from ..operations import Operation, param
 from ..options import (
     DEC_DISPLAYED_EXTENT,
@@ -189,10 +191,14 @@ class QueryDevice(Device):
         board.reply(f'\x1b[{board.height};{board.width};1;1;{page}"w')
 
     def report_terminal_state(self, operation: Operation) -> None:
-        """DECRQTSR 1 — DECTSR: the hex of the control functions that re-establish this state."""
-        if operation.args[0] == 1:
+        """DECRQTSR 1 — DECTSR: the hex of the control functions that re-establish this state.
+        DECRQTSR 2 — DECCTR: the colour map, on a model whose text and images share one (VT340)."""
+        report, space = operation.args
+        if report == 1:
             data = self._terminal_state().encode().hex().upper()
             self.board.reply(f"\x1bP1$s{data}\x1b\\")
+        elif report == 2 and self.board.graphics.colour_map:
+            self.board.graphics.report_colour_table(space)
 
     def _terminal_state(self) -> str:
         """Modes, margins, renditions and settings, then the cursor and tab stops (restored last:
@@ -301,26 +307,36 @@ class QueryDevice(Device):
         self.board.reply(f"\x1bP{pid}!~{(-total) & 0xFFFF:04X}\x1b\\")
 
     def request_termcap(self, operation: Operation) -> None:
-        """XTGETTCAP — answer hex-encoded termcap/terminfo capability requests."""
-        caps = self._termcaps()
-        for token in operation.args[0].split(";"):
-            try:
-                name = bytes.fromhex(token).decode("ascii")
-            except ValueError:
-                continue
-            value = caps.get(name)
-            if value is None:  # unknown capability -> negative reply
-                self.board.reply(f"\x1bP0+r{token}\x1b\\")
-            else:
-                name_hex = name.encode("ascii").hex().upper()
-                value_hex = value.encode("ascii").hex().upper()
-                self.board.reply(f"\x1bP1+r{name_hex}={value_hex}\x1b\\")
+        """XTGETTCAP — termcap and terminfo capabilities, by their names in hex, as xterm 407
+        answers them: in one reply, `DCS 1 + r name=value ; ... ST`, the values in hex, up to the
+        first name it does not know; a first name unknown is `DCS 0 + r ST`. The names are the
+        terminal's name (TN, name), its colours (Co, colors, RGB), and the keys, each answered
+        with what the key sends now (bittty.keyboard.termcap)."""
+        tokens, answered = operation.args[0].split(";"), []
+        for token in tokens:
+            value = self._termcap(token)
+            if value is None:
+                break
+            answered.append(f"{token}={value.hex().upper()}")
+        if not answered:
+            self.board.reply("\x1bP0+r\x1b\\")
+            return
+        stopped = ";" if len(answered) < len(tokens) else ""  # xterm leaves the separator before the unknown name
+        self.board.reply(f"\x1bP1+r{';'.join(answered)}{stopped}\x1b\\")
 
-    def _termcaps(self) -> dict[str, str]:
-        """The capability strings this model answers XTGETTCAP with."""
+    def _termcap(self, token: str) -> bytes | None:
+        """A capability's value, by its name in hex; None if the name is not one."""
+        try:
+            name = bytes.fromhex(token).decode("ascii")
+        except ValueError:
+            return None
         model = self.board.model
-        colors = {"monochrome": "2", "16": "16", "256": "256", "truecolor": "256"}.get(model.color_depth, "256")
-        caps = {"TN": model.term_name or model.name, "Co": colors, "colors": colors}
-        if model.color_depth == "truecolor":
-            caps["RGB"] = "8/8/8"
-        return caps
+        colours = {"monochrome": "2", "16": "16"}.get(model.color_depth, "256")
+        term = model.term_name or model.name
+        value = {"TN": term, "name": term, "Co": colours, "colors": colours}.get(name)
+        if name == "RGB" and model.color_depth == "truecolor":
+            value = "8"  # eight bits for each of red, green and blue; xterm gives one number when they agree
+        if value is not None:
+            return value.encode()
+        key = TERMCAP_KEYS.get(name)
+        return None if key is None else self.board.keyboard.sends(KeyEvent(*key))

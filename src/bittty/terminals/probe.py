@@ -27,6 +27,7 @@ REPLIES = {
     "colour": r"\x1b\](4;[0-9]+|1[012]);([^\x07\x1b]*)(?:\x07|\x9c|\x1b\\)",  # OSC 4 ; n ; rgb:R/G/B, OSC 10-12
     "cell": r"\x1b\[6;([0-9]+);([0-9]+)t",  # cell size in pixels, height;width (CSI 16 t)
     "window": r"\x1b\[4;([0-9]+);([0-9]+)t",  # window size in pixels, height;width (CSI 14 t)
+    "screen": r"\x1b\[5;([0-9]+);([0-9]+)t",  # the display's size in pixels, height;width (CSI 15 t)
     "cursor": r"\x1b\[([0-9]+);([0-9]+)R",  # CPR row;column, around the measured text
     "grapheme_mode": r"\x1b\[\?2027;([0-4])\$y",  # DECRPM for the Unicode Core mode
     "keyboard": r"\x1b\[\?([0-9]{1,10})u",  # the Kitty keyboard flags in force
@@ -34,7 +35,7 @@ REPLIES = {
     "da1": r"\x1b\[\?[0-9;]*c",  # Primary DA: the handshake terminator
 }
 REPLY = re.compile("|".join(REPLIES.values()))
-_COLOUR, _CELL, _WINDOW, _CPR, _GRAPHEME_MODE, _KEYBOARD, _SCHEME, _DA1 = map(re.compile, REPLIES.values())
+_COLOUR, _CELL, _WINDOW, _SCREEN, _CPR, _GRAPHEME_MODE, _KEYBOARD, _SCHEME, _DA1 = map(re.compile, REPLIES.values())
 _ROLES = {"10": "foreground", "11": "background", "12": "cursor"}
 _RGB = re.compile(r"rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)")
 # Only the replies are consumed. Other bytes (including partial UTF-8 after the final DA)
@@ -74,7 +75,7 @@ _GRAPHEME_SAMPLE = "⛓️‍💥"
 _GRAPHEME_WIDTH_QUERY = f"\0337\033[1;1H\033[6n{_GRAPHEME_SAMPLE}\033[6n\033[1;1H\033[2K\0338"
 # The venue's colours: its ANSI 16, then its text's and cursor's.
 COLOUR_QUERY = "\033]4;" + ";".join(f"{n};?" for n in range(16)) + "\007\033]10;?\007\033]11;?\007\033]12;?\007"
-PROBE_QUERY = _WIDTH_QUERY + _GRAPHEME_WIDTH_QUERY + COLOUR_QUERY + "\033[16t\033[14t\033[?2027$p\033[?u\033[c"
+PROBE_QUERY = _WIDTH_QUERY + _GRAPHEME_WIDTH_QUERY + COLOUR_QUERY + "\033[16t\033[14t\033[15t\033[?2027$p\033[?u\033[c"
 
 
 def color_depth_from_env(env) -> str:
@@ -122,6 +123,7 @@ def parse_probe_replies(buf: str, env) -> TerminalCaps:
     window_px = None
     if (m := _WINDOW.search(buf)) is not None:
         window_px = (int(m.group(2)), int(m.group(1)))
+    screen_px = (int(m.group(2)), int(m.group(1))) if (m := _SCREEN.search(buf)) is not None else None
     ambiguous_width = None
     positions = [(int(m.group(1)), int(m.group(2))) for m in _CPR.finditer(buf)]
     if (delta := _cursor_delta(positions, 0)) in (1, 2):
@@ -136,6 +138,7 @@ def parse_probe_replies(buf: str, env) -> TerminalCaps:
         color_depth=color_depth_from_env(env),
         cell_px=cell_px,
         window_px=window_px,
+        screen_px=screen_px,
         colours=parse_colours(buf),
         ambiguous_width=ambiguous_width,
         grapheme_mode=grapheme_mode,

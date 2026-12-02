@@ -53,6 +53,9 @@ class MouseDevice(Device):
                     "DECSLE": self.select_locator_events,
                     "DECRQLP": self.request_locator_position,
                     "DECEFR": self.set_filter_rectangle,
+                    # The VT330's locator reports, as xterm answers them: ready, and a mouse.
+                    "DSR_LOCATOR_STATUS": lambda op: board.reply(f"{constants.ESC}[?50n"),
+                    "DSR_LOCATOR_TYPE": lambda op: board.reply(f"{constants.ESC}[?57;1n"),
                 }
             )
 

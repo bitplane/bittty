@@ -21,12 +21,13 @@ def test_color_depth_from_env():
 
 def test_parse_probe_replies_full():
     # Two CPRs measure § as width 2; the other physical replies follow.
-    buf = "\x1b[1;1R\x1b[1;3R\x1b]11;rgb:1a1a/2b2b/3c3c\x1b\\\x1b[6;32;16t\x1b[4;800;600t\x1b[?2027;1$y\x1b[?62;c"
+    buf = "\x1b[1;1R\x1b[1;3R\x1b]11;rgb:1a1a/2b2b/3c3c\x1b\\\x1b[6;32;16t\x1b[4;800;600t\x1b[5;1080;1920t\x1b[?2027;1$y\x1b[?62;c"
     caps = parse_probe_replies(buf, {"COLORTERM": "truecolor"})
     assert caps.color_depth == "truecolor"
     assert caps.colours == (("background", (0x1A, 0x2B, 0x3C)),)
     assert caps.cell_px == (16, 32)  # (width, height); reply was 6;height;width
     assert caps.window_px == (600, 800)
+    assert caps.screen_px == (1920, 1080)
     assert caps.ambiguous_width == 2
     assert caps.grapheme_mode == "set"
 

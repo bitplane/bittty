@@ -139,12 +139,13 @@ def test_osc104_resets_the_listed_palette_entries_or_all():
     assert _reply(parser, transport, "\x1b]4;2;?\x07") == power_on[1]
 
 
-def test_osc105_resets_the_special_colours():
+def test_osc105_resets_a_special_colour_only_to_one_the_model_has():
+    """xterm 407 resets a special colour to its resource, and leaves it when that is not set."""
     _, parser, transport = _terminal()
     parser.feed("\x1b]5;0;#102030\x07")  # the bold colour
     assert _reply(parser, transport, "\x1b]5;0;?\x07") == f"\x1b]5;0;{format_rgb((0x10, 0x20, 0x30))}\x07"
-    parser.feed("\x1b]105\x07")
-    assert _reply(parser, transport, "\x1b]5;0;?\x07") == ""  # unset: nothing to report
+    parser.feed("\x1b]105\x07\x1b]104\x07")
+    assert _reply(parser, transport, "\x1b]5;0;?\x07") == f"\x1b]5;0;{format_rgb((0x10, 0x20, 0x30))}\x07"
 
 
 def test_a_model_whose_colours_are_settings_takes_the_venues():

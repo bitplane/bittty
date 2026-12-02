@@ -92,6 +92,7 @@ class KeyboardDevice(Device):
 
     def __init__(self, board: Board) -> None:
         self.board = board
+        self._kept: list[str | bytes] | None = None  # what keys send, kept rather than sent (sends())
         self.user_keys = UserKeys(board.model.udk_capacity)  # DECUDK
         self.style = KeyboardStyle.DEFAULT
         self.saved_style = KeyboardStyle.DEFAULT
@@ -322,6 +323,9 @@ class KeyboardDevice(Device):
 
         Bytes are already on the wire's terms: user-defined keys, and controls under S8C1T.
         """
+        if self._kept is not None:
+            self._kept.extend(parts)
+            return
         modes = self.board.modes
         if modes.keyboard_locked:
             return
@@ -574,6 +578,16 @@ class KeyboardDevice(Device):
             elif bits & M.SHIFT and event.shifted_key:
                 char = event.shifted_key
             self._legacy_key(char, mods)
+
+    def sends(self, event: KeyEvent) -> bytes:
+        """What a key sends now, kept rather than sent: no echo, no bell, whatever the keyboard
+        lock (XTGETTCAP's answer for a key)."""
+        self._kept = kept = []
+        try:
+            self.input_key(event)
+        finally:
+            self._kept = None
+        return b"".join(part.encode() if isinstance(part, str) else part for part in kept)
 
     def input_text(self, text: str) -> None:
         """Committed text without a physical key (for example from an IME)."""

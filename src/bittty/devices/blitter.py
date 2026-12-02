@@ -12,7 +12,14 @@ from ..clusters import ClusterWriter
 from ..image import SizedText
 from ..operations import Operation, param
 from ..marks import Mark
-from ..options import DEC_CHARACTER_EDITING, DEC_LINE_EDITING, DEC_STATUS_LINE, FRESH_LINE, KITTY_TEXT_SIZING
+from ..options import (
+    DEC_CHARACTER_EDITING,
+    DEC_LINE_EDITING,
+    DEC_STATUS_LINE,
+    FRESH_LINE,
+    KITTY_TEXT_SIZING,
+    XTERM_EXTRAS,
+)
 from ..present import MarkPlaced, RowsScrolledOff, ScrollbackCleared, StatusLineChanged
 from ..style import Style, parse_sgr_sequence
 from ..video import PLAIN, Line, Video
@@ -150,6 +157,8 @@ class Blitter(Device):
                     "PPB": lambda op: self.move_to_page(self.page - op.args[0]),
                 }
             )
+        if XTERM_EXTRAS in board.model.provides:
+            self.handlers["SD_MISPRINT"] = lambda op: self.scroll(-op.args[0])
         if KITTY_TEXT_SIZING in board.model.provides:
             self.handlers["OSC_TEXT_SIZE"] = lambda op: self.size_text(*op.args)
         if DEC_STATUS_LINE in board.model.provides:
@@ -605,6 +614,25 @@ class Blitter(Device):
                 self.current_page.clear_line(y, constants.ERASE_ALL, 0, background)
             self.current_page.reset_bands()  # images on layers of their own too, so clear clears them (kitty)
         elif mode == constants.ERASE_SAVED_LINES and self.board.display.keeps_scrollback:
+            self.board.present(ScrollbackCleared())
+
+    def clear_keeping_prompt(self) -> None:
+        """iTerm2's Clear Buffer (OSC 1337 ; ClearScrollback): the saved lines and the screen go, but
+        for the command being typed. With the shell's marks saying one is (its input mark the last
+        made, at or above the cursor), its rows from its prompt to the cursor's move to the top, and
+        the cursor with them; otherwise the cursor's row does."""
+        cursor, page = self.board.cursor, self.current_page
+        y = cursor.y
+        made = [(row, mark.kind) for row in range(y + 1) for _, mark in page.marks[row]]
+        top = y
+        if made and made[-1][1] == "input":
+            top = next((row for row, kind in reversed(made) if kind == "prompt"), y)
+        if top:
+            page.scroll(0, self.rows - 1, top)
+        for row in range(y - top + 1, self.rows):
+            page.clear_line(row, constants.ERASE_ALL)
+        cursor.y = y - top
+        if self.board.display.keeps_scrollback:
             self.board.present(ScrollbackCleared())
 
     def clear_line(self, mode: int = constants.ERASE_FROM_CURSOR_TO_END) -> None:

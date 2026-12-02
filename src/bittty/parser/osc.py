@@ -217,6 +217,8 @@ OSC_COMMANDS = {
     99: ("OSC_KITTY_NOTIFY", text),  # metadata ; payload: kitty's notifications
     104: ("OSC_RESET_PALETTE", text),  # [n ; ...] — reset the listed palette entries, or all
     105: ("OSC_RESET_SPECIAL_COLOR", text),
+    106: ("OSC_SPECIAL_COLOR_ENABLE", text),  # xterm's other number for OSC 6
+    21: ("OSC_KITTY_COLOURS", text),  # key=value ; ...: kitty's colour control
     **{number + 100: ("OSC_RESET_DYNAMIC_COLOR", _numbered(number)) for number in DYNAMIC_COLORS},
 }
 

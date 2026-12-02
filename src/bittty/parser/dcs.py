@@ -44,6 +44,8 @@ def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
         return Operation("DECRSPS_CIR", operands, raw)
     if string_buffer.startswith("1$p"):  # DECRSTS - restore a DECTSR terminal state report
         return Operation("DECRSTS", (string_buffer[3:],), raw)
+    if string_buffer.startswith("2$p"):  # DECRSTS - restore a DECCTR colour table report
+        return Operation("DECRSTS_CTR", (string_buffer[3:],), raw)
     if string_buffer.startswith("2$t"):  # DECRSPS - restore a DECTABSR tab stop report
         stops = re.match(r"[0-9]+(?:/[0-9]+)*", string_buffer[3:])
         return Operation("DECRSPS_TABS", (tuple(map(int, stops[0].split("/"))) if stops else (),), raw)
