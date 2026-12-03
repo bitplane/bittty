@@ -223,7 +223,7 @@ class QueryDevice(Device):
         return f">{resource};{resources[resource]}m"
 
     def _sgr_status(self) -> str:
-        return self._rendition(self.board.style.current)
+        return self._rendition(self.board.style.ink)
 
     def report_rendition(self, operation: Operation) -> None:
         """XTREPORTSGR — the rendition every cell of a rectangle shares, as an SGR."""

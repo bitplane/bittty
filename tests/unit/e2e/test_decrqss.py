@@ -199,3 +199,41 @@ def test_decrqss_reports_the_key_resources(setup, asked, reply):
     board.host.attach(wire)
     board.feed_host_data(f"{setup}\x1bP$q{asked}\x1b\\".encode())
     assert wire.data == [reply]
+
+
+@pytest.mark.parametrize(
+    ("sgr", "reply"),
+    [
+        ("1;31", "0;1;91"),  # bold brightens the eight colours of SGR 30-37 (boldColors)
+        ("31;1", "0;1;91"),
+        ("1;30", "0;1;90"),
+        ("1;37", "0;1;97"),
+        ("1;91", "0;1;91"),
+        ("1;31m\x1b[22", "0;31"),  # and not bold, they are themselves again
+        ("1;38;5;1", "0;1;31"),  # not one chosen by number (sgr_38_xcolors)
+        ("1;38:5:1", "0;1;31"),
+        ("38;5;1m\x1b[1", "0;1;31"),
+        ("1;31m\x1b[38;5;2", "0;1;32"),
+        ("1;38;5;1m\x1b[31", "0;1;91"),  # until 30-37 choose it again
+        ("1;38;2;255;0;0", "0;1;38:2::255:0:0"),
+        ("2;31", "0;2;31"),  # faint is not bold
+        ("1;41", "0;1;41"),  # nor is the background brightened
+        ("1;31m\x1b[#{\x1b[0m\x1b[#}", "0;1;91"),
+        ("31m\x1b[30#{\x1b[1m\x1b[#}", "0;1;91"),
+    ],
+)
+def test_decrqss_reports_xterms_bold_colour(sgr, reply):
+    """Replies captured from xterm 407: setExtendedFG keeps colours 0-7 as 8-15 while bold."""
+    board = Board(model=XTERM)
+    wire = MemoryConnection()
+    board.host.attach(wire)
+    board.feed_host_data(f"\x1b[0m\x1b[{sgr}m\x1bP$qm\x1b\\".encode())
+    assert wire.data == [f"\x1bP1$r{reply}m\x1b\\"]
+
+
+def test_a_saved_cursor_keeps_how_its_colour_was_chosen():
+    board = Board(model=XTERM)
+    wire = MemoryConnection()
+    board.host.attach(wire)
+    board.feed_host_data(b"\x1b[1;38;5;1m\x1b7\x1b[0;31m\x1b8\x1bP$qm\x1b\\\x1b[22;1m\x1bP$qm\x1b\\")
+    assert wire.data == ["\x1bP1$r0;1;31m\x1b\\", "\x1bP1$r0;1;31m\x1b\\"]

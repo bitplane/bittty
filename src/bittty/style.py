@@ -11,6 +11,9 @@ from typing import Literal
 class Color:
     mode: Literal["default", "indexed", "rgb"]
     value: int | tuple[int, int, int] | None = None
+    # One of the eight colours 0-7 chosen by number (SGR 38;5), not by SGR 30-37, so xterm's bold
+    # does not brighten it (sgr_38_xcolors). Only those eight can be told apart this way.
+    by_number: bool = False
 
     @property
     def ansi(self) -> str:
@@ -318,7 +321,7 @@ def _extended_color(mode: str, fields) -> Color | None:
     """An indexed (5) or direct (2) colour from its arguments, or None if they are unusable."""
     if mode == "5":
         values = _color_arguments(fields[:1], 1)
-        return Color("indexed", values[0]) if values else None
+        return Color("indexed", values[0], values[0] < 8) if values else None
     if mode == "2":
         values = _color_arguments(fields[:3], 3)
         return Color("rgb", values) if values else None

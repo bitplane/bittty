@@ -6,7 +6,7 @@ Replies captured from xterm 407.
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.model import LINUX, XTERM
+from bittty.model import BITTTY, LINUX, XTERM
 from bittty.present import PointerModeChanged, XPropertyChanged
 from tests.unit.helpers import Recorder
 
@@ -75,7 +75,7 @@ CELLS = "\x1b[H\x1b[1;31mAB\x1b[0;4mC\x1b[1mD\x1b[0m"
 @pytest.mark.parametrize(
     ("rectangle", "reply"),
     [
-        ("1;1;1;2", "0;1;31"),  # xterm reports bold red as 91 (its boldColors)
+        ("1;1;1;2", "0;1;91"),  # bold red as xterm writes it, bright (boldColors)
         ("1;1;1;3", "0"),
         ("1;3;1;4", "0;4"),
         ("1;4;1;4", "0;1;4"),
@@ -209,3 +209,15 @@ def test_osc_3_sets_and_deletes_an_x_property():
 def test_hp_memory_lock_sets_the_top_margin(sequence, reply):
     _, wire, _ = _run(sequence)
     assert wire.data == reply
+
+
+@pytest.mark.parametrize(("sgr", "reply"), [("1;31", "0;1;91"), ("1;38;5;1", "0;1;31")])
+def test_bold_text_is_written_in_xterms_bold_colour(sgr, reply):
+    """xterm 407 (captured): the cell keeps the brightened colour, which XTREPORTSGR reports."""
+    board, wire, _ = _run(f"\x1b[2;1H\x1b[{sgr}mX\x1b[0m\x1b[2;1;2;1#|")
+    assert wire.data == [f"\x1b[{reply}m"]
+
+
+def test_bold_does_not_brighten_on_a_terminal_without_bold_colours():
+    board, _, _ = _run("\x1b[1;31mX", BITTTY)
+    assert board.blitter.current_page.get_cell(0, 0)[0].fg.value == 1

@@ -437,6 +437,8 @@ class Model:
     bell_volumes: BellVolumes | None = None
     # None: the terminal draws its own attributes, rather than VGA text's colours and blink.
     vga_attributes: VgaAttributes | None = None
+    # xterm's boldColors: bold text takes the bright colours 8-15 for the eight of SGR 30-37.
+    bold_colors: bool = False
     # The pixels in a cell that images are laid out on when the chrome has not said: the VT340's,
     # 800 x 480 for 80 x 24, which it always draws sixel in.
     cell_px: tuple[int, int] = (10, 20)
@@ -519,6 +521,7 @@ XTERM = Model(
     bell_volumes=XTERM_BELL_VOLUMES,
     upss="B",  # xterm has no user-preferred set in UTF-8 and reports ASCII (charproc.c)
     colours_from_venue=True,
+    bold_colors=True,
 )
 
 BITTTY = Model(

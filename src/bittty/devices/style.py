@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
 from .. import linux_attributes
-from ..style import Style
+from ..style import Color, Style
 from ..video import PLAIN
 from .base import Device
 
@@ -29,6 +30,15 @@ _SGR_FIELDS = (
     "underline_style", "overline", "underline_color", "font", "fraktur", "framed", "encircled", "ideogram",
 )  # fmt: skip
 _SAVED_SGR = 10  # xterm's MAX_SAVED_SGR
+
+
+@lru_cache(maxsize=1024)
+def _bold_coloured(style: Style) -> Style:
+    """Bold text as xterm's boldColors writes it: colours 0-7 of SGR 30-37 as 8-15 (setExtendedFG)."""
+    fg = style.fg
+    if fg is None or fg.mode != "indexed" or fg.value >= 8 or fg.by_number:
+        return style
+    return style.replace(fg=Color("indexed", fg.value + 8))
 
 
 def _restored(current: Style, saved: Style, items: tuple[int, ...] | None) -> dict:
@@ -55,6 +65,7 @@ class StyleDevice(Device):
     def __init__(self, board: Board) -> None:
         self.board = board
         self.vga = board.model.vga_attributes  # the colours VGA text shows italic, underline and half-bright in
+        self._bold_colors = board.model.bold_colors
         self.default = Style()  # ESC[8]: the attributes SGR 0 resets to
         self.current = Style()
         self.stack: list[tuple[Style, tuple[int, ...] | None]] = []  # XTPUSHSGR: each push's style and items
@@ -72,13 +83,17 @@ class StyleDevice(Device):
 
     @property
     def current(self) -> Style:
-        """The attributes the host has set: what SGR changes, DECSC saves and DECRQSS reports."""
+        """The attributes the host has set: what SGR changes and DECSC saves. The ink, which text is
+        written in and DECRQSS reports, follows from them."""
         return self._current
 
     @current.setter
     def current(self, style: Style) -> None:
         self._current = style
-        self.ink = linux_attributes.build_attr(style, self.default, self.vga) if self.vga else style
+        if self.vga:
+            self.ink = linux_attributes.build_attr(style, self.default, self.vga)
+        else:
+            self.ink = _bold_coloured(style) if self._bold_colors and style.bold else style
 
     def set_attribute_color(self, attribute: str, index: int) -> None:
         """setterm 1 and 2: VGA text's underline or half-bright colour, one of 16; the ink changes at once."""
@@ -137,7 +152,9 @@ class StyleDevice(Device):
             merged = self._current.merge(style)
         if self._monochrome:
             merged = merged.replace(fg=None, bg=None)
-        self._current = self.ink = merged  # the current setter, inlined on the hot path
+        # The current setter, inlined on the hot path.
+        self._current = merged
+        self.ink = _bold_coloured(merged) if self._bold_colors and merged.bold else merged
 
     def set_default(self) -> None:
         """ESC [ 8 ] — make the current attributes the default (the SGR 0 target).
