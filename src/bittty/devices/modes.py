@@ -789,6 +789,7 @@ class ModeDevice(Device):
         self._batch_depth = 0
         self._pending: set[Tell | None] = set()
         self._set_defaults()
+        board.blitter.set_grapheme_clustering(self.grapheme_clustering)
         # Edge-trigger cache: the event each tell last sent (absent = never sent).
         # The chrome starts knowing two of them: its resources at their defaults, and
         # its keyboard LEDs all off, so a DECLL write that leaves them dark emits nothing.
@@ -823,7 +824,7 @@ class ModeDevice(Device):
             self._saved_private_modes.clear()
             self._set_defaults()
             fixed_grapheme = self._runtime_mode_status.get((True, 2027))
-            self.grapheme_clustering = fixed_grapheme == 3
+            self.grapheme_clustering = self.grapheme_clustering or fixed_grapheme == 3
             self.board.blitter.set_grapheme_clustering(self.grapheme_clustering)
         else:
             # DECSTR soft reset — the widely-agreed subset (SGR is reset by the style device).

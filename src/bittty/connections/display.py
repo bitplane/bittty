@@ -8,17 +8,19 @@ the board's power switch (start_process/stop_process).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from ..caps import TerminalCaps
     from ..devices.board import Board
     from ..devices.palette import PaletteDevice
+    from ..image import Band
     from ..keyboard.keys import KeyEvent
     from ..mouse import MouseEvent
     from ..present import Notification, PresentEvent
     from ..soft_fonts import Glyph
-    from ..video import Video
+    from ..video import Line, Video
 
 
 @runtime_checkable
@@ -64,6 +66,12 @@ class Screen(Protocol):
     def glyph(self, char: str) -> Glyph | None:
         """A soft character's pixels (see `bittty.soft_fonts`), or None for one undefined or not
         soft: draw an undefined one (`soft_fonts.is_soft`) as `soft_fonts.ERROR`."""
+
+    def bands(self, lines: Sequence[Line]) -> list[tuple[Band, ...]]:
+        """The bands to draw on lines shown one above the other, from the page or history: each
+        line's own, and what the board works out from the lines as they are drawn, as kitty
+        does: the images Unicode placeholders show, and placements relative to others. A cell
+        that is a placeholder (`kitty_graphics.PLACEHOLDER`) is drawn blank, its image over it."""
 
 
 class DisplayPort:
@@ -119,6 +127,9 @@ class DisplayPort:
 
     def glyph(self, char: str) -> Glyph | None:
         return self.board.fonts.glyph(char)
+
+    def bands(self, lines: Sequence[Line]) -> list[tuple[Band, ...]]:
+        return self.board.kitty_graphics.bands(lines)
 
     @property
     def cursor(self) -> tuple[int, int] | None:

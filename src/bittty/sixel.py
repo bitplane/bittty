@@ -135,6 +135,8 @@ class XtermSixelDecoder:
         self.colour = [0] * (_COLOUR_DONE + 1)
         self.raster_state = 0
         self.raster = [0] * (_RASTER_DONE + 1)
+        self._painted: list[bytes] = []  # the rows above the band being drawn, which nothing changes, painted
+        self._painted_in: tuple = ()  # the registers and width they were painted in
 
     def feed(self, data: str) -> None:
         i, end = 0, len(data)
@@ -149,13 +151,23 @@ class XtermSixelDecoder:
             i += 1
 
     def image(self) -> Image:
-        """The pixels as they look now, holes clear."""
-        colours = [bytes((_byte(r), _byte(g), _byte(b), 255)) for r, g, b in self.registers[: self.count]]
+        """The pixels as they look now, holes clear. Rows above the band being drawn are kept
+        painted, while the registers and width stay as they were, so an image taken band by band
+        as it arrives costs no more than its new rows."""
+        registers = self.registers[: self.count]
+        if self._painted_in != (registers, self.width):
+            self._painted, self._painted_in = [], (list(registers), self.width)
+        colours = [bytes((_byte(r), _byte(g), _byte(b), 255)) for r, g, b in registers]
         lookup = [*colours, *[bytes(4)] * (_HOLE + 1 - len(colours))]
         blank = array("H", [_HOLE]) * self.width
-        rows = (self.rows[y] if y < len(self.rows) else blank for y in range(self.height))
-        rgba = b"".join(b"".join(map(lookup.__getitem__, row[: self.width])) for row in rows)
-        return Image(self.width, self.height, rgba)
+
+        def paint(y: int) -> bytes:
+            return b"".join(map(lookup.__getitem__, (self.rows[y] if y < len(self.rows) else blank)[: self.width]))
+
+        painted = self._painted
+        painted += [paint(y) for y in range(len(painted), min(self.row, self.height))]
+        rest = b"".join(paint(y) for y in range(len(painted), self.height))
+        return Image(self.width, self.height, b"".join(painted) + rest)
 
     def _run(self, sixels: str) -> None:
         """A run of sixels on a band wholly inside the maximum height: what _char does, unrolled."""

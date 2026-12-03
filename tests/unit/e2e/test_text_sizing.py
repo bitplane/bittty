@@ -117,12 +117,6 @@ def test_malformed_commands_draw_nothing(command):
     assert _sized(board) == [] and _cursor(board) == (0, 0)
 
 
-def test_drawing_part_of_a_character_is_not_done():
-    board, _, _ = _board()
-    _feed(board, sized("s=2:w=1:y=1:r=1", "A"))
-    assert _sized(board) == [] and _cursor(board) == (0, 0)
-
-
 def test_values_past_kittys_limits_are_taken_down_to_them():
     board, _, _ = _board(width=60, height=8)
     _feed(board, sized("s=9:w=9:n=15:d=99:v=7", "X"))
@@ -356,3 +350,97 @@ def test_text_too_wide_for_the_margins_is_dropped():
     board, _, _ = _board()
     _feed(board, "\x1b[?69h\x1b[2;4s", sized("w=4", "abcd"))
     assert _sized(board) == []
+
+
+# --- drawing part of a character --- #
+
+
+def _parts(board):
+    """(top row, column, part) of each piece of sized text."""
+    page = board.blitter.current_page
+    found = {
+        id(band.placement): (y - band.row, band.placement.column, band.placement.part)
+        for y, bands in enumerate(page.bands)
+        for band in bands
+        if isinstance(band.placement, SizedText)
+    }
+    return sorted(found.values())
+
+
+def test_a_part_draws_only_its_cells_at_the_cursor_which_moves_past_its_columns():
+    """The spec's bottom row of a double sized A."""
+    board, _, _ = _board()
+    _feed(board, "\x1b[2;3H", sized("s=2:w=1:y=1:r=1", "A"))
+    assert _parts(board) == [(1, 2, (0, 1, 2, 1))] and _cursor(board) == (4, 1)
+    assert _rows(board)[1] == "          "  # the plain grid shows the top row's text, and this is not it
+
+
+def test_the_top_row_of_a_part_shows_the_text():
+    board, _, _ = _board()
+    _feed(board, sized("s=2:w=1:r=1", "A"))
+    assert _parts(board) == [(0, 0, (0, 0, 2, 1))] and _rows(board)[0] == "A         "
+
+
+def test_half_a_wide_character_shows_a_blank():
+    """The spec's left cell of a wide character."""
+    board, _, _ = _board()
+    _feed(board, sized("w=2:c=1", "猫"), "x")
+    assert _parts(board) == [(0, 0, (0, 0, 1, 1))] and _rows(board)[0] == " x        "
+
+
+@pytest.mark.parametrize("metadata", ["s=2:y=1", "s=2:w=1:x=1:c=2", "s=2:w=1:y=2", "s=2:w=1:r=3"])
+def test_a_part_without_a_width_or_outside_the_block_is_ignored(metadata):
+    board, _, _ = _board()
+    _feed(board, sized(metadata, "A"))
+    assert _sized(board) == [] and _cursor(board) == (0, 0)
+
+
+def test_a_part_that_is_the_whole_block_is_the_character():
+    board, _, _ = _board()
+    _feed(board, sized("s=2:w=1:x=0:c=2", "A"))
+    assert _parts(board) == [(0, 0, None)]
+
+
+def test_parts_next_to_each_other_as_in_the_block_make_the_character():
+    board, _, _ = _board()
+    _feed(board, sized("s=2:w=1:y=0:r=1", "A"), "\r\n", sized("s=2:w=1:y=1:r=1", "A"))
+    assert _parts(board) == [(0, 0, None)]
+
+
+def test_parts_join_while_they_make_a_rectangle():
+    board, _, _ = _board(width=12)
+    _feed(board, sized("s=2:w=2:x=0:y=0:c=1:r=1", "A"), sized("s=2:w=2:x=1:y=0:c=1:r=1", "A"))
+    assert _parts(board) == [(0, 0, (0, 0, 2, 1))]
+    _feed(board, "\r\n", sized("s=2:w=2:x=0:y=1:c=2:r=1", "A"))
+    assert _parts(board) == [(0, 0, (0, 0, 2, 2))]
+
+
+def test_parts_of_other_characters_or_out_of_place_stay_apart():
+    board, _, _ = _board()
+    _feed(board, sized("s=2:w=1:y=0:r=1", "A"), "\r\n", sized("s=2:w=1:y=1:r=1", "B"))
+    _feed(board, "\x1b[1;5H", sized("s=2:w=1:y=0:r=1", "C"), "\x1b[2;6H", sized("s=2:w=1:y=1:r=1", "C"))
+    assert len(_parts(board)) == 4
+
+
+def test_a_part_drawn_again_over_itself_leaves_the_rest_of_the_character():
+    board, _, _ = _board()
+    _feed(board, sized("s=2", "A"), "\r", sized("s=2:w=1:y=0:r=1", "A"))
+    assert _parts(board) == [(0, 0, None)] and _rows(board)[0] == "A         "
+
+
+def test_a_part_drawn_over_another_character_erases_all_of_it():
+    board, _, _ = _board()
+    _feed(board, sized("s=2", "A"), "\r", sized("s=2:w=1:y=0:r=1", "B"))
+    assert _parts(board) == [(0, 0, (0, 0, 2, 1))] and _rows(board)[:2] == ["B         ", "          "]
+
+
+def test_text_goes_past_a_lower_part_as_past_a_characters_lower_rows():
+    board, _, _ = _board()
+    _feed(board, sized("s=2:w=1:y=1:r=1", "A"), "\r", "xy")
+    assert _rows(board)[0] == "  xy      "
+
+
+def test_a_part_is_drawn_at_the_cursor_even_over_a_characters_lower_rows():
+    board, _, _ = _board()
+    _feed(board, sized("s=2", "A"), "\r\n", sized("s=2:w=1:y=0:r=1", "B"))
+    assert _parts(board) == [(1, 0, (0, 0, 2, 1))] and _cursor(board) == (2, 1)

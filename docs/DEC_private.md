@@ -199,7 +199,7 @@ know the mode, and DECRQM answers 0.
 | 2006 | xterm | Enable readline newline pasting (the xterm model's pastes) | ✅ |  | off |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2026 | Contour | Synchronized Output (the chrome holds its repaint) | ✅ | off |  |  |  |  |  |  |  |  |  |  | off |  |  | off |
 | 2027 | mintty | Rewrap on resize (deprecated) | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 2027 | Contour | Grapheme cluster processing (stdio destination-gated) | ✅ | off |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 2027 | Contour | Grapheme cluster processing (stdio destination-gated) | ✅ | off |  |  |  |  |  |  |  |  |  |  |  |  |  | (on) |
 | 2028 | Contour | Text reflow (bittty, on by default; gnome and kitty always reflow) | ✅ | on |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2029 | Contour | Passive Mouse Tracking | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2030 | Contour | Report grid cell selection | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |

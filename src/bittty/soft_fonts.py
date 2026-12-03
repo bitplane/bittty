@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 FIRST = 0x100000  # the first code point of the Supplementary Private Use Area-B
-SLOTS = 0xFFFE // 96  # the sets as loaded that the area holds, 96 code points each
+SLOTS = 0xEEEE // 96  # the sets as loaded that the area holds, 96 code points each, below kitty's U+10EEEE
 ERROR = "␦"  # an undefined soft character: the reversed question mark DEC terminals show
 
 

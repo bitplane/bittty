@@ -7,6 +7,7 @@ drew, copied back off its screen in apl/aplfontb9/chars-orig), and the VT220 and
 import pytest
 
 from bittty import Board, MemoryConnection
+from bittty.kitty_graphics import PLACEHOLDER
 from bittty.model import VT220, VT340, VT510, XTERM
 from bittty.soft_fonts import ERROR, is_soft
 from bittty.style import Style
@@ -291,3 +292,13 @@ def test_a_chrome_without_graphics_draws_them_in_half_blocks():
     _feed(board, dld("1;1;1;10;1;2;20", " @", SOLID, TOP), '\x1b( @!"#')
     cells = [(Style(), char) for char in _chars(board)[:4]]
     assert [char for _, char in soften(cells, board.display.glyph, HALF_BLOCKS)] == ["█", "▀", ERROR, " "]
+
+
+def test_soft_characters_stay_clear_of_kittys_image_placeholder():
+    assert not is_soft(PLACEHOLDER) and not any(is_soft(chr(code)) for code in range(0x10EEEE, 0x110000))
+
+
+def test_a_chrome_without_graphics_draws_a_placeholder_blank_for_its_image_to_show_in():
+    board = _board()
+    cells = [(Style(), PLACEHOLDER + "̅"), (Style(), "x")]
+    assert [char for _, char in soften(cells, board.display.glyph, HALF_BLOCKS)] == [" ", "x"]

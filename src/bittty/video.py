@@ -339,26 +339,110 @@ class Video:
         self._replace(top, sized, None)
 
     def tall_rows(self, y: int) -> list[tuple[int, int]]:
-        """The columns [start, end) of row y under the rows after the first of sized text, by start.
-        Text goes past them rather than over them (kitty)."""
+        """The columns [start, end) of row y under the rows after the first of sized text, by start:
+        the rows of the whole character, for a part of one. Text goes past them rather than over
+        them (kitty)."""
         return sorted(
             (band.placement.column, band.placement.column + band.placement.columns)
             for band in self.bands[y]
-            if band.row and isinstance(band.placement, SizedText)
+            if isinstance(band.placement, SizedText) and band.row + (band.placement.part or (0, 0))[1]
         )
 
     def put_sized(self, y: int, sized: SizedText, style: Style = PLAIN) -> None:
-        """Write sized text into its block, its top left at (sized.column, y), over whatever is there."""
+        """Write sized text into its block (or the part of it drawn), its top left at
+        (sized.column, y), over whatever is there. A part drawn again over itself, the same cells
+        of the same character, leaves the rest of the character be; one next to the rest of its
+        character, as in the whole block, joins it."""
         left, right = sized.column, sized.column + sized.columns
+        again = self._same_character(y, sized)
         for dy in range(sized.rows):
             row = self.grid[y + dy]
-            self._prepare_overwrite(row, left, right, style)
-            cells = self._glyph_cells(sized.text, style, sized.columns) if dy == 0 else []
-            row[left:right] = cells + [(style, " ")] * (sized.columns - len(cells))
-            self._uncover(y + dy, left, right)
+            if again is None:
+                self._prepare_overwrite(row, left, right, style)
+            row[left:right] = self._sized_cells(sized, dy, style)
+            if again is None:
+                self._uncover(y + dy, left, right)
             self._touch_row(y + dy)
-        self.place(y, sized)
+        if again is None:
+            self.place(y, sized)
+            self._join(y, sized)
         self.tall_text = self.tall_text or sized.rows > 1
+
+    def _sized_cells(self, sized: SizedText, dy: int, style: Style) -> list[Cell]:
+        """Row dy of what a plain grid shows of sized text: on the block's top row the text at its
+        own width, as far as it fits, blanks for the rest; cut to the part drawn."""
+        x, y, columns, _ = sized.part or (0, 0, sized.columns, sized.rows)
+        width = sized.block[0]
+        cells = self._glyph_cells(sized.text, style, width) if y + dy == 0 else []
+        cells = (cells + [(style, " ")] * (width - len(cells)))[x : x + columns]
+        if cells[0][1] == CONTINUATION:  # half a wide glyph shows as a blank
+            cells[0] = (style, " ")
+        if isinstance(cells[-1][1], WideHead):
+            cells[-1] = (style, " ")
+        return cells
+
+    def _sized_on(self, y: int) -> list[tuple[SizedText, int]]:
+        """The sized text on rows from y down, each with its top row."""
+        found = {
+            id(band.placement): (band.placement, row - band.row)
+            for row in range(y, self.height)
+            for band in self.bands[row]
+            if isinstance(band.placement, SizedText)
+        }
+        return list(found.values())
+
+    @staticmethod
+    def _origin(sized: SizedText, top: int) -> tuple[int, int]:
+        """Where the whole character's top left is, for sized text whose top row is `top`."""
+        x, y, _, _ = sized.part or (0, 0, 0, 0)
+        return sized.column - x, top - y
+
+    @staticmethod
+    def _rectangle(sized: SizedText) -> tuple[int, int, int, int]:
+        return sized.part or (0, 0, *sized.block)
+
+    def _same_character(self, y: int, sized: SizedText) -> SizedText | None:
+        """Sized text holding the very cells a part would draw, of the same character at the same
+        place, if there is one."""
+        if sized.part is None:
+            return None
+        x, top, columns, rows = sized.part
+        for other, other_top in self._sized_on(max(y - sized.block[1], 0)):
+            if replace(other, column=0, part=None) != replace(sized, column=0, part=None):
+                continue
+            if self._origin(other, other_top) != self._origin(sized, y):
+                continue
+            ox, oy, other_columns, other_rows = self._rectangle(other)
+            if ox <= x and x + columns <= ox + other_columns and oy <= top and top + rows <= oy + other_rows:
+                return other
+        return None
+
+    def _join(self, y: int, sized: SizedText) -> None:
+        """Join parts of a character next to each other as in its block into one, while they make
+        a rectangle."""
+        while True:
+            for other, top in self._sized_on(max(y - sized.block[1], 0)):
+                if other is sized or replace(other, column=0, part=None) != replace(sized, column=0, part=None):
+                    continue
+                if self._origin(other, top) != self._origin(sized, y):
+                    continue
+                (ax, ay, aw, ah), (bx, by, bw, bh) = self._rectangle(sized), self._rectangle(other)
+                beside = (ay, ah) == (by, bh) and (ax + aw == bx or bx + bw == ax)
+                above = (ax, aw) == (bx, bw) and (ay + ah == by or by + bh == ay)
+                if not beside and not above:
+                    continue
+                x, part_y = min(ax, bx), min(ay, by)
+                columns, rows = (aw + bw, ah) if beside else (aw, ah + bh)
+                origin = self._origin(sized, y)
+                whole = (columns, rows) == sized.block
+                joined = replace(sized, column=origin[0] + x, part=None if whole else (x, part_y, columns, rows))
+                self._replace(y, sized, None)
+                self._replace(top, other, None)
+                y, sized = origin[1] + part_y, joined
+                self.place(y, sized)
+                break
+            else:
+                return
 
     def _glyph_cells(self, text: str, style: Style, available: int) -> list[Cell]:
         """Grapheme clusters as cells, as many as fit."""
@@ -421,10 +505,13 @@ class Video:
             for band in bands
             if isinstance(band.placement, Placement) and band.placement.image.entries is not None
         }
-        repainted = {placement: placement.repaint(colours) for placement in placements}
+        self.swap({placement: placement.repaint(colours) for placement in placements})
+
+    def swap(self, placements: dict[Placement, Placement]) -> None:
+        """Put each new image in place of its old one, wherever the old one is."""
         for y, bands in enumerate(self.bands):
-            if any(band.placement in repainted for band in bands):
-                self.bands[y] = tuple(Band(repainted.get(band.placement, band.placement), band.row) for band in bands)
+            if any(band.placement in placements for band in bands):
+                self.bands[y] = tuple(Band(placements.get(band.placement, band.placement), band.row) for band in bands)
                 self._touch_row(y)
 
     def reset_bands(self) -> None:

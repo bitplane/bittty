@@ -137,6 +137,11 @@ class StdioTerminal(Terminal):
         self._cursor_row: int | None = None  # the row the cursor was last drawn on, by this terminal
         self._inks: dict = {}  # in_palette's styles, for this generation
         self._partnered: dict[Placement, Placement] = {}  # images in their partners' colours, for the cursor
+        self.clock = 0.0  # the loop's clock at the last tick
+        self._bands: list[tuple[Band, ...]] = []  # the bands each row was last drawn with
+        self._runs: dict[tuple, float] = {}  # (name, run) of each animation playing -> when it was first seen
+        self._playing: dict[int, tuple[list[Placement], tuple[int, ...]]] = {}  # row -> animations, frames drawn
+        self._framed: dict[tuple[Placement, int], Placement] = {}  # placements at another of their frames
 
     def measure_venue(self) -> None:
         """Take the board's size from the outer terminal's, less the rows this terminal keeps.
@@ -358,12 +363,15 @@ class StdioTerminal(Terminal):
             scrolled, rows = self.damage()
             if scrolled:
                 print(self.scroll_venue(scrolled), end="")
+            bands = self.port.bands([page.line(y) for y in range(page.height)])
             rows = set(range(page.height) if everything else rows) | self._repaint
+            rows |= {y for y, row in enumerate(bands) if y >= len(self._bands) or row != self._bands[y]}
+            self._bands = bands
             rows |= {row for row in (self._cursor_row, drawn_cursor and drawn_cursor[1]) if row is not None}
             self._cursor_row = drawn_cursor and drawn_cursor[1]
             for y in sorted(rows):
                 if y < min(self.height, page.height):
-                    print(f"\033[{y + 1}H{self.paint(page.grid[y], page.bands[y], y)}", end="")
+                    print(f"\033[{y + 1}H{self.paint(page.grid[y], self._play(bands[y], y), y)}", end="")
         self._repaint = set()
         self.draw_chrome()
         if cursor is not None and drawn_cursor is None and cursor[1] + offset < self.height:
@@ -404,6 +412,43 @@ class StdioTerminal(Terminal):
             self.width,
         )
 
+    def _play(self, bands: Sequence[Band], y: int) -> Sequence[Band]:
+        """A row's bands with the animations on it at the frames they are at now, by the clock;
+        each plays from when it is first seen going."""
+        playing = [
+            band.placement
+            for band in bands
+            if isinstance(band.placement, Placement) and band.placement.animation and band.placement.animation.plays
+        ]
+        if not playing:
+            self._playing.pop(y, None)
+            return bands
+        frames = tuple(map(self._frame_now, playing))
+        self._playing[y] = playing, frames
+        at = dict(zip(playing, frames))
+        return [
+            Band(self._at(band.placement, at[band.placement]), band.row) if band.placement in at else band
+            for band in bands
+        ]
+
+    def _frame_now(self, placement: Placement) -> int:
+        animation = placement.animation
+        if len(self._runs) > 256:
+            self._runs.clear()
+        started = self._runs.setdefault((placement.name, animation.run), self.clock)
+        return animation.frame((self.clock - started) * 1000)
+
+    def _at(self, placement: Placement, frame: int) -> Placement:
+        """The placement showing another of its frames, kept so its drawing is too."""
+        if frame == placement.animation.current:
+            return placement
+        if len(self._framed) > 256:
+            self._framed.clear()
+        key = placement, frame
+        if key not in self._framed:
+            self._framed[key] = replace(placement, image=placement.animation.frames[frame])
+        return self._framed[key]
+
     def _ink(self, style: Style, partnered: bool, blinks: bool) -> Style:
         key = style, partnered, blinks
         ink = self._inks.get(key)
@@ -435,7 +480,12 @@ class StdioTerminal(Terminal):
 
     def tick(self, now: float) -> None:
         """Paint, if the screen changed and a frame is due by the clock `now`, or what blinks
-        changed phase."""
+        changed phase, or an animation changed frame."""
+        self.clock = now
+        for y, (playing, frames) in self._playing.items():
+            if tuple(map(self._frame_now, playing)) != frames:
+                self._repaint.add(y)
+                self.dirty = True
         phase = int(now * 1000 // self.blink_ms) % 2
         if phase != self.phase:
             self.phase = phase

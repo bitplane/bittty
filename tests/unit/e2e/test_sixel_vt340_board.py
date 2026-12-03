@@ -216,3 +216,12 @@ def test_a_vt340_has_no_xtsmgraphics():
     board, wire = _board()
     board.feed_host_data(b"\x1b[?1;1;0S")
     assert wire.data == []
+
+
+def test_the_image_shows_band_by_band_scrolling_as_it_arrives():
+    board, _ = _board()
+    board.feed_host_data(("\x1b[24;1H\x1bP9;1q" + _tall(30) + "-").encode())
+    arriving = [(y - row, placement.image.height) for y, placement, row in _placements(board)][:1]
+    board.feed_host_data((_tall(30) + ST).encode())
+    finished = [(y - row, placement.image.height) for y, placement, row in _placements(board)][:1]
+    assert arriving == [(22, 36)] and finished == [(21, 60)]  # scrolled as it went: a row, then another

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..image import Placement
+from ..image import Image, Placement
 from ..operations import Operation, StringReceiver, param
 from ..options import XTERM_EXTRAS
 from ..sixel import Vt340SixelDecoder, XtermSixelDecoder, eight_bit, hls_to_rgb, rgb_to_hls
@@ -31,7 +31,8 @@ class GraphicsDevice(Device):
     `draw_vt340_sixel`.
 
     Both draw an image as its data arrives, scrolling as they go (the parser hooks the DCS
-    and puts its data here as it comes), so an image has no size limit but its own.
+    and puts its data here as it comes), so an image has no size limit but its own. The page
+    shows it band by band, placed again as each band is finished.
 
     xterm's XTSMGRAPHICS reports how many registers an image has and how big it can be, and
     sets the number of registers; an xterm without sixel answers that it cannot.
@@ -88,19 +89,38 @@ class GraphicsDevice(Device):
             transparent=param(params, 1, 0) == 1,
             newline=newline,
         )
+        page, shown, band = blitter.current_page, None, 0
+
+        def show() -> Image:
+            """Put the image as it is now in place of the one shown."""
+            nonlocal shown
+            image = decoder.image()
+            if shown is not None:
+                page.remove([shown])
+            shown = Placement(image, left, (cell_width, cell_height)) if image.width and image.height else None
+            if shown is not None:
+                page.place(top, shown)
+            return image
+
+        def put(data: str) -> None:
+            nonlocal band
+            decoder.feed(data)
+            if decoder.row > band:
+                band = decoder.row
+                show()
 
         def unhook(cancelled: bool) -> None:
             if not private:
                 self.registers = decoder.registers
             if cancelled:
+                if shown is not None:
+                    page.remove([shown])
                 return
-            image = decoder.image()
-            if image.width and image.height:
-                blitter.current_page.place(top, Placement(image, left, (cell_width, cell_height)))
+            image = show()
             if scrolling:
                 self._place_cursor(top, left, image.width, image.height, cell_width, cell_height)
 
-        return StringReceiver(decoder.feed, unhook)
+        return StringReceiver(put, unhook)
 
     def draw_vt340_sixel(self, operation: Operation) -> StringReceiver | None:
         """A VT340's image (see `Vt340SixelDecoder`), on its own 10 x 20 pixel cells.
@@ -125,7 +145,7 @@ class GraphicsDevice(Device):
                 return None
         else:
             top, left, first, last = 0, 0, 0, board.height - 1
-        colours = list(self.registers)
+        colours, page, shown = list(self.registers), blitter.current_page, None
         decoder = Vt340SixelDecoder(
             self.registers,
             ((blitter.right_margin + 1 - left) * cell_width, (last + 1 - top) * cell_height),
@@ -136,25 +156,41 @@ class GraphicsDevice(Device):
             transparent=param(params, 1, 0) == 1,
         )
 
-        def unhook(cancelled: bool) -> None:
-            nonlocal top
-            decoder.finish()
-            if decoder.scrolls:
-                blitter.scroll(decoder.scrolls)
-                top -= decoder.scrolls
-            image = decoder.image()
-            cut = (first - top) * cell_height if first > 0 and top < first else 0
-            row = top + decoder.y // cell_height
-            if cut:
-                image, top = image.below(cut), first
-            if self.registers != colours:
-                self._repaint()
-            if image.width and image.height:
-                blitter.current_page.place(top, Placement(image, left, (cell_width, cell_height)))
-            if scrolling:
-                board.cursor.set_position(left, row)
+        scrolled, band = 0, 0
 
-        return StringReceiver(decoder.feed, unhook)
+        def show() -> None:
+            """Scroll as far as the image has, and put it as it is now in place of the one shown."""
+            nonlocal top, scrolled, shown, colours
+            if decoder.scrolls > scrolled:
+                blitter.scroll(decoder.scrolls - scrolled)
+                top -= decoder.scrolls - scrolled
+                scrolled = decoder.scrolls
+            image, at = decoder.image(), top
+            if first > 0 and top < first:
+                image, at = image.below((first - top) * cell_height), first
+            if self.registers != colours:
+                colours = list(self.registers)
+                self._repaint()
+            if shown is not None:
+                page.remove([shown])
+            shown = Placement(image, left, (cell_width, cell_height)) if image.width and image.height else None
+            if shown is not None:
+                page.place(at, shown)
+
+        def put(data: str) -> None:
+            nonlocal band
+            decoder.feed(data)
+            if decoder.y > band:
+                band = decoder.y
+                show()
+
+        def unhook(cancelled: bool) -> None:
+            decoder.finish()
+            show()
+            if scrolling:
+                board.cursor.set_position(left, top + decoder.y // cell_height)
+
+        return StringReceiver(put, unhook)
 
     def report_colour_table(self, space: int) -> None:
         """DECCTR: each register as Pc ; Pu ; Px ; Py ; Pz, split by /, in HLS (Pu 1: hue 0-360, blue at

@@ -220,11 +220,16 @@ def test_a_query_answers_without_storing_or_showing():
 @pytest.mark.parametrize(
     ("query", "answer"),
     [
-        ("a=q,i=31,e=T,U=1,C=1", "i=31,e=T,C=1"),  # no Unicode placeholders
-        ("a=q,i=31,e=T,f=24,o=z,t=f", "i=31,e=T,f=24,o=z"),  # nor files
+        ("a=q,i=31,e=T,U=1,C=1,P=2,Q=3,H=-1,V=4", "i=31,e=T,U=1,C=1,P=2,Q=3,H=-1,V=4"),
+        ("a=q,i=31,e=T,U=2", "i=31,e=T"),  # U=1 only
+        ("a=q,i=31,e=T,f=24,o=z,t=f", "i=31,e=T,f=24,o=z"),  # no files
         ("a=q,i=31,e=T,f=8", "i=31,e=T,f=8"),
-        ("a=q,i=31,e=f,r=1,X=1", "i=31"),  # nor animation
+        ("a=q,i=31,e=f,f=8,r=1,c=2,X=1,Y=255,z=-1", "i=31,e=f,r=1,c=2,X=1,Y=255,z=-1"),  # frames are never indexed
+        ("a=q,i=31,e=a,s=3,v=2,r=1,c=2,z=40", "i=31,e=a,s=3,v=2,r=1,c=2,z=40"),
+        ("a=q,i=31,e=a,s=4", "i=31,e=a"),
+        ("a=q,i=31,e=c,r=1,c=2,x=1,y=2,w=3,h=4,X=5,Y=6,C=1", "i=31,e=c,r=1,c=2,x=1,y=2,w=3,h=4,X=5,Y=6,C=1"),
         ("a=q,i=31,e=d,d=Z", "i=31,e=d,d=Z"),
+        ("a=q,i=31,e=d,d=f", "i=31,e=d,d=f"),
     ],
 )
 def test_a_feature_query_says_what_is_supported(query, answer):

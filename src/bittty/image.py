@@ -7,7 +7,8 @@ with its rows as they scroll, into history and out of it.
 
 Text drawn at another size than its cells' (kitty's text sizing) is placed the same way, as a
 `SizedText`. A band carries either; a chrome draws what it can and leaves the rest, the cells
-under it showing what a plain grid would.
+under it showing what a plain grid would. An image that moves is an `Animation` of images,
+which the chrome plays by its own clock, as it blinks text.
 """
 
 from __future__ import annotations
@@ -61,6 +62,55 @@ class Image:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class Animation:
+    """An image's frames and how they play (kitty's animation): `frames`, images the size of the
+    first, each shown `gaps` milliseconds before the next; a frame with no gap is never shown
+    while it plays, as it is kept only to build others on.
+
+    `current` is the frame shown while it is stopped, and the one it plays on from. `state` is
+    "stopped", "loading" (it plays to the last frame and waits there for more) or "looping".
+    Looping, it stops on its last frame when it gets there for the `loops`th time; 0 loops for
+    ever. `run` counts the times it was set going: a chrome times a run from when it first sees
+    it, and goes on with the same run when frames are added or changed.
+    """
+
+    frames: tuple[Image, ...]
+    gaps: tuple[int, ...]
+    current: int = 0
+    state: str = "stopped"
+    loops: int = 0
+    run: int = 0
+
+    @property
+    def plays(self) -> bool:
+        """Whether a chrome has frames to change: it is going, with more than one frame and some gap."""
+        return self.state != "stopped" and len(self.frames) > 1 and any(self.gaps)
+
+    def frame(self, elapsed: float) -> int:
+        """The frame shown `elapsed` milliseconds into the run (kitty's scan_active_animations)."""
+        gaps, count = self.gaps, len(self.frames)
+        if not self.plays:
+            return self.current
+        index, wraps, cycle = self.current, 0, sum(gaps)
+        while elapsed >= gaps[index]:
+            elapsed -= gaps[index]
+            while True:
+                following = (index + 1) % count
+                if not following:
+                    if self.state == "loading":
+                        return index
+                    wraps += 1
+                    if self.loops and wraps >= self.loops:
+                        return index
+                    if not self.loops:
+                        elapsed %= cycle  # whole cycles change nothing
+                index = following
+                if gaps[index]:
+                    break
+        return index
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class Placement:
     """An image placed against a cell: the top left of a cell in `column`, on cells `cell`
     pixels (width, height) in size. The cells it reaches are the ones it covers.
@@ -75,6 +125,9 @@ class Placement:
     of its own, which text leaves alone: over the text, or under it when negative, and over
     the lower numbers. `name` is what the protocol that placed it calls it, to find it again
     by (kitty's image and placement ids); video never looks inside it.
+
+    An image that moves has an `animation`, whose current frame is `image`: a chrome that
+    cannot play it shows that.
     """
 
     image: Image
@@ -86,6 +139,7 @@ class Placement:
     z: int | None = None
     name: Hashable = None
     erased: frozenset[tuple[int, int]] = frozenset()
+    animation: Animation | None = None
 
     @property
     def shown(self) -> tuple[int, int, int, int]:
@@ -151,6 +205,10 @@ class SizedText:
     at its own width, as far as it fits, and blanks for the rest, all in the text's style. A
     chrome that can draws the band over them, the cells' style its colours. Its rows move
     together: what erases or tears any of it takes all of it away (video).
+
+    Only `part` of the block may be drawn: (x, y, columns, rows), the cells of the whole block
+    shown, counted from its top left; the text is drawn as it would be in the whole block, cut
+    to them. `columns` and `rows` are then the part's, and `block` the whole character's.
     """
 
     text: str
@@ -160,14 +218,20 @@ class SizedText:
     fraction: tuple[int, int] | None = None
     vertical: str = "top"
     horizontal: str = "left"
+    part: tuple[int, int, int, int] | None = None
+
+    @property
+    def block(self) -> tuple[int, int]:
+        """The whole character's columns and rows."""
+        return self.scale * self.width, self.scale
 
     @property
     def columns(self) -> int:
-        return self.scale * self.width
+        return self.part[2] if self.part else self.scale * self.width
 
     @property
     def rows(self) -> int:
-        return self.scale
+        return self.part[3] if self.part else self.scale
 
     @property
     def stacking(self) -> float:

@@ -345,10 +345,10 @@ class Blitter(Device):
         if translated_text:
             self.last_printed_char = translated_text[-1]
 
-    def fit(self, width: int) -> tuple[int, int]:
+    def fit(self, width: int, past_tall_text: bool = True) -> tuple[int, int]:
         """Put the cursor where a glyph `width` columns wide goes, and return the write bounds: on the
         next line (under autowrap) or against the margin when it does not fit, then past the lower
-        rows of sized text."""
+        rows of sized text (unless not)."""
         cursor = self.board.cursor
         bounds = cursor.prepare_for_text_write()
         if width > bounds[1] - cursor.x:
@@ -358,7 +358,7 @@ class Blitter(Device):
                 bounds = cursor.prepare_for_text_write()
             else:
                 cursor.x = bounds[1] - width
-        if self.current_page.bands[cursor.y]:
+        if past_tall_text and self.current_page.bands[cursor.y]:
             bounds = self._past_tall_text(bounds, width)[0]
         return bounds
 
@@ -392,17 +392,25 @@ class Blitter(Device):
         grapheme cluster takes a block of its own, as wide as the cluster. Values past kitty's
         limits are taken down to them; control characters in the text are dropped.
 
-        Drawing part of a character (x, y, c, r) is not done: such a command is ignored, as a
-        terminal without it does. Nor do combining characters after sized text join it.
+        Only part of the block is drawn when x, y, c or r say which: c columns and r rows from
+        column x and row y of it, 0 for to its edge. They need a w, and must be inside the block,
+        or the command is ignored. Combining characters after sized text do not join it.
         """
         given = dict(fields)
         text = "".join(char for char in text if char >= " " and not "\x7f" <= char <= "\x9f")
-        if not text or any(given.get(key) for key in "xycr"):
+        if not text:
             return
         scale, width = max(1, min(given.get("s", 1), 7)), min(given.get("w", 0), 7)
         numerator, denominator = min(given.get("n", 0), 15), min(given.get("d", 0), 15)
         fraction = (numerator, denominator) if 0 < numerator < denominator else None
         vertical, horizontal = _VERTICAL[min(given.get("v", 0), 2)], _HORIZONTAL[min(given.get("h", 0), 2)]
+        part = None
+        if any(given.get(key) for key in "xycr"):
+            x, y = given.get("x", 0), given.get("y", 0)
+            columns, rows = given.get("c", 0) or scale * width - x, given.get("r", 0) or scale - y
+            if not width or columns <= 0 or rows <= 0 or x + columns > scale * width or y + rows > scale:
+                return
+            part = None if (columns, rows) == (scale * width, scale) else (x, y, columns, rows)
         self.reset_grapheme_state()
         if width:
             pieces = [(text, width)]
@@ -410,19 +418,20 @@ class Blitter(Device):
             pieces = [(cluster, self.width_policy.grapheme_width(cluster)) for cluster in iter_graphemes(text)]
         for piece, columns in pieces:
             if columns:
-                self._place_sized(SizedText(piece, 0, columns, scale, fraction, vertical, horizontal))
+                self._place_sized(SizedText(piece, 0, columns, scale, fraction, vertical, horizontal, part))
 
     def _place_sized(self, sized: SizedText) -> None:
         """Write sized text at the cursor, as kitty does: wrapped or moved as a glyph its block's
         width would be; the region scrolled up (or the cursor moved up, below it) until its rows fit
         below the cursor; inserted, in insert mode, on each of them. The cursor ends past it, on its
         top row. Text too big for the screen, the scroll region or the left and right margins is
-        dropped."""
+        dropped. A part is drawn just where the cursor is, not past the lower rows of other sized
+        text, as a whole character is."""
         board, cursor = self.board, self.board.cursor
         columns, rows = sized.columns, sized.rows
         if columns > self.width or rows > self.scroll_bottom - self.scroll_top + 1:
             return
-        bounds = self.fit(columns)
+        bounds = self.fit(columns, past_tall_text=sized.part is None)
         if columns > bounds[1] - bounds[0]:
             return
         if rows > 1:

@@ -229,3 +229,21 @@ def test_xterm_without_sixel_fails_xtsmgraphics():
 
 def test_a_dec_terminal_has_no_xtsmgraphics():
     assert _answers("1;1;0", model=VT220) == []
+
+
+def test_the_image_shows_band_by_band_as_it_arrives():
+    """xterm draws each band as it comes; the page shows the image as far as it has got."""
+    board, _ = _board()
+    board.feed_host_data(("\x1b[5;5H\x1bPq#1" + bands(2) + "-").encode())
+    [(top, placement, _)] = _placements(board)
+    assert (top, placement.image.height) == (4, 12)
+    board.feed_host_data(("@" * 10 + ST).encode())
+    assert {placement.image.height for _, placement, _ in _placements(board)} == {13}
+
+
+def test_an_image_scrolling_as_it_arrives_is_shown_where_it_will_end():
+    board, _ = _board()
+    board.feed_host_data(("\x1b[11;1H\x1bPq#1" + bands(6) + "-").encode())
+    arriving = {y - row for y, _, row in _placements(board)}
+    board.feed_host_data(ST.encode())
+    assert arriving == {y - row for y, _, row in _placements(board)} == {8}

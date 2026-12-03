@@ -824,8 +824,8 @@ KITTY = Model(
     | {KITTY_COLOURS},
     reflows=True,
     modes=Repertoire(
-        KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
-    ),  # legacy text keys: Alt sends ESC
+        KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE, GRAPHEME_CLUSTERING})
+    ),  # legacy text keys: Alt sends ESC; combining characters always join, though 2027 is unknown
     kitty_graphics=KittyGraphics(),
     colours_from_venue=True,
 )

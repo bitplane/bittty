@@ -16,6 +16,7 @@ from functools import lru_cache
 from operator import mul
 
 from ..image import Band, Placement
+from ..kitty_graphics import PLACEHOLDER
 from ..soft_fonts import ERROR, FIRST, Glyph, is_soft
 from ..style import Color, Style
 from ..video import CONTINUATION, Cell, WideHead
@@ -140,13 +141,14 @@ _SOFT = chr(FIRST)
 
 def soften(cells: Sequence[Cell], glyph: Callable[[str], Glyph | None], glyphs: Glyphs) -> Sequence[Cell]:
     """A row with its soft characters drawn in glyphs (`glyph` is the screen's), an undefined one
-    as the reversed question mark. A row with none is given back as it is."""
+    as the reversed question mark, and kitty's Unicode placeholders blank, for their images to
+    show in. A row with none is given back as it is."""
     row = None
     for x, (style, char) in enumerate(cells):
-        if char >= _SOFT and is_soft(char):
+        if char >= _SOFT and (is_soft(char) or char[0] == PLACEHOLDER):
             row = row or list(cells)
-            pixels = glyph(char)
-            row[x] = (style, ERROR if pixels is None else _sampled(pixels, glyphs))
+            pixels = None if char[0] == PLACEHOLDER else glyph(char)
+            row[x] = (style, " " if char[0] == PLACEHOLDER else ERROR if pixels is None else _sampled(pixels, glyphs))
     return cells if row is None else row
 
 
