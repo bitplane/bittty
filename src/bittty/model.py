@@ -298,36 +298,32 @@ VT510_BELL_VOLUMES = BellVolumes(warning=("high", "off", *_LOW, *_HIGH), margin=
 @dataclass(frozen=True)
 class SixelGraphics:
     """A model that draws sixel images (see `bittty.sixel`): whose rules it draws them by, its
-    colour registers, how many and how they power on, the largest image it draws, and the
-    pixels in a cell. The defaults are xterm 407's as a VT340.
+    colour registers, how many and how they power on, and the largest image it draws.
 
-    xterm lays images out on its font's cells, so `cell` is for when the chrome has not said
-    how big its cells are. A VT340's pixels are its own: its cell is always 10 x 20."""
+    The defaults are xterm 407's as a VT340. xterm lays images out on its font's cells; a VT340's
+    pixels are its own, its cell always the model's `cell_px`."""
 
     rules: Literal["xterm", "vt340"] = "xterm"
     registers: int = 1024  # xterm's numColorRegisters, and the most XTSMGRAPHICS sets
     palette: tuple[tuple[int, int, int], ...] = VT340_REGISTERS
     max_size: tuple[int, int] = (1000, 1000)  # xterm's maxGraphicSize
-    cell: tuple[int, int] = (10, 20)  # the VT340's: 800 x 480 pixels for 80 x 24
 
 
 @dataclass(frozen=True)
 class KittyGraphics:
     """A model that draws images by the kitty graphics protocol (see
     `devices.kitty_graphics`): how many bytes of pixels it keeps before the oldest images go
-    (kitty's 320 MB), and the pixels in a cell when the chrome has not said."""
+    (kitty's 320 MB)."""
 
     quota: int = 320 * 1024 * 1024
-    cell: tuple[int, int] = (10, 20)
 
 
 @dataclass(frozen=True)
 class Iterm2Images:
     """A model that shows iTerm2's inline images (see `devices.iterm2`): the largest file it takes,
-    decoded (a guard of its own: iTerm2 has none), and the pixels in a cell when the chrome has not said."""
+    decoded (a guard of its own: iTerm2 has none)."""
 
     max_file: int = 64 * 1024 * 1024
-    cell: tuple[int, int] = (10, 20)
 
 
 @dataclass(frozen=True)
@@ -439,6 +435,9 @@ class Model:
     bell_volumes: BellVolumes | None = None
     # None: the terminal draws its own attributes, rather than VGA text's colours and blink.
     vga_attributes: VgaAttributes | None = None
+    # The pixels in a cell that images are laid out on when the chrome has not said: the VT340's,
+    # 800 x 480 for 80 x 24, which it always draws sixel in.
+    cell_px: tuple[int, int] = (10, 20)
     sixel: SixelGraphics | None = None  # None: no sixel graphics
     kitty_graphics: KittyGraphics | None = None  # None: no kitty graphics
     iterm2_images: Iterm2Images | None = None  # None: no iTerm2 inline images

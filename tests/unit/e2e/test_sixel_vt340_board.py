@@ -225,3 +225,10 @@ def test_the_image_shows_band_by_band_scrolling_as_it_arrives():
     board.feed_host_data((_tall(30) + ST).encode())
     finished = [(y - row, placement.image.height) for y, placement, row in _placements(board)][:1]
     assert arriving == [(22, 36)] and finished == [(21, 60)]  # scrolled as it went: a row, then another
+
+
+def test_a_colour_set_as_the_image_arrives_leaves_one_image():
+    board, _ = _board()
+    for piece in ("\x1bPq#1~~~~-", "~~~~-", "#2;2;100;0;0~~~~", ST):
+        board.feed_host_data(piece.encode())
+    assert len(board.blitter.current_page.placements()) == 1

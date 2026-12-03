@@ -34,7 +34,7 @@ def test_board_routes_operations_to_plugged_in_devices():
     board = Board(width=12, height=4)
 
     board.handle_operation(Operation("SGR", (parse_sgr_sequence("\x1b[31m"), False), "\x1b[31m"))
-    board.handle_operation(Operation("PRINT", ("red",), "red"))
+    board.print_text("red")
     board.handle_operation(Operation("CUP", (4, 1), "\x1b[2;5H"))
     board.handle_operation(Operation("SET_WINDOW_TITLE", ("Board",), "\x1b]2;Board\x07"))
 

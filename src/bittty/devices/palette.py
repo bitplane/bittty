@@ -47,15 +47,18 @@ class PaletteDevice(Device):
         self._painted: list[RGB] | None = None  # the table images of entries were last painted from
         self.reset()
         self.handlers = {
-            "OSC_SET_PALETTE": self.set_palette,
+            # OSC 4 ; n ; spec [; n ; spec ...]: set or (spec == '?') query colours, the table's and
+            # xterm's special colours from 256. OSC 5 the special colours alone, 0 bold, 1 underline,
+            # 2 blink, 3 reverse, 4 italic. OSC 104 resets all colours, or just those listed.
+            "OSC_SET_PALETTE": lambda op: self._change_colours(op.args[0], 0, 4),
             "OSC_DYNAMIC_COLOR": lambda op: self.dynamic_colors(*op.args),
             "OSC_RESET_DYNAMIC_COLOR": lambda op: self.reset_dynamic_color(op.args[0]),
-            "OSC_RESET_PALETTE": self.reset_palette,
+            "OSC_RESET_PALETTE": lambda op: self._reset_colours(op.args[0].strip(), 0),
             "LINUX_PALETTE_SET": self.set_linux_palette,
             "LINUX_PALETTE_RESET": lambda op: self.reset(),
             "XTPUSHCOLORS": lambda op: self.push_colors(),
             "XTPOPCOLORS": lambda op: self.pop_colors(),
-            "OSC_SPECIAL_COLOR": self.special_color,
+            "OSC_SPECIAL_COLOR": lambda op: self._change_colours(op.args[0], 256, 5),
             "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
             "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_colours(op.args[0], 256),
         }
@@ -82,6 +85,7 @@ class PaletteDevice(Device):
             self._painted = table
             for page in self.board.blitter.videos:
                 page.repaint(table)
+            self.board.kitty_graphics.repaint(table)
 
     # --- what things are drawn in --- #
 
@@ -121,11 +125,7 @@ class PaletteDevice(Device):
         """Resolve a Style colour to concrete RGB. None means "use the default fg/bg"."""
         if color is None or color.mode == "default":
             return None
-        if color.mode == "indexed":
-            return self.entry(color.value, partnered) if 0 <= color.value < 256 else None
-        if color.mode == "rgb":
-            return color.value
-        return None
+        return self.entry(color.value, partnered) if color.mode == "indexed" else color.value
 
     # --- changes --- #
 
@@ -233,11 +233,6 @@ class PaletteDevice(Device):
             if number < self._COLOURS:
                 self._reset(number)
 
-    def special_color(self, operation: Operation) -> None:
-        """OSC 5 — set or query special colours, 0 bold, 1 underline, 2 blink, 3 reverse, 4 italic:
-        OSC 4's colours from 256 on."""
-        self._change_colours(operation.args[0], 256, 5)
-
     def special_color_enable(self, operation: Operation) -> None:
         """OSC 6 — which ; value pairs, each enabling (not 0) or disabling a special colour.
 
@@ -270,8 +265,7 @@ class PaletteDevice(Device):
 
     def reset_dynamic_color(self, number: int) -> None:
         """OSC 110-119 — unset a dynamic colour; the text colours return to the model's."""
-        role = DYNAMIC_COLORS[number]
-        self.roles[role] = getattr(self._defaults, role) if ROLES[role] is None else None
+        self._default(DYNAMIC_COLORS[number], None)
 
     def push_colors(self) -> None:
         """XTPUSHCOLORS — save the whole palette (256 entries and the roles); the oldest of ten goes."""
@@ -291,15 +285,6 @@ class PaletteDevice(Device):
 
     def _respond(self, body: str) -> None:
         self.board.reply(f"\x1b]{body}\x07")
-
-    def set_palette(self, operation: Operation) -> None:
-        """OSC 4 ; n ; spec [; n ; spec ...] — set or (spec == '?') query colours: the table's, and
-        xterm's special colours from 256."""
-        self._change_colours(operation.args[0], 0, 4)
-
-    def reset_palette(self, operation: Operation) -> None:
-        """OSC 104 — reset all colours, or just the listed ones."""
-        self._reset_colours(operation.args[0].strip(), 0)
 
     # kitty's names for the roles OSC 21 sets and asks about.
     _KITTY_ROLES = {
@@ -336,10 +321,8 @@ class PaletteDevice(Device):
                 rgb = parse_color_spec(value.partition("@")[0])
                 if rgb is not None:
                     self._set_slot(role if role is not None else number, rgb)
-            elif role is not None and ROLES[role] is not None:
-                self.roles[role] = None
-            elif role is None:
-                self.colors[number] = self._default_colors[number]
+            elif role is None or ROLES[role] is not None:
+                self._default(role, number)
         if answers:
             self.board.reply(f"\x1b]21;{';'.join(answers)}\x1b\\")
 

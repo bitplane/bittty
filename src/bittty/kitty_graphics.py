@@ -24,13 +24,12 @@ from typing import NamedTuple
 
 from .image import Image
 from .palette import RGB
-from .png import decode_png
+from .png import MAX_SIDE, decode_png
 from .style import Color, Style
 
 CHARACTER_KEYS = frozenset("atode")  # the keys whose values are one character, not a number
 SIGNED_KEYS = frozenset("zHV")  # the keys whose numbers may be negative
-_BITS = {8: 8, 16: 16, 24: 24, 32: 32}  # a pixel's bits in each format: an index, with alpha, RGB, RGBA
-LARGEST = 10000  # pixels a side: kitty's MAX_IMAGE_DIMENSION
+_FORMATS = frozenset((8, 16, 24, 32))  # a pixel's bits: an index, with alpha, RGB, RGBA
 FILE_ERROR = ("EBADF", "Failed to read image file")  # one answer for every file, so none tells of another
 
 
@@ -39,7 +38,6 @@ class GraphicsError(Exception):
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(f"{code}:{message}")
-        self.code, self.message = code, message
 
 
 PLACEHOLDER = "\U0010eeee"
@@ -96,7 +94,7 @@ def placeholder_runs(cells: Sequence[tuple[Style, str]]) -> list[Run]:
     those it lacks from it."""
     runs: list[Run] = []
     length = low = placement = high = row = column = 0
-    for x, (style, char) in enumerate(cells):
+    for x, (style, char) in enumerate([*cells, (None, "")]):  # a blank at the end ends the last run
         if char[:1] != PLACEHOLDER:
             if length:
                 runs.append(Run(x - length, length, low | (high - 1) << 24, placement, row - 1, column - length))
@@ -118,8 +116,6 @@ def placeholder_runs(cells: Sequence[tuple[Style, str]]) -> list[Run]:
             runs.append(Run(x - length, length, low | (high - 1) << 24, placement, row - 1, column - length))
         length, (low, placement) = 1, ids
         row, column, high = new_row or 1, new_column or 1, new_high or 1
-    if length:
-        runs.append(Run(len(cells) - length, length, low | (high - 1) << 24, placement, row - 1, column - length))
     return runs
 
 
@@ -128,9 +124,9 @@ def fit(image_size: tuple[int, int], box: tuple[int, int]) -> tuple[float, float
     and top of the image in the box, centred across whichever way it does not fill."""
     (width, height), (box_width, box_height) = image_size, box
     if width * box_height > height * box_width:
-        scale = box_width / max(width, 1)
+        scale = box_width / width
         return scale, 0.0, (box_height - height * scale) / 2
-    scale = box_height / max(height, 1)
+    scale = box_height / height
     return scale, (box_width - width * scale) / 2, 0.0
 
 
@@ -224,14 +220,14 @@ def load(controls: dict[str, int | str], payload: str, table: Sequence[RGB]) -> 
             return Image(*decode_png(data))
         except ValueError as error:
             raise GraphicsError("EBADPNG", str(error)) from None
-    if form not in _BITS:
+    if form not in _FORMATS:
         raise GraphicsError("EINVAL", f"Unknown image format: {form}")
     width, height = controls.get("s", 0), controls.get("v", 0)
     if not width or not height:
         raise GraphicsError("EINVAL", "Zero width/height not allowed")
-    if width > LARGEST or height > LARGEST:
-        raise GraphicsError("EINVAL", f"Image too large, width or height greater than {LARGEST}")
-    size = width * height * _BITS[form] // 8
+    if width > MAX_SIDE or height > MAX_SIDE:
+        raise GraphicsError("EINVAL", f"Image too large, width or height greater than {MAX_SIDE}")
+    size = width * height * form // 8
     if len(data) < size:
         raise GraphicsError("ENODATA", f"Insufficient image data: {len(data)} < {size}")
     data = data[:size]

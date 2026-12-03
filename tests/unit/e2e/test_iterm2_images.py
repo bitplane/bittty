@@ -149,3 +149,14 @@ def test_xterm_has_no_inline_images():
     board, _ = _board(XTERM)
     _feed(board, file(png(2, 2)))
     assert _placements(board) == []
+
+
+def test_a_file_arriving_in_chunks_is_not_read_as_a_linux_palette_sequence():
+    """ESC ] P and ESC ] R are the linux console's only where an OSC's data starts."""
+    board, _ = _board()
+    payload = base64.b64encode(png(1, 1)).decode()  # iVBORw0K...
+    _feed(board, "\x1b]1337;File=inline=1:", payload[:3])
+    _feed(board, payload[3:], ST)  # ORw0K..., as ESC ] R would be
+    assert board.palette.table() == Board(width=80, height=24, model=BITTTY).palette.table()
+    [(placement, _)] = _placements(board)
+    assert (placement.image.width, placement.image.height) == (1, 1)

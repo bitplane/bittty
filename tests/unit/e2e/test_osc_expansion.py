@@ -62,6 +62,7 @@ def test_dynamic_colour_reset():
         ("CursorShape=2", "underline", True),
         ("CursorShape=0;BlinkingCursorEnabled=0", "block", False),
         ("BlinkingCursorEnabled=false", "block", False),
+        ("CursorShape=\u00b2", "block", True),  # a digit, but not one of Konsole's
     ],
 )
 def test_konsoles_osc_50_sets_the_cursor_not_the_font(text, shape, blinking):

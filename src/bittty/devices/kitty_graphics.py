@@ -39,6 +39,7 @@ from ..kitty_graphics import (
     supported,
 )
 from ..operations import Operation
+from ..palette import RGB
 from .base import Device
 
 if TYPE_CHECKING:
@@ -109,7 +110,6 @@ class KittyGraphicsDevice(Device):
         self.board = board
         self.spec = board.model.kitty_graphics
         self.handlers = {"KITTY_GRAPHICS": self.command} if self.spec else {}
-        self.quota = self.spec.quota if self.spec else 0  # bytes of pixels kept
         self.images: dict[int, _Stored] = {}  # by id, oldest first
         self.numbers: dict[int, int] = {}  # image number -> the id of the newest with it
         self.loading: tuple[dict, list[str]] | None = None  # a chunked transmission's first command and payloads
@@ -127,10 +127,6 @@ class KittyGraphicsDevice(Device):
             self.relatives.clear()
             self._drawn.clear()
             self.loading = None
-
-    def cell(self) -> tuple[int, int]:
-        """The pixels a cell holds: the chrome's, or the model's when it has not said."""
-        return self.board.caps.cell_px or self.spec.cell
 
     def command(self, operation: Operation) -> None:
         text, payload = operation.args
@@ -217,9 +213,11 @@ class KittyGraphicsDevice(Device):
     def _trim(self, keep: int) -> None:
         """Over the quota, the oldest images go, those shown nowhere first."""
         used = sum(stored.size for stored in self.images.values())
-        oldest = sorted((self._shown(image_id), age, image_id) for age, image_id in enumerate(self.images))
-        for _, _, image_id in oldest:
-            if used <= self.quota:
+        if used <= self.spec.quota:
+            return
+        shown = {name.image for name in self._names()}
+        for _, _, image_id in sorted((image_id in shown, age, image_id) for age, image_id in enumerate(self.images)):
+            if used <= self.spec.quota:
                 return
             if image_id != keep:
                 used -= self.images[image_id].size
@@ -262,10 +260,9 @@ class KittyGraphicsDevice(Device):
                 self.virtual[image_id] = kept
             else:
                 del self.virtual[image_id]
-        gone |= self._drop([r for r in self.relatives if chosen(r.name)])
+        gone |= self._drop([r for r in self.relatives if chosen(r.name)])  # and forgets what was drawn
         if cascade:
             self._cascade(gone)
-        self._drawn.clear()
 
     def _drop(self, relatives: Sequence[_Relative]) -> set[KittyRef]:
         """Take relative placements away; returns their names."""
@@ -293,8 +290,6 @@ class KittyGraphicsDevice(Device):
     def _put_command(self, controls: dict) -> None:
         """a=p: show an image kept by its id or number."""
         image_id, number = controls.get("i", 0), controls.get("I", 0)
-        if not image_id and not number:
-            return
         image_id = image_id or self.numbers.get(number, 0)
         stored = self.images.get(image_id)
         if stored is None:
@@ -320,7 +315,7 @@ class KittyGraphicsDevice(Device):
             self.virtual.setdefault(image_id, []).append(virtual)
             self._drawn.clear()
             return None
-        placement = self._placement(controls, image_id, image)
+        placement = self._placement(controls, name, image)
         if parent:
             return self._relate(controls, name, placement)
         if placement_id:  # the same image and placement ids: it moves, and what is relative to it with it
@@ -339,14 +334,14 @@ class KittyGraphicsDevice(Device):
         cursor.set_position(column, row)
         return None
 
-    def _placement(self, controls: dict, image_id: int, image: Image) -> Placement:
+    def _placement(self, controls: dict, name: KittyRef, image: Image) -> Placement:
         """The placement a display command asks for, at the cursor's column."""
-        cell_width, cell_height = self.cell()
+        cell_width, cell_height = self.board.cell_px
         x, y = min(controls.get("x", 0), image.width), min(controls.get("y", 0), image.height)
         width = min(controls.get("w", 0) or image.width, image.width - x)
         height = min(controls.get("h", 0) or image.height, image.height - y)
         offset = min(controls.get("X", 0), cell_width - 1), min(controls.get("Y", 0), cell_height - 1)
-        stored = self.images.get(image_id)
+        stored = self.images.get(name.image)
         return Placement(
             image,
             self.board.cursor.x,
@@ -355,7 +350,7 @@ class KittyGraphicsDevice(Device):
             offset=offset,
             size=_drawn(width, height, controls.get("c", 0), controls.get("r", 0), (cell_width, cell_height), offset),
             z=controls.get("z", 0),
-            name=KittyRef(image_id, controls.get("p", 0) if image_id else 0),
+            name=name,
             animation=stored.animation if stored else None,
         )
 
@@ -467,7 +462,7 @@ class KittyGraphicsDevice(Device):
         """What a run of placeholders shows of its image, fit to its virtual placement's box of
         cells (kitty's grman_put_cell_image), or None for none of it. Under the text, as kitty draws
         it under the cursor."""
-        cell = self.cell()
+        cell = self.board.cell_px
         key = (run, virtual, cell)
         if key in self._drawn:
             return self._drawn[key]
@@ -538,8 +533,8 @@ class KittyGraphicsDevice(Device):
         }.get(what.lower())
         if by_name is None and choose is None:
             return
-        named = set(self._names())
         if by_name is not None:
+            named = set(self._names())
             self._remove(by_name)
             chosen = {name for name in named if by_name(name)}
         else:
@@ -571,8 +566,6 @@ class KittyGraphicsDevice(Device):
         over one there is (r); blended unless X=1. z is its gap: none given is DEFAULT_GAP, a
         negative one none at all."""
         image_id, stored = self._animated(controls)
-        if not controls.get("i") and not controls.get("I"):
-            return
         if stored is None:
             message = (
                 f"Animation command refers to non-existent image with id: {controls.get('i', 0)} "
@@ -691,6 +684,15 @@ class KittyGraphicsDevice(Device):
             stored.current -= 1
         self._refresh(image_id)
 
+    def repaint(self, colours: Sequence[RGB]) -> None:
+        """Keep the images of palette indices in the palette's new colours, as the pages' are, so
+        they are placed and drawn in them."""
+        for stored in self.images.values():
+            stored.frames[0] = stored.frames[0].repaint(colours)  # an indexed image has one frame
+        for relative in self.relatives:
+            relative.placement = relative.placement.repaint(colours)
+        self._drawn.clear()
+
     def _refresh(self, image_id: int) -> None:
         """Show an image's frames as they are now, wherever it is placed."""
         stored = self.images[image_id]
@@ -715,9 +717,9 @@ class KittyGraphicsDevice(Device):
         ok, quiet = message == "OK", controls.get("q", 0)
         if quiet and (ok or quiet > 1):
             return
-        named = [f"{key}={controls[key]}" for key in "iIp" if controls.get(key)]
         if not controls.get("i") and not controls.get("I"):
             return
+        named = [f"{key}={controls[key]}" for key in "iIp" if controls.get(key)]
         self.board.reply(f"\x1b_G{','.join(named + (keys or []))};{message}\x1b\\")
 
 

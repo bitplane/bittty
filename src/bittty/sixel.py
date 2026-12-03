@@ -124,7 +124,6 @@ class XtermSixelDecoder:
         self.background = _HOLE if transparent else 0
         self.newline = newline
         self.width = self.height = 0  # the pixels drawn, or declared
-        self.declared = (0, 0)
         self.rows: list[array] = []
         self.valid = False  # the background is filled at the first sixel
         self.register = 3  # xterm: "using green, but not sure what it should be"
@@ -137,6 +136,7 @@ class XtermSixelDecoder:
         self.raster = [0] * (_RASTER_DONE + 1)
         self._painted: list[bytes] = []  # the rows above the band being drawn, which nothing changes, painted
         self._painted_in: tuple = ()  # the registers and width they were painted in
+        self._lookup: list[bytes] = []  # each register's pixel, by register; clear past them
 
     def feed(self, data: str) -> None:
         i, end = 0, len(data)
@@ -157,8 +157,9 @@ class XtermSixelDecoder:
         registers = self.registers[: self.count]
         if self._painted_in != (registers, self.width):
             self._painted, self._painted_in = [], (list(registers), self.width)
-        colours = [bytes((_byte(r), _byte(g), _byte(b), 255)) for r, g, b in registers]
-        lookup = [*colours, *[bytes(4)] * (_HOLE + 1 - len(colours))]
+            colours = [bytes((_byte(r), _byte(g), _byte(b), 255)) for r, g, b in registers]
+            self._lookup = [*colours, *[bytes(4)] * (_HOLE + 1 - len(colours))]
+        lookup = self._lookup
         blank = array("H", [_HOLE]) * self.width
 
         def paint(y: int) -> bytes:
@@ -246,24 +247,21 @@ class XtermSixelDecoder:
         state = self.raster_state
         if self.accumulator != -1 and state <= _RASTER_DONE:
             self.raster[state] = self.accumulator
-        if state in (_PAN, _PAD):
+        if state in (_PAN, _PAD, _PH, _PV):
             self.raster[state] = max(self.raster[state], 1)
-        elif state in (_PH, _PV):
-            self.raster[state] = max(self.raster[state], 1)
-            # xterm checks Ph against the maximum height and Pv against the width.
-            if self.raster[state] > (self.max_height if state == _PH else self.max_width):
-                self.raster_state = 0
-                return False
-        elif state != _RASTER_DONE:  # a fifth parameter is let be; a sixth is an error
+        # xterm checks Ph against the maximum height and Pv against the width.
+        if state in (_PH, _PV) and self.raster[state] > (self.max_height if state == _PH else self.max_width):
             self.raster_state = 0
             return False
-        self.declared = (self.raster[_PH], self.raster[_PV])
+        if state > _RASTER_DONE:  # a fifth parameter is let be; a sixth is an error
+            self.raster_state = 0
+            return False
         self.accumulator = -1
         self.raster_state += 1
         if char == ";":
             return False
         self.raster_state = 0
-        self.width, self.height = max(self.width, self.declared[0]), max(self.height, self.declared[1])
+        self.width, self.height = max(self.width, self.raster[_PH]), max(self.height, self.raster[_PV])
         return True
 
     def _colour(self, char: str) -> bool:

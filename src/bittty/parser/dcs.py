@@ -14,9 +14,9 @@ DCS_HEADER = re.compile(r"([0-9:;<=>?]*)([ -/]*)(.?)", re.DOTALL)
 # The functions whose data goes to the device as it arrives (see `StringReceiver`), by
 # intermediates and final: sixel graphics, Ps1 (aspect);Ps2 (background);Ps3 (grid) q.
 _HOOKED = {("", "q"): "SIXEL"}
-# DECCIR: row;column;page;Srend;Satt;Sflag;Pgl;Pgr;Scss;Sdesig
 # DECDLD: Pfn;Pcn;Pe;Pcmw;Pss;Pt;Pcmh;Pcss { Dscs and the characters' sixels
 _DECDLD = re.compile(r"([0-9;]*)\{(.*)", re.DOTALL)
+# DECCIR: row;column;page;Srend;Satt;Sflag;Pgl;Pgr;Scss;Sdesig
 _DECCIR = re.compile(r"([0-9]+);([0-9]+);([0-9]+);([@-O]);([@-O]);([@-O]);([0-3]);([0-3]);([@-O]);((?:[ -/]*[0-~])*)")
 
 
@@ -26,7 +26,7 @@ def hook_dcs_operation(header: re.Match, raw: str) -> Operation | None:
     name = _HOOKED.get((intermediates, final))  # a malformed final names nothing: kept whole, found unhandled
     if name is None or params.strip("0123456789;"):
         return None
-    return Operation(name, (tuple(int(p) if p else None for p in params.split(";")) if params else (),), raw)
+    return Operation(name, (_numbers(params) if params else (),), raw)
 
 
 def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
@@ -56,8 +56,7 @@ def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
         return Operation("DECAUPSS", (int(match[1]), match[2]), raw)
     match = _DECDLD.fullmatch(string_buffer)
     if match is not None:  # DECDLD - Dynamically Redefinable Character Set
-        params = tuple(int(p) if p else None for p in match[1].split(";"))
-        return Operation("DECDLD", (params, match[2]), raw)
+        return Operation("DECDLD", (_numbers(match[1]), match[2]), raw)
     match = _DECDMAC.fullmatch(string_buffer)
     if match is not None:  # DECDMAC - Define Macro
         pid, pdt, pen, body = match.groups()
@@ -79,3 +78,8 @@ def _parse_decudk(body: str) -> tuple[tuple[int, bytes], ...]:
         if sep and re.fullmatch(r"[0-9]+", key) and re.fullmatch(r"(?:[0-9a-fA-F]{2})*", hexstr):
             result.append((int(key), bytes.fromhex(hexstr)))
     return tuple(result)
+
+
+def _numbers(params: str) -> tuple[int | None, ...]:
+    """Parameters of digits and semicolons, an empty one None."""
+    return tuple(int(p) if p else None for p in params.split(";"))

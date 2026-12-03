@@ -38,6 +38,7 @@ _ST = "\x1b\\"
 _PROTOCOL = "a=focus,report:o=always,unfocused,invisible:u=0,1,2:p=title,body,?,close,icon,alive,buttons"
 _SOUNDS = "system,silent,error,info,question,warn,warning"
 _OCCASIONS = ("always", "unfocused", "invisible")
+_NAMES = {"f": "application", "s": "sound", "n": "icon_names", "t": "types"}  # the keys whose values are base64
 # ConEmu's progress states, by number (kitty's ProgressState).
 _PROGRESS = ("none", "normal", "error", "indeterminate", "paused")
 
@@ -213,9 +214,9 @@ class NotificationDevice(Device):
                 elif key == "w" and value.lstrip("-").isdigit():
                     given["expires"] = max(-1, int(value))
                 elif key in ("n", "t"):
-                    given.setdefault(key, []).append(_decoded(value))
+                    given.setdefault(_NAMES[key], []).append(_decoded(value))
                 elif key in ("f", "s"):
-                    given[key] = _decoded(value)
+                    given[_NAMES[key]] = _decoded(value)
         except (ValueError, binascii.Error, UnicodeDecodeError):
             return None
         return given, kind, encoded, done
@@ -229,12 +230,11 @@ class NotificationDevice(Device):
             if name in ("focus", "report"):
                 (actions.discard if action.startswith("-") else actions.add)(name)
         fields["actions"] = frozenset(actions)
-        renamed = {"f": "application", "s": "sound"}
-        for key in ("occasion", "urgency", "reports_close", "expires", "f", "s"):
+        for key in ("occasion", "urgency", "reports_close", "expires", "application", "sound"):
             if key in given:
-                fields[renamed.get(key, key)] = given[key]
-        fields["icon_names"] = (*fields.get("icon_names", ()), *given.get("n", ()))
-        fields["types"] = (*fields.get("types", ()), *given.get("t", ()))
+                fields[key] = given[key]
+        for key in ("icon_names", "types"):
+            fields[key] = (*fields.get(key, ()), *given.get(key, ()))
         draft.icon_key = given.get("icon_key", draft.icon_key)
 
     def _finish(self, draft: _Draft) -> None:

@@ -79,8 +79,12 @@ def in_palette(
     fg, bg = palette.resolve(style.fg, partnered), palette.resolve(style.bg, partnered)
     if fg is None and bg is None:
         for role in _ATTRIBUTE_COLOURS:
-            if getattr(style, role) and palette.enabled[role] and palette.colour(role) is not None:
-                fg = palette.colour(role, partnered)
+            if (
+                getattr(style, role)
+                and palette.enabled[role]
+                and (colour := palette.colour(role, partnered)) is not None
+            ):
+                fg = colour
                 break
     foreground, background = palette.colour("foreground", partnered), palette.colour("background", partnered)
     if reverse_screen:

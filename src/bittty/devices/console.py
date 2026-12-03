@@ -78,7 +78,7 @@ _POINTER_SETTINGS = {"__default__": "text", "__grabbed__": "default"}
 _POINTER_STACK = 16  # kitty keeps 16 shapes for each screen, dropping the oldest
 
 # Konsole's OSC 50 cursor shapes (Enum::CursorShapeEnum): block, I-beam, underline; as DECSCUSR's blinking style.
-_KONSOLE_CURSORS = {0: 1, 1: 5, 2: 3}
+_KONSOLE_CURSORS = {"0": 1, "1": 5, "2": 3}
 
 
 class ConsoleDevice(Device):
@@ -271,8 +271,7 @@ class ConsoleDevice(Device):
         if "CursorShape" not in items and "BlinkingCursorEnabled" not in items:
             self.handle_font(operation)
             return
-        shape = items.get("CursorShape", "0")[:1]
-        style = _KONSOLE_CURSORS.get(int(shape) if shape.isdigit() else 0, 1)
+        style = _KONSOLE_CURSORS.get(items.get("CursorShape", "0")[:1], 1)
         blinking = items.get("BlinkingCursorEnabled", "true").lower()
         if blinking in ("false", "0"):
             style += 1  # DECSCUSR's steady form of the shape

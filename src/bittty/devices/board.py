@@ -109,6 +109,7 @@ class Board:
         self.keyboard = KeyboardDevice(self)
         self.modes = ModeDevice(self)
         self.mouse = MouseDevice(self)
+        self.kitty_graphics = KittyGraphicsDevice(self)  # before the palette, which repaints its images
         self.palette = PaletteDevice(self)
         self.printer = PrinterDevice(self)
         self.comm = CommDevice(self)
@@ -116,7 +117,6 @@ class Board:
         self.title = TitleDevice(self)
         self.console = ConsoleDevice(self, margin_bell_columns)
         self.graphics = GraphicsDevice(self)
-        self.kitty_graphics = KittyGraphicsDevice(self)
         self.iterm2 = Iterm2Device(self)
         self.notifications = NotificationDevice(self)
 
@@ -142,16 +142,13 @@ class Board:
 
     def _build_registry(self) -> dict:
         """Merge every device's operation handlers into one name -> handler table."""
-        registry = {"PRINT": self._print}
+        registry = {}
         for device in self.devices.values():
             for name, handler in device.handlers.items():
                 if name in registry:
                     raise ValueError(f"operation {name!r} claimed by more than one device")
                 registry[name] = handler
         return registry
-
-    def _print(self, operation: Operation) -> None:
-        self.print_text(operation.args[0])
 
     def print_text(self, text: str) -> None:
         """Write printable text (the parser's fast path — no Operation wrapper)."""
@@ -198,6 +195,11 @@ class Board:
             self.host.write_bytes(_ESC_FE.sub(_as_c1, text.encode()), flush=True)
         else:
             self.host.write(text, flush=True)
+
+    @property
+    def cell_px(self) -> tuple[int, int]:
+        """The pixels in a cell that images are laid out on: the chrome's, or the model's when it has not said."""
+        return self.caps.cell_px or self.model.cell_px
 
     def report_resize(self) -> None:
         """Send the mode-2048 text-area size report using known cell geometry."""

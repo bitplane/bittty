@@ -25,8 +25,6 @@ class WidthPolicy:
 
     def width(self, char: str) -> int:
         """Return one or two columns for one code point."""
-        if len(char) != 1:
-            raise ValueError("width() requires exactly one code point")
         if char.isascii() or char >= _SOFT:
             return 1
         return 2 if wcwidth(char, ambiguous_width=self.ambiguous_width) == 2 else 1

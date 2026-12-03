@@ -111,12 +111,6 @@ class ScrollbackLine:
         """Columns the line takes."""
         return len(self.styles) * self.scale
 
-    @property
-    def runs(self) -> list[tuple[int, Style]]:
-        """(first cell, style) for each stretch of one style."""
-        styles = self.styles
-        return [(x, style) for x, style in enumerate(styles) if not x or style != styles[x - 1]]
-
     def cells(self, start: int, stop: int) -> list[Cell]:
         """Cells start to stop, a wide glyph cut by either end blanked in its style."""
         styles = self.styles[start:stop]

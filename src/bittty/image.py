@@ -183,7 +183,8 @@ class Placement:
 
     def repaint(self, colours: Sequence[RGB]) -> Placement:
         """The placement with its image in a colour map's new colours."""
-        return replace(self, image=self.image.repaint(colours))
+        image = self.image.repaint(colours)
+        return self if image is self.image else replace(self, image=image)
 
     def erase(self, cells: set[tuple[int, int]]) -> Placement | None:
         """The placement with these cells taken out of it, or None when none of it is left."""
@@ -226,12 +227,17 @@ class SizedText:
         return self.scale * self.width, self.scale
 
     @property
+    def shown(self) -> tuple[int, int, int, int]:
+        """The cells of the block drawn: (x, y, columns, rows) from its top left."""
+        return self.part or (0, 0, *self.block)
+
+    @property
     def columns(self) -> int:
-        return self.part[2] if self.part else self.scale * self.width
+        return self.shown[2]
 
     @property
     def rows(self) -> int:
-        return self.part[3] if self.part else self.scale
+        return self.shown[3]
 
     @property
     def stacking(self) -> float:

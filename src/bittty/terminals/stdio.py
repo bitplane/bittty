@@ -20,6 +20,7 @@ import signal
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import lru_cache
 
 from ..devices.board import Board
 from ..image import Band, Placement
@@ -141,7 +142,6 @@ class StdioTerminal(Terminal):
         self._bands: list[tuple[Band, ...]] = []  # the bands each row was last drawn with
         self._runs: dict[tuple, float] = {}  # (name, run) of each animation playing -> when it was first seen
         self._playing: dict[int, tuple[list[Placement], tuple[int, ...]]] = {}  # row -> animations, frames drawn
-        self._framed: dict[tuple[Placement, int], Placement] = {}  # placements at another of their frames
 
     def measure_venue(self) -> None:
         """Take the board's size from the outer terminal's, less the rows this terminal keeps.
@@ -315,12 +315,8 @@ class StdioTerminal(Terminal):
         self.initial_ambiguous_width = caps.ambiguous_width
         self.host_ambiguous_width = caps.ambiguous_width
         self.host_grapheme_mutable = caps.grapheme_mode in ("set", "reset")
-        if caps.grapheme_mode in ("set", "reset"):
-            self.initial_grapheme_clustering = caps.grapheme_mode == "set"
-            self.host_grapheme_clustering = self.initial_grapheme_clustering
-        else:
-            self.initial_grapheme_clustering = None
-            self.host_grapheme_clustering = None
+        clustering = caps.grapheme_mode == "set" if self.host_grapheme_mutable else None
+        self.initial_grapheme_clustering = self.host_grapheme_clustering = clustering
         # This may synchronously emit GraphemeClusteringChanged back through
         # the display seam, so host state must be recorded first.
         self.set_caps(caps)
@@ -355,6 +351,8 @@ class StdioTerminal(Terminal):
             self._palette_seen, self._inks, self._partnered = palette.generation, {}, {}
         cursor = self.port.cursor
         drawn_cursor = cursor if self.draws_partners and cursor is not None and not offset else None
+        # the cursor this terminal draws is in its drawn phase always, unless it blinks
+        shown = drawn_cursor and (not self.port.cursor_blinking or self.phase == 0)
         if offset:  # scrolled back: everything shown has moved
             for y, row in enumerate(self.view_rows()[: self.height]):
                 print(f"\033[{y + 1}H{self.paint(row)}", end="")
@@ -371,7 +369,8 @@ class StdioTerminal(Terminal):
             self._cursor_row = drawn_cursor and drawn_cursor[1]
             for y in sorted(rows):
                 if y < min(self.height, page.height):
-                    print(f"\033[{y + 1}H{self.paint(page.grid[y], self._play(bands[y], y), y)}", end="")
+                    cursor_x = drawn_cursor[0] if shown and drawn_cursor[1] == y else None
+                    print(f"\033[{y + 1}H{self.paint(page.grid[y], self._play(bands[y], y), cursor_x)}", end="")
         self._repaint = set()
         self.draw_chrome()
         if cursor is not None and drawn_cursor is None and cursor[1] + offset < self.height:
@@ -379,26 +378,20 @@ class StdioTerminal(Terminal):
         else:
             print(end="", flush=True)
 
-    def paint(self, cells: Sequence[Cell], bands: Sequence[Band] = (), y: int | None = None) -> str:
+    def paint(self, cells: Sequence[Cell], bands: Sequence[Band] = (), cursor_x: int | None = None) -> str:
         """A row as the venue can show it: its images drawn in, in colours the venue has. Where
-        the palette has partners, blinking text in its other phase, and the cursor on row y, are
-        drawn in them."""
+        the palette has partners, blinking text in its other phase, and the cursor at cursor_x,
+        are drawn in them."""
         cells = soften(cells, self.port.glyph, self.glyphs)
+        drawn = composite(cells, bands, self.glyphs)
         if not self.draws_palette:
-            if bands:
-                cells = composite(cells, bands, self.glyphs)
-            if self.caps.color_depth in REDUCED:
-                cells = reduce_cells(cells, self.caps.color_depth)
-            return render_cells(cells, self.width)
+            depth = self.caps.color_depth
+            return render_cells(reduce_cells(drawn, depth) if depth in REDUCED else drawn, self.width)
         partners = self.draws_partners
-        cursor = self.port.cursor if partners and y is not None else None
-        cursor_x = cursor[0] if cursor and cursor[1] == y and self._cursor_shown() else None
-        drawn = composite(cells, bands, self.glyphs) if bands else list(cells)
         drawn += [(Style(), " ")] * (self.width - len(drawn))  # in the board's background, not the venue's
         if cursor_x is not None and cursor_x < len(drawn) and bands:  # the pixels under it in their partners
-            table = self.port.palette.table(partnered=True)
             partnered = [
-                Band(self._in_partners(band.placement, table), band.row)
+                Band(self._in_partners(band.placement), band.row)
                 for band in bands
                 if isinstance(band.placement, Placement)
             ]
@@ -427,8 +420,7 @@ class StdioTerminal(Terminal):
         self._playing[y] = playing, frames
         at = dict(zip(playing, frames))
         return [
-            Band(self._at(band.placement, at[band.placement]), band.row) if band.placement in at else band
-            for band in bands
+            Band(_at(band.placement, at[band.placement]), band.row) if band.placement in at else band for band in bands
         ]
 
     def _frame_now(self, placement: Placement) -> int:
@@ -438,17 +430,6 @@ class StdioTerminal(Terminal):
         started = self._runs.setdefault((placement.name, animation.run), self.clock)
         return animation.frame((self.clock - started) * 1000)
 
-    def _at(self, placement: Placement, frame: int) -> Placement:
-        """The placement showing another of its frames, kept so its drawing is too."""
-        if frame == placement.animation.current:
-            return placement
-        if len(self._framed) > 256:
-            self._framed.clear()
-        key = placement, frame
-        if key not in self._framed:
-            self._framed[key] = replace(placement, image=placement.animation.frames[frame])
-        return self._framed[key]
-
     def _ink(self, style: Style, partnered: bool, blinks: bool) -> Style:
         key = style, partnered, blinks
         ink = self._inks.get(key)
@@ -456,15 +437,11 @@ class StdioTerminal(Terminal):
             ink = self._inks[key] = in_palette(style, self.port.palette, partnered, self.reverse_screen, blinks)
         return ink
 
-    def _in_partners(self, placement: Placement, table: list) -> Placement:
+    def _in_partners(self, placement: Placement) -> Placement:
         repainted = self._partnered.get(placement)
         if repainted is None:
-            repainted = self._partnered[placement] = placement.repaint(table)
+            repainted = self._partnered[placement] = placement.repaint(self.port.palette.table(partnered=True))
         return repainted
-
-    def _cursor_shown(self) -> bool:
-        """Whether the cursor this terminal draws is in its drawn phase: always, unless it blinks."""
-        return not self.port.cursor_blinking or self.phase == 0
 
     def scroll_venue(self, rows: int) -> str:
         """Move the board's rows of the venue up (negative: down), its own rows held still.
@@ -806,3 +783,11 @@ class StdioTerminal(Terminal):
         self.running = False
         self.board.stop_process()
         self.restore_terminal()
+
+
+@lru_cache(maxsize=256)
+def _at(placement: Placement, frame: int) -> Placement:
+    """The placement showing another of its frames, kept so its drawing is too."""
+    if frame == placement.animation.current:
+        return placement
+    return replace(placement, image=placement.animation.frames[frame])

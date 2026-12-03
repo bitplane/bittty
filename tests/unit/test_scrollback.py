@@ -45,7 +45,6 @@ def _store(*lines, max_cells=1000):
 def test_a_line_is_its_text_and_each_cells_style():
     line = ScrollbackLine.of(_cells("ab", RED) + _cells("c"))
     assert (line.text, line.styles, line.shape) == ("abc", (RED, RED, PLAIN), None)
-    assert line.runs == [(0, RED), (2, PLAIN)]
     assert len(line) == 3
 
 

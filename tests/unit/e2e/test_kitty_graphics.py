@@ -3,12 +3,13 @@ graphics.c and screen.c where the two disagree (scaling to both c and r stretche
 
 import base64
 import zlib
+from dataclasses import replace
 
 import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.caps import TerminalCaps
-from bittty.model import BITTTY, KITTY, XTERM
+from bittty.model import BITTTY, KITTY, XTERM, KittyGraphics
 
 ST = "\x1b\\"
 RED, GREEN, BLUE, WHITE = b"\xff\x00\x00", b"\x00\xff\x00", b"\x00\x00\xff", b"\xff\xff\xff"
@@ -362,8 +363,7 @@ def test_images_scroll_with_their_rows():
 
 
 def test_the_oldest_images_go_when_storage_runs_out():
-    board, wire = _board(KITTY)
-    board.kitty_graphics.quota = 10 * 10 * 4 * 2  # two 10 x 10 images
+    board, wire = _board(replace(KITTY, kitty_graphics=KittyGraphics(quota=10 * 10 * 4 * 2)))  # two 10 x 10 images
     for n in (1, 2, 3):
         _feed(board, g(f"a=t,f=24,s=10,v=10,i={n},q=1", RED * 100))
     _feed(board, g("a=p,i=1,q=1"), g("a=p,i=3,q=1"))
@@ -377,3 +377,10 @@ def test_bittty_has_kitty_graphics_and_xterm_does_not():
     board, wire = _board(XTERM)
     _feed(board, g("a=q,i=1,s=1,v=1,f=24", RED))
     assert wire.data == []
+
+
+def test_an_indexed_image_is_shown_in_the_palette_as_it_is_when_placed():
+    board, _ = _board()
+    _feed(board, g("a=t,f=8,s=1,v=1,i=5,q=2", bytes((1,))), "\x1b]4;1;rgb:12/34/56\x07", g("a=p,i=5,q=2"))
+    [(placement, _)] = _placements(board)
+    assert placement.image.rgba == bytes((0x12, 0x34, 0x56, 255))

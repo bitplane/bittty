@@ -146,16 +146,14 @@ class QueryDevice(Device):
             if setting is not None
             else board.comm.status_strings(request) or board.printer.status_strings(request)
         )
-        valid = "1" if self.board.model.decrqss_valid_is_one else "0"
-        invalid = "0" if self.board.model.decrqss_valid_is_one else "1"
+        modern = self.board.model.decrqss_valid_is_one
         if settings is not None:
             for value in settings:
-                self.board.reply(f"\x1bP{valid}$r{value}\x1b\\")
+                self.board.reply(f"\x1bP{int(modern)}$r{value}\x1b\\")
             return
         # Modern emulators echo the unsupported request. DEC hardware emits no
         # setting data in the invalid response.
-        suffix = request if self.board.model.decrqss_valid_is_one else ""
-        self.board.reply(f"\x1bP{invalid}$r{suffix}\x1b\\")
+        self.board.reply(f"\x1bP{int(not modern)}$r{request if modern else ''}\x1b\\")
 
     def _status_string(self, request: str) -> str | None:
         """A setting's parameters between the request's private marker and its final characters."""

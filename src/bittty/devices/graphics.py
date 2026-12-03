@@ -42,12 +42,11 @@ class GraphicsDevice(Device):
         self.board = board
         self.spec = board.model.sixel
         self.handlers = {}
+        self.colour_map = bool(self.spec) and self.spec.rules == "vt340"  # the registers are the text's colours
         if self.spec:
             self.registers = list(self.spec.palette)  # shared by every image while mode 1070 is reset
             self.register_count = self.spec.registers  # XTSMGRAPHICS sets it, and RIS leaves it
-            vt340 = self.spec.rules == "vt340"
-            self.handlers["SIXEL"] = self.draw_vt340_sixel if vt340 else self.draw_sixel
-        self.colour_map = bool(self.spec) and self.spec.rules == "vt340"  # the registers are the text's colours
+            self.handlers["SIXEL"] = self.draw_vt340_sixel if self.colour_map else self.draw_sixel
         if self.colour_map:
             self.handlers["DECRSTS_CTR"] = lambda op: self.restore_colour_table(op.args[0])
         if XTERM_EXTRAS in board.model.provides:
@@ -58,26 +57,20 @@ class GraphicsDevice(Device):
         if hard and self.spec:
             self.registers = list(self.spec.palette)
 
-    def cell(self) -> tuple[int, int]:
-        """The pixels a cell holds: the chrome's, or the model's when it has not said."""
-        return self.board.caps.cell_px or self.spec.cell
-
     def draw_sixel(self, operation: Operation) -> StringReceiver:
         """xterm's image. One cancelled (CAN, or an ESC that is not ST) is never finished: it is
         dropped, the cursor stays, and what it scrolled and the registers it set stay so."""
         (params,) = operation.args
         board, blitter, modes = self.board, self.board.blitter, self.board.modes
         scrolling = not modes.sixel_display
-        cell_width, cell_height = self.cell()
+        cell_width, cell_height = self.board.cell_px
         top, left = (board.cursor.y, board.cursor.display_x) if scrolling else (0, 0)
 
         def newline(reach: int) -> None:
             """DECGNL: scroll while the band just finished reaches the bottom margin."""
             nonlocal top
-            lines = 0
-            while scrolling and top - lines + _rows(reach, cell_height) > blitter.scroll_bottom:
-                lines += 1
-            if lines:
+            lines = top + _rows(reach, cell_height) - blitter.scroll_bottom
+            if lines > 0:
                 blitter.scroll(lines)
                 top -= lines
 
@@ -87,7 +80,7 @@ class GraphicsDevice(Device):
             self.register_count,
             self.spec.max_size,
             transparent=param(params, 1, 0) == 1,
-            newline=newline,
+            newline=newline if scrolling else None,
         )
         page, shown, band = blitter.current_page, None, 0
 
@@ -137,7 +130,7 @@ class GraphicsDevice(Device):
         """
         (params,) = operation.args
         board, blitter = self.board, self.board.blitter
-        cell_width, cell_height = self.spec.cell
+        cell_width, cell_height = self.board.model.cell_px
         scrolling = not board.modes.sixel_display
         if scrolling:
             top, left, first, last = board.cursor.y, board.cursor.display_x, blitter.scroll_top, blitter.scroll_bottom
@@ -168,11 +161,11 @@ class GraphicsDevice(Device):
             image, at = decoder.image(), top
             if first > 0 and top < first:
                 image, at = image.below((first - top) * cell_height), first
+            if shown is not None:
+                page.remove([shown])  # before a repaint replaces it
             if self.registers != colours:
                 colours = list(self.registers)
                 self._repaint()
-            if shown is not None:
-                page.remove([shown])
             shown = Placement(image, left, (cell_width, cell_height)) if image.width and image.height else None
             if shown is not None:
                 page.place(at, shown)
@@ -214,9 +207,9 @@ class GraphicsDevice(Device):
                 break
             number, system, x, y, z = values
             limits = {1: (360, 100, 100), 2: (100, 100, 100)}.get(system)
-            if not 0 <= number < self.spec.registers or limits is None or min(x, y, z) < 0:
+            if limits is None or not 0 <= number < self.spec.registers:
                 break
-            if x > limits[0] or y > limits[1] or z > limits[2]:
+            if not all(0 <= value <= limit for value, limit in zip((x, y, z), limits)):
                 break
             registers[number] = hls_to_rgb(x, y, z) if system == 1 else (x, y, z)
         if registers != self.registers:
@@ -275,7 +268,7 @@ class GraphicsDevice(Device):
 
     def _geometry(self) -> tuple[int, int]:
         """The screen in pixels, as far as the largest image."""
-        (cell_width, cell_height), (most_wide, most_high) = self.cell(), self.spec.max_size
+        (cell_width, cell_height), (most_wide, most_high) = self.board.cell_px, self.spec.max_size
         return min(self.board.width * cell_width, most_wide), min(self.board.height * cell_height, most_high)
 
     def _place_cursor(self, top: int, left: int, width: int, height: int, cell_width: int, cell_height: int) -> None:

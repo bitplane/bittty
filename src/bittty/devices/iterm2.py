@@ -69,10 +69,6 @@ class Iterm2Device(Device):
         if hard:
             self.multipart = None
 
-    def cell(self) -> tuple[int, int]:
-        """The pixels a cell holds: the chrome's, or the model's when it has not said."""
-        return self.board.caps.cell_px or self.spec.cell
-
     def hook(self, operation: Operation) -> StringReceiver:
         """Read the command's name, then hand the rest to what that command does with it."""
         head: list[str] = []
@@ -122,10 +118,8 @@ class Iterm2Device(Device):
             board.handle_operation(Operation("OSC_CWD", (uri,)))
         elif key == "SetUserVar":
             name, _, encoded = value.partition("=")
-            try:
-                board.present(UserVarChanged(name, base64.b64decode(encoded, validate=True).decode("utf-8", "replace")))
-            except binascii.Error:
-                pass
+            if (text := _decoded(encoded)) is not None:
+                board.present(UserVarChanged(name, text))
         elif key == "ClearScrollback":
             board.blitter.clear_keeping_prompt()
         elif key == "RequestAttention":
@@ -134,7 +128,7 @@ class Iterm2Device(Device):
         elif key == "StealFocus":
             board.present(WindowRequest("focus"))
         elif key == "ReportCellSize":
-            width, height = self.cell()
+            width, height = self.board.cell_px
             board.reply(f"\x1b]1337;ReportCellSize={height};{width};1\x1b\\")  # in points, at a scale of 1
         elif key == "CursorShape":
             shape = int(value) if value.isascii() and value.isdigit() else 0  # iTerm2: anything else is 0
@@ -152,10 +146,7 @@ class Iterm2Device(Device):
             return
         arguments = received.arguments
         if arguments.get("inline") != "1":
-            try:
-                name = base64.b64decode(arguments.get("name", ""), validate=True).decode("utf-8", "replace")
-            except binascii.Error:
-                name = ""
+            name = _decoded(arguments.get("name", ""))
             self.board.present(FileReceived(name or "Unnamed file", data))
             return
         try:
@@ -167,7 +158,7 @@ class Iterm2Device(Device):
     def _show(self, image: Image, arguments: dict[str, str]) -> None:
         """Lay the image out as iTerm2 does, and write it at the cursor."""
         board, blitter, cursor = self.board, self.board.blitter, self.board.cursor
-        cell_width, cell_height = self.cell()
+        cell_width, cell_height = self.board.cell_px
         aspect = image.width / image.height
         width_units, width = _dimension(arguments.get("width", "auto"))
         height_units, height = _dimension(arguments.get("height", "auto"))
@@ -233,3 +224,11 @@ def _dimension(text: str) -> tuple[str, float]:
             except ValueError:
                 return "auto", 0.0
     return "auto", 0.0
+
+
+def _decoded(encoded: str) -> str | None:
+    """Text the child sent in base64, or None when it is not base64."""
+    try:
+        return base64.b64decode(encoded, validate=True).decode("utf-8", "replace")
+    except binascii.Error:
+        return None

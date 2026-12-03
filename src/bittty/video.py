@@ -48,6 +48,21 @@ def _blank(style: Style) -> Cell:
     return _BLANK if style is PLAIN else (style, " ")
 
 
+def _whole_glyphs(cells: list[Cell], blank: Cell) -> list[Cell]:
+    """Cells cut from a row, half a wide glyph at either end shown as a blank."""
+    if cells[0][1] == CONTINUATION:
+        cells[0] = blank
+    if isinstance(cells[-1][1], WideHead):
+        cells[-1] = blank
+    return cells
+
+
+def _origin(sized: SizedText, top: int) -> tuple[int, int]:
+    """Where the whole character's top left is, for sized text whose top row is `top`."""
+    x, y, _, _ = sized.shown
+    return sized.column - x, top - y
+
+
 class Video:
     """A 2D grid that stores terminal content.
 
@@ -237,11 +252,11 @@ class Video:
         if not cells:  # pasting nothing changes nothing
             return
         right = min(x + len(cells), self.width)
+        self._uncover(y, x, right)
         row = self.grid[y]
         self._prepare_overwrite(row, x, right, style)
         row[x:right] = cells[: right - x]
         self.normalize_row(y, style)
-        self._uncover(y, x, right)
         self._touch_row(y)
 
     def set_style(self, x: int, y: int, style: Style) -> None:
@@ -302,10 +317,7 @@ class Video:
 
     def remove(self, placements: Collection[Placement]) -> None:
         """Take these images off the page."""
-        for y, bands in enumerate(self.bands):
-            if any(band.placement in placements for band in bands):
-                self.bands[y] = tuple(band for band in bands if band.placement not in placements)
-                self._touch_row(y)
+        self.swap(dict.fromkeys(placements))
 
     def _uncover(self, y: int, left: int, right: int) -> None:
         """Take cells [left, right) of row y out of the images on them: on a VT340 text and
@@ -318,7 +330,7 @@ class Video:
             if start >= end:
                 continue
             if isinstance(placement, SizedText):
-                self._unsize(y - band.row, placement, (y, left, right))
+                self._unsize(y - band.row, placement)
                 continue
             if placement.z is not None:
                 continue
@@ -326,15 +338,12 @@ class Video:
             if not cells <= placement.erased:
                 self._replace(y - band.row, placement, placement.erase(cells))
 
-    def _unsize(self, top: int, sized: SizedText, kept: tuple[int, int, int] | None = None) -> None:
-        """Take sized text off the page, blanking its cells in their styles but for `kept`, the
-        cells (row, left, right) being written or erased over it."""
-        left, right = sized.column, min(sized.column + sized.columns, self.width)
+    def _unsize(self, top: int, sized: SizedText) -> None:
+        """Take sized text off the page, blanking its cells in their styles."""
         for y in range(max(top, 0), min(top + sized.rows, self.height)):
             row = self.grid[y]
-            for x in range(left, right):
-                if kept is None or y != kept[0] or not kept[1] <= x < kept[2]:
-                    row[x] = (row[x][0], " ")
+            for x in range(sized.column, sized.column + sized.columns):
+                row[x] = (row[x][0], " ")
             self._touch_row(y)
         self._replace(top, sized, None)
 
@@ -345,7 +354,7 @@ class Video:
         return sorted(
             (band.placement.column, band.placement.column + band.placement.columns)
             for band in self.bands[y]
-            if isinstance(band.placement, SizedText) and band.row + (band.placement.part or (0, 0))[1]
+            if isinstance(band.placement, SizedText) and band.row + band.placement.shown[1]
         )
 
     def put_sized(self, y: int, sized: SizedText, style: Style = PLAIN) -> None:
@@ -357,13 +366,12 @@ class Video:
         again = self._same_character(y, sized)
         for dy in range(sized.rows):
             row = self.grid[y + dy]
-            if again is None:
+            if not again:
+                self._uncover(y + dy, left, right)
                 self._prepare_overwrite(row, left, right, style)
             row[left:right] = self._sized_cells(sized, dy, style)
-            if again is None:
-                self._uncover(y + dy, left, right)
             self._touch_row(y + dy)
-        if again is None:
+        if not again:
             self.place(y, sized)
             self._join(y, sized)
         self.tall_text = self.tall_text or sized.rows > 1
@@ -371,77 +379,55 @@ class Video:
     def _sized_cells(self, sized: SizedText, dy: int, style: Style) -> list[Cell]:
         """Row dy of what a plain grid shows of sized text: on the block's top row the text at its
         own width, as far as it fits, blanks for the rest; cut to the part drawn."""
-        x, y, columns, _ = sized.part or (0, 0, sized.columns, sized.rows)
+        x, y, columns, _ = sized.shown
         width = sized.block[0]
         cells = self._glyph_cells(sized.text, style, width) if y + dy == 0 else []
-        cells = (cells + [(style, " ")] * (width - len(cells)))[x : x + columns]
-        if cells[0][1] == CONTINUATION:  # half a wide glyph shows as a blank
-            cells[0] = (style, " ")
-        if isinstance(cells[-1][1], WideHead):
-            cells[-1] = (style, " ")
-        return cells
+        return _whole_glyphs((cells + [(style, " ")] * (width - len(cells)))[x : x + columns], (style, " "))
 
-    def _sized_on(self, y: int) -> list[tuple[SizedText, int]]:
-        """The sized text on rows from y down, each with its top row."""
+    def _siblings(self, y: int, sized: SizedText) -> list[tuple[SizedText, int]]:
+        """The other parts of the character sized text whose top row is y is part of, drawn at
+        the same place, each with its top row."""
+        same, origin = replace(sized, column=0, part=None), _origin(sized, y)
         found = {
             id(band.placement): (band.placement, row - band.row)
-            for row in range(y, self.height)
+            for row in range(max(y - sized.block[1], 0), min(y + sized.block[1], self.height))
             for band in self.bands[row]
-            if isinstance(band.placement, SizedText)
+            if isinstance(band.placement, SizedText) and band.placement is not sized
         }
-        return list(found.values())
+        return [
+            (other, top)
+            for other, top in found.values()
+            if replace(other, column=0, part=None) == same and _origin(other, top) == origin
+        ]
 
-    @staticmethod
-    def _origin(sized: SizedText, top: int) -> tuple[int, int]:
-        """Where the whole character's top left is, for sized text whose top row is `top`."""
-        x, y, _, _ = sized.part or (0, 0, 0, 0)
-        return sized.column - x, top - y
-
-    @staticmethod
-    def _rectangle(sized: SizedText) -> tuple[int, int, int, int]:
-        return sized.part or (0, 0, *sized.block)
-
-    def _same_character(self, y: int, sized: SizedText) -> SizedText | None:
-        """Sized text holding the very cells a part would draw, of the same character at the same
-        place, if there is one."""
+    def _same_character(self, y: int, sized: SizedText) -> bool:
+        """Whether sized text holds the very cells a part would draw, of the same character at
+        the same place."""
         if sized.part is None:
-            return None
+            return False
         x, top, columns, rows = sized.part
-        for other, other_top in self._sized_on(max(y - sized.block[1], 0)):
-            if replace(other, column=0, part=None) != replace(sized, column=0, part=None):
-                continue
-            if self._origin(other, other_top) != self._origin(sized, y):
-                continue
-            ox, oy, other_columns, other_rows = self._rectangle(other)
-            if ox <= x and x + columns <= ox + other_columns and oy <= top and top + rows <= oy + other_rows:
-                return other
-        return None
+        return any(
+            ox <= x and x + columns <= ox + other_columns and oy <= top and top + rows <= oy + other_rows
+            for (ox, oy, other_columns, other_rows) in (other.shown for other, _ in self._siblings(y, sized))
+        )
 
     def _join(self, y: int, sized: SizedText) -> None:
         """Join parts of a character next to each other as in its block into one, while they make
         a rectangle."""
-        while True:
-            for other, top in self._sized_on(max(y - sized.block[1], 0)):
-                if other is sized or replace(other, column=0, part=None) != replace(sized, column=0, part=None):
-                    continue
-                if self._origin(other, top) != self._origin(sized, y):
-                    continue
-                (ax, ay, aw, ah), (bx, by, bw, bh) = self._rectangle(sized), self._rectangle(other)
-                beside = (ay, ah) == (by, bh) and (ax + aw == bx or bx + bw == ax)
-                above = (ax, aw) == (bx, bw) and (ay + ah == by or by + bh == ay)
-                if not beside and not above:
-                    continue
+        for other, top in self._siblings(y, sized):
+            (ax, ay, aw, ah), (bx, by, bw, bh) = sized.shown, other.shown
+            beside = (ay, ah) == (by, bh) and (ax + aw == bx or bx + bw == ax)
+            above = (ax, aw) == (bx, bw) and (ay + ah == by or by + bh == ay)
+            if beside or above:
                 x, part_y = min(ax, bx), min(ay, by)
                 columns, rows = (aw + bw, ah) if beside else (aw, ah + bh)
-                origin = self._origin(sized, y)
+                origin_x, origin_y = _origin(sized, y)
                 whole = (columns, rows) == sized.block
-                joined = replace(sized, column=origin[0] + x, part=None if whole else (x, part_y, columns, rows))
+                joined = replace(sized, column=origin_x + x, part=None if whole else (x, part_y, columns, rows))
                 self._replace(y, sized, None)
                 self._replace(top, other, None)
-                y, sized = origin[1] + part_y, joined
-                self.place(y, sized)
-                break
-            else:
+                self.place(origin_y + part_y, joined)
+                self._join(origin_y + part_y, joined)
                 return
 
     def _glyph_cells(self, text: str, style: Style, available: int) -> list[Cell]:
@@ -507,11 +493,12 @@ class Video:
         }
         self.swap({placement: placement.repaint(colours) for placement in placements})
 
-    def swap(self, placements: dict[Placement, Placement]) -> None:
-        """Put each new image in place of its old one, wherever the old one is."""
+    def swap(self, placements: dict[Placement, Placement | None]) -> None:
+        """Put each new image in place of its old one, wherever the old one is; None takes it off."""
         for y, bands in enumerate(self.bands):
             if any(band.placement in placements for band in bands):
-                self.bands[y] = tuple(Band(placements.get(band.placement, band.placement), band.row) for band in bands)
+                swapped = (Band(placements.get(band.placement, band.placement), band.row) for band in bands)
+                self.bands[y] = tuple(band for band in swapped if band.placement is not None)
                 self._touch_row(y)
 
     def reset_bands(self) -> None:
@@ -596,9 +583,10 @@ class Video:
             return
         row = self.grid[y]
         end = x + cell_width
+        if self.bands[y]:
+            self._uncover(y, x, end)
         self._prepare_overwrite(row, x, end, style)
         row[x:end] = cells
-        self._uncover(y, x, end)
         self._touch_row(y)
 
     def remove_glyph(
@@ -653,26 +641,6 @@ class Video:
             self._clear_glyph(row, x, style)
         row[x:limit] = (cells + row[x:limit])[: limit - x]
         self.normalize_row(y, style)
-        self._touch_row(y)
-        for sized in lifted:
-            self.place(y, sized)
-
-    def delete(self, x: int, y: int, count: int = 1) -> None:
-        """Delete characters at position."""
-        if x >= self.width or count <= 0:  # deleting nothing, or past the end
-            return
-        lifted = self._lift_sized(y, x, self.width, -count) if self.bands[y] else ()
-        row = self.grid[y]
-        end_pos = min(x + count, len(row))
-        style = PLAIN
-        if row[x][1] == CONTINUATION:
-            self._clear_glyph(row, x, style)
-        if end_pos < len(row) and row[end_pos][1] == CONTINUATION:
-            self._clear_glyph(row, end_pos, style)
-        new_row = row[:x] + row[end_pos:]
-        new_row.extend([_BLANK] * (self.width - len(new_row)))
-        self.grid[y] = new_row
-        self.normalize_row(y)
         self._touch_row(y)
         for sized in lifted:
             self.place(y, sized)
@@ -743,19 +711,12 @@ class Video:
             return
 
         end = right + 1
-        for y in range(top, bottom + 1):  # sized text cannot move with part of its rows' cells
-            for band in self.bands[y]:
-                if isinstance(band.placement, SizedText) and band.placement.column < end:
-                    if left < band.placement.column + band.placement.columns:
-                        self._unsize(y - band.row, band.placement)
+        # sized text cannot move with part of its rows' cells
+        self.take_sized(top, bottom, lambda sized, _: sized.column < end and left < sized.column + sized.columns)
         # Copy towards the moving edge first, so each source row is read before it is overwritten.
         targets = range(top, bottom + 1 - n) if shift > 0 else range(bottom, top + n - 1, -1)
         for y in targets:
-            cells = self.grid[y + shift][left:end]
-            if cells[0][1] == CONTINUATION:
-                cells[0] = blank
-            if isinstance(cells[-1][1], WideHead):
-                cells[-1] = blank
+            cells = _whole_glyphs(self.grid[y + shift][left:end], blank)
             row = self.grid[y]
             self._prepare_overwrite(row, left, end, style)
             row[left:end] = cells
@@ -770,33 +731,26 @@ class Video:
         at the page's edge, where it goes partly off the page as it would scroll (kitty)."""
         lost = range(top, top + shift) if shift > 0 else range(bottom + 1 + shift, bottom + 1)
         at_edge = top == 0 if shift > 0 else bottom == self.height - 1
-        seen = set()
-        for y in range(top, bottom + 1):
-            for band in self.bands[y]:
-                sized, first = band.placement, y - band.row
-                if not isinstance(sized, SizedText) or sized.rows == 1 or id(sized) in seen:
-                    continue
-                seen.add(id(sized))
-                rows = range(max(first, 0), min(first + sized.rows, self.height))
-                inside = top <= rows.start and rows.stop - 1 <= bottom and (first >= 0 or shift > 0)
-                cut = lost.start < rows.stop and rows.start < lost.stop
-                if not inside or (cut and not at_edge and not (lost.start <= rows.start and rows.stop <= lost.stop)):
-                    self._unsize(first, sized)
 
-    def take_sized(self, top: int, bottom: int) -> None:
-        """Take away the sized text with any of its rows in top..bottom (deleted lines, in kitty)."""
+        def torn(sized: SizedText, first: int) -> bool:
+            rows = range(max(first, 0), min(first + sized.rows, self.height))
+            inside = top <= rows.start and rows.stop - 1 <= bottom and (first >= 0 or shift > 0)
+            cut = lost.start < rows.stop and rows.start < lost.stop
+            return not inside or (cut and not at_edge and not (lost.start <= rows.start and rows.stop <= lost.stop))
+
+        self.take_sized(top, bottom, torn)
+
+    def take_sized(self, top: int, bottom: int, chosen=lambda sized, first: True) -> None:
+        """Take away the sized text with any of its rows in top..bottom (deleted lines, in kitty), or
+        only what is `chosen`, by itself and its top row."""
         for y in range(max(top, 0), min(bottom + 1, self.height)):
             for band in self.bands[y]:
-                if isinstance(band.placement, SizedText):
+                if isinstance(band.placement, SizedText) and chosen(band.placement, y - band.row):
                     self._unsize(y - band.row, band.placement)
 
     def _cut_sized(self, width: int) -> None:
         """Take away the sized text a page `width` wide would cut."""
-        for y in range(self.height) if width < self.width else ():
-            for band in self.bands[y]:
-                sized = band.placement
-                if isinstance(sized, SizedText) and sized.column + sized.columns > width:
-                    self._unsize(y - band.row, sized)
+        self.take_sized(0, self.height - 1, lambda sized, _: sized.column + sized.columns > width)
 
     def resize(self, width: int, height: int) -> None:
         """Resize the page to new dimensions."""

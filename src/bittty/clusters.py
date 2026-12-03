@@ -178,10 +178,7 @@ class ClusterWriter:
         if board.modes.insert_mode:
             remaining = run[:-1]
             while remaining:
-                bounds = cursor.prepare_for_text_write()
-                space = bounds[1] - cursor.x
-                if blitter.current_page.bands[cursor.y]:
-                    bounds, space = blitter._past_tall_text(bounds, 1)
+                bounds, space = blitter.run_bounds()
                 chunk, remaining = remaining[:space], remaining[space:]
                 blitter.current_page.insert(cursor.x, cursor.y, chunk, style, right=bounds[1])
                 cursor.advance_after_text_write(len(chunk), bounds)
@@ -190,10 +187,7 @@ class ClusterWriter:
 
         remaining = run
         while remaining:
-            bounds = cursor.prepare_for_text_write()
-            space = bounds[1] - cursor.x
-            if blitter.current_page.bands[cursor.y]:
-                bounds, space = blitter._past_tall_text(bounds, 1)
+            bounds, space = blitter.run_bounds()
             chunk, remaining = remaining[:space], remaining[space:]
             start_x, y = cursor.x, cursor.y
             if not remaining:  # the chunk holding the run's last character

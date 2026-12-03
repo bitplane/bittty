@@ -63,8 +63,6 @@ _TABLE = [
     ("%e", "kPRV", "pageup", _SHIFT),
     ("&8", "kund", "undo", _NONE),
     ("kb", "kbs", "backspace", _NONE),
-    ("", "kUP", "up", _SHIFT),
-    ("", "kDN", "down", _SHIFT),
     *(
         ("", f"k{name}{'' if n == 2 else n}", key, modifiers)
         for name, key in (

@@ -296,10 +296,7 @@ class Blitter(Device):
         def write_ascii_run(run: str) -> None:
             remaining = run
             while remaining:
-                bounds = cursor.prepare_for_text_write()
-                space = bounds[1] - cursor.x
-                if bands[cursor.y]:
-                    bounds, space = self._past_tall_text(bounds, 1)
+                bounds, space = self.run_bounds()
                 chunk, remaining = remaining[:space], remaining[space:]
                 if board.modes.insert_mode:
                     self.current_page.insert(cursor.x, cursor.y, chunk, style, right=bounds[1])
@@ -361,6 +358,14 @@ class Blitter(Device):
         if past_tall_text and self.current_page.bands[cursor.y]:
             bounds = self._past_tall_text(bounds, width)[0]
         return bounds
+
+    def run_bounds(self) -> tuple[tuple[int, int], int]:
+        """Where a run of one-column characters goes from the cursor: the bounds it is written in,
+        and the columns free from the cursor."""
+        bounds = self.board.cursor.prepare_for_text_write()
+        if self.current_page.bands[self.board.cursor.y]:
+            return self._past_tall_text(bounds, 1)
+        return bounds, bounds[1] - self.board.cursor.x
 
     def _past_tall_text(self, bounds: tuple[int, int], width: int) -> tuple[tuple[int, int], int]:
         """kitty's rule for text that would go over the lower rows of sized text: it goes past them,
@@ -434,14 +439,11 @@ class Blitter(Device):
         bounds = self.fit(columns, past_tall_text=sized.part is None)
         if columns > bounds[1] - bounds[0]:
             return
-        if rows > 1:
-            if cursor.y <= self.scroll_bottom:
-                extra = rows - (self.scroll_bottom - cursor.y + 1)
-                if extra > 0:
-                    self.scroll(extra)
-            else:
-                extra = rows - (self.rows - cursor.y)
-            cursor.y -= max(extra, 0)
+        within = cursor.y <= self.scroll_bottom
+        extra = max(rows - ((self.scroll_bottom + 1 if within else self.rows) - cursor.y), 0)
+        if within:
+            self.scroll(extra)
+        cursor.y -= extra
         page, x, y = self.current_page, cursor.x, cursor.y
         if board.modes.insert_mode:
             for row in range(y, y + rows):
@@ -493,7 +495,7 @@ class Blitter(Device):
             left = self.left_margin if cursor.x >= self.left_margin else 0
             x = max(cursor.x - width + 1, left)
             if board.modes.insert_mode:
-                self._shift_line_segment(cursor.y, left, cursor.x, width, PLAIN)
+                self.current_page.shift(cursor.y, left, cursor.x, width, PLAIN)
             self.current_page.set(x, cursor.y, char, style)
             if x == left:
                 cursor.x = left
@@ -624,9 +626,9 @@ class Blitter(Device):
                 self.current_page.clear_line(y, constants.ERASE_ALL, 0, background)
             self.clear_line(constants.ERASE_FROM_START_TO_CURSOR)
         elif mode == constants.ERASE_ALL:
+            self.current_page.reset_bands()  # images on layers of their own too, so clear clears them (kitty)
             for y in range(self.rows):
                 self.current_page.clear_line(y, constants.ERASE_ALL, 0, background)
-            self.current_page.reset_bands()  # images on layers of their own too, so clear clears them (kitty)
         elif mode == constants.ERASE_SAVED_LINES and self.board.display.keeps_scrollback:
             self.board.present(ScrollbackCleared())
 
@@ -897,12 +899,12 @@ class Blitter(Device):
     def insert_characters(self, count: int, style: Style = PLAIN) -> None:
         """ICH — insert blank characters at the cursor, pushing the rest of the line right."""
         if self._cursor_in_margins():
-            self._shift_line_segment(self.board.cursor.y, self.board.cursor.x, self.right_margin, -count, style)
+            self.current_page.shift(self.board.cursor.y, self.board.cursor.x, self.right_margin, -count, style)
 
     def delete_characters(self, count: int) -> None:
         """DCH — delete characters at the cursor, pulling the rest of the line left."""
         if self._cursor_in_margins():
-            self._shift_line_segment(self.board.cursor.y, self.board.cursor.x, self.right_margin, count, PLAIN)
+            self.current_page.shift(self.board.cursor.y, self.board.cursor.x, self.right_margin, count, PLAIN)
 
     def _scrolls_into_history(self) -> bool:
         """Whether rows scrolled off the top are kept: a full-width region at the top of the
@@ -942,14 +944,10 @@ class Blitter(Device):
             style=self.board.style.background(),
         )
 
-    def _shift_line_segment(self, y: int, x0: int, right: int, columns: int, style: Style) -> None:
-        """Shift the cells x0..right of row y `columns` places, left when positive; blanks in `style` fill in."""
-        self.current_page.shift(y, x0, right, columns, style)
-
     def _shift_rows(self, x0: int, columns: int, top: int, bottom: int, style: Style) -> None:
         """Shift the cells from x0 to the right margin of rows top..bottom `columns` places, left when positive."""
         for y in range(top, bottom + 1):
-            self._shift_line_segment(y, x0, self.right_margin, columns, style)
+            self.current_page.shift(y, x0, self.right_margin, columns, style)
 
     def pan(self, columns: int, *, full_page: bool = False) -> None:
         """SL/SR — pan the scroll region's rows within the left/right margins, left when positive.

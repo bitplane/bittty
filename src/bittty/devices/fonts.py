@@ -50,7 +50,7 @@ class FontDevice(Device):
         self.board = board
         self.spec = board.model.soft_fonts
         self.buffers: list[Font | None] = [None] * (self.spec.buffers if self.spec else 0)
-        self._loaded: list[int] = []  # the buffers, the most recently loaded last
+        self._loaded: dict[int, None] = {}  # the buffers, the most recently loaded last
         self._fonts: dict[int, Font] = {}  # slot -> the set it stands for
         self._next_slot = 0
         self.handlers = {"DECDLD": self.download} if self.spec else {}
@@ -69,7 +69,7 @@ class FontDevice(Device):
         one font in 80 and 132 columns.
         """
         code = ord(char) - FIRST
-        font = self._fonts.get(code // 96) if 0 <= code < SLOTS * 96 else None
+        font = self._fonts.get(code // 96)
         if font is None or not font.glyphs:
             return None
         glyphs = font.glyphs.get(132 if self.board.width > 80 else 80) or next(iter(font.glyphs.values()))
@@ -116,9 +116,7 @@ class FontDevice(Device):
         font = self._load(self._buffer(pfn), name, height, pe, columns)
         glyphs = font.glyphs.setdefault(columns, [None] * 96)
         positions = font.positions
-        for position, pattern in enumerate(data.split(";"), pcn):
-            if position > 95:
-                break
+        for position, pattern in zip(range(pcn, 96), data.split(";")):
             if position in positions:
                 glyphs[position] = draw(pattern, cell, box, stretch)
         self._publish()
@@ -151,9 +149,8 @@ class FontDevice(Device):
         if erase == 0:
             font.glyphs.pop(columns, None)
         self.buffers[index] = font
-        if index in self._loaded:
-            self._loaded.remove(index)
-        self._loaded.append(index)
+        self._loaded.pop(index, None)
+        self._loaded[index] = None
         return font
 
     def _retire(self, index: int) -> None:
@@ -162,8 +159,7 @@ class FontDevice(Device):
         if font is not None and not self.spec.keeps_shown:
             font.glyphs.clear()
         self.buffers[index] = None
-        if index in self._loaded:
-            self._loaded.remove(index)
+        self._loaded.pop(index, None)
 
     def _slot(self) -> int:
         """The next code points free to stand for a set, going round when they run out."""

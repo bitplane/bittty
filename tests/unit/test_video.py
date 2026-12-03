@@ -50,28 +50,6 @@ def test_insert_with_padding_needed():
         assert char == " "
 
 
-def test_delete_basic_functionality():
-    """Test delete method basic functionality."""
-    page = Video(width=10, height=3)
-    page.set(0, 0, "Hello World")
-
-    # Delete 2 characters starting at position 5 (space and W)
-    page.delete(5, 0, 2)
-
-    assert page.get_line_text(0) == "Helloorl  "
-
-
-def test_delete_beyond_row_length():
-    """Test delete when end position exceeds row length."""
-    page = Video(width=10, height=3)
-    page.set(0, 0, "Hello")  # Only 5 characters
-
-    # Try to delete from position 3 with count 10 (beyond row length)
-    page.delete(3, 0, 10)
-
-    assert page.get_line_text(0) == "Hel       "
-
-
 def test_scroll_up_basic():
     """Test scroll_up basic functionality."""
     page = Video(width=5, height=3)
@@ -164,19 +142,6 @@ def test_resize_shrink_width():
     assert page.width == 3
     assert page.get_line_text(0) == "ABC"  # Truncated
     assert page.get_line_text(1) == "GHI"
-
-
-def test_delete_out_of_bounds():
-    """Test delete method with out of bounds coordinates."""
-    page = Video(width=5, height=3)
-    page.set(0, 0, "Hello")
-
-    # Delete with x >= width should return early (line 116)
-    page.delete(5, 0, 1)  # x == width
-    page.delete(10, 0, 1)  # x > width
-
-    # The page should be unchanged
-    assert page.get_line_text(0) == "Hello"
 
 
 def test_clear_region_with_style_object():

@@ -178,20 +178,18 @@ class Parser:
 
     def __init__(self, sink: OperationSink, *, feed_lock=None, max_string_size: int = 1024 * 1024) -> None:
         # Bound complete OSC/DCS/APC/PM/SOS sequences, including delimiters, in characters.
-        if max_string_size <= 0:
-            raise ValueError("max_string_size must be positive")
         self.max_string_size = max_string_size
         self._discarding_string = False
         self._feed_lock = feed_lock if feed_lock is not None else RLock()
         self.sink = sink
         self.buffer = ""
         self.pos = 0
-        self.mode: str | None = None  # None, 'csi', 'osc', 'dcs', 'apc', 'pm', 'sos'
+        self.mode: str | None = None  # None, 'csi', 'osc', 'dcs', 'apc', 'pm', 'sos', 'title'
 
         # bounds for current paired sequence
         self._seq_start = 0  # index where introducer starts
         self._scan_from = 0  # index just after introducer (for searching finals)
-        self._hooking = False  # a DCS whose header may yet hook a function
+        self._hooking = False  # a DCS or OSC whose header may yet hook a function
         self._stream: StringReceiver | None = None  # the hooked string's receiver
 
         # Fast dispatch: hot tokens call the sink's registry handlers directly, skipping
@@ -318,23 +316,21 @@ class Parser:
                 self.mode = None
                 continue
 
-            # Linux console fixed-length palette forms hijack the OSC introducer but
-            # carry no ST/BEL terminator: ESC ] P nrrggbb (10 chars) and ESC ] R.
-            if self.mode == "osc" and not self._discarding_string:
-                payload_start = self._payload_start()
-                head = self.buffer[payload_start] if payload_start < len(self.buffer) else ""
-                if head == "R":
-                    end = payload_start + 1
-                    self.emit(Operation("LINUX_PALETTE_RESET", (), self.buffer[self._seq_start : end]))
-                    self.pos = end
-                    self.mode = None
-                    continue
-                if head == "P":
-                    if len(self.buffer) < payload_start + 8:
+            # Linux console fixed-length palette forms hijack the OSC introducer but carry no
+            # ST/BEL terminator: ESC ] P nrrggbb and ESC ] R, read while the header is unread.
+            if self.mode == "osc" and self._hooking:
+                start = self._payload_start()
+                head = self.buffer[start : start + 1]
+                if head in ("P", "R"):
+                    end = start + (8 if head == "P" else 1)
+                    if end > len(self.buffer):
                         break  # ESC ] P + 7 hex not all here yet — wait for the next chunk
-                    end = payload_start + 8
-                    payload = self.buffer[payload_start + 1 : end]
-                    self.emit(Operation("LINUX_PALETTE_SET", (payload,), self.buffer[self._seq_start : end]))
+                    raw = self.buffer[self._seq_start : end]
+                    if head == "P":
+                        self.emit(Operation("LINUX_PALETTE_SET", (self.buffer[start + 1 : end],), raw))
+                    else:
+                        self.emit(Operation("LINUX_PALETTE_RESET", (), raw))
+                    printed.last_printed_char = None
                     self.pos = end
                     self.mode = None
                     continue
@@ -436,7 +432,7 @@ class Parser:
             self.buffer = self.buffer[self.pos :]
             self.pos = 0
             # if we were mid-sequence, keep bounds consistent after compaction
-            if self.mode is not None and delta:
+            if self.mode is not None:
                 self._seq_start = max(0, self._seq_start - delta)
                 self._scan_from = max(0, self._scan_from - delta)
 
