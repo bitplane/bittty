@@ -8,14 +8,18 @@ from __future__ import annotations
 from ..operations import param
 
 # The resources at their initial values: modifyKeyboard, modifyCursorKeys, modifyFunctionKeys,
-# modifyKeypadKeys, modifyOtherKeys, (5, reserved), modifyModifierKeys and modifySpecialKeys.
+# modifyKeypadKeys, modifyOtherKeys, modifyStringKeys (reserved), modifyModifierKeys and
+# modifySpecialKeys. Each may be disabled, -1 (CSI > Ps n).
 # modifyKeyboard (the legacy/VT220 keyboards) and resources 3, 6 and 7 are stored and
 # reported but change no encoding.
 MODIFY_KEYS_INITIAL = (0, 2, 2, 0, 0, 0, 0, 0)
 # The formats start at 0: CSI 27 ; mod ; code ~. Format 1 is CSI code ; mod u.
 FORMAT_KEYS_INITIAL = (0,) * 8
 MODIFY_CURSOR_KEYS, MODIFY_FUNCTION_KEYS, MODIFY_OTHER_KEYS = 1, 2, 4
-_RESERVED = 5
+DISABLED = -1
+# xterm's ctrlFKeys: with modifyFunctionKeys disabled, shift picks the function key this many
+# further on, and control twice as many.
+CTRL_FKEYS = 10
 
 # Named keys governed by modifyCursorKeys (the cursor and editing keypads) and
 # modifyFunctionKeys (F1-F35). At level 4 they report CSI 27 ; mod ; code ~, where the
@@ -50,9 +54,15 @@ class KeyResources:
     def set(self, params: tuple[int | None, ...]) -> None:
         """CSI > Pp ; Pv m (or f): set a resource, or restore it without Pv. A bare CSI > m restores nothing."""
         resource = param(params, 0)
-        if resource in self.settable and resource != _RESERVED:
+        if resource in self.settable:
             value = param(params, 1)
             self.values[resource] = self.initial[resource] if value is None else value
+
+    def disable(self, resource: int | None) -> None:
+        """CSI > Ps n: disable a resource, or modifyFunctionKeys without Ps."""
+        resource = MODIFY_FUNCTION_KEYS if resource is None else resource
+        if resource in self.settable:
+            self.values[resource] = DISABLED
 
     def reset(self) -> None:
         self.values[:] = self.initial

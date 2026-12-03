@@ -16,6 +16,7 @@ from ..options import (
     DEC_TERMINAL_STATE,
     DEC_UPSS,
     XTERM_EXTRAS,
+    XTERM_MODIFY_KEYS,
 )
 from ..parser import Parser
 from ..style import common_style, style_to_ansi
@@ -25,9 +26,45 @@ if TYPE_CHECKING:
     from .board import Board
 
 
+# DECRQSS > Pm m and > Pm f: a key resource or its format, named by the first number and answered
+# with m (xterm 407's misc.c). Not modifyStringKeys.
+_KEY_RESOURCE = re.compile(r">0*([0-9]{1,4})[0-9;]*([mf])")
+_REPORTED_RESOURCES = (0, 1, 2, 3, 4, 6, 7)
+
 # style_to_ansi writes extended colours in their semicolon forms.
 _INDEXED_COLOR = re.compile(r"\b([345]8);5;(\d+)")
 _DIRECT_COLOR = re.compile(r"\b([345]8);2;(\d+);(\d+);(\d+)")
+
+
+# xterm's OSC 60: its categories of op that are allowed. bittty does all but pass a paste's
+# controls through, which it changes to spaces (InputDevice.input_paste).
+_ALLOWED = "allowColorOps,allowFontOps,allowMouseOps,allowTcapOps,allowTitleOps,allowWindowOps"
+_WINDOW_OPS = (
+    "RestoreWin,MinimizeWin,SetWinPosition,SetWinSizePixels,RaiseWin,LowerWin,RefreshWin,SetWinSizeChars,"
+    "MaximizeWin,FullscreenWin,GetWinState,GetWinPosition,GetWinSizePixels,GetWinSizeChars,GetScreenSizeChars,"
+    "GetIconTitle,GetWinTitle,PushTitle,PopTitle,SetWinLines,ColumnMode"
+)
+_WINDOW = (
+    f"{_WINDOW_OPS},SetXprop,GetSelection,SetSelection,GetChecksum,SetChecksum",
+    f"{_WINDOW_OPS},GetChecksum,SetChecksum,GetSelection,SetSelection,SetXprop",
+)
+_MOUSE = "X10,Locator,VT200Click,VT200Hilite,AnyButton,AnyEvent,FocusEvent,Extended,SGR,URXVT,AlternateScroll"
+_CONTROLS = (
+    "NUL,SOH,STX,ETX,EOT,ENQ,ACK,BEL,BS,HT,LF,VT,FF,CR,SO,SI,DLE,DC1,DC2,DC3,DC4,NAK,SYN,ETB,CAN,EM,SUB,ESC,FS,GS,"
+    "RS,US,NL,C0,DEL,STTY"
+)
+# OSC 61 and 62, by category (named in any case): the ops xterm 407's resources disallow, which an
+# allowed category overrides, and every op the category has. Its answers, captured.
+_NO_OPS = ("", "")
+_OPS = {
+    "allowcolorops": ("SetColor,GetColor,GetAnsiColor",) * 2,
+    "allowfontops": ("SetFont,GetFont",) * 2,
+    "allowmouseops": (_MOUSE, _MOUSE),
+    "allowpastecontrols": ("NUL,EOT,ENQ,BS,ESC,DEL,STTY", _CONTROLS),
+    "allowtcapops": ("SetTcap,GetTcap",) * 2,
+    "allowwinops": _WINDOW,
+    "allowwindowops": _WINDOW,
+}
 
 
 def _bit_field(*flags) -> str:
@@ -83,6 +120,13 @@ class QueryDevice(Device):
             self._status_reporters[" u"] = lambda: str(board.console.margin_bell_volume)  # DECSMBV
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["XTREPORTSGR"] = self.report_rendition
+            self.handlers["XTQALLOWED"] = lambda op: self._report_ops(op, 60, _ALLOWED)
+            self.handlers["XTQDISALLOWED"] = lambda op: self._report_ops(
+                op, 61, _OPS.get(op.args[0].lower(), _NO_OPS)[0]
+            )
+            self.handlers["XTQALLOWABLE"] = lambda op: self._report_ops(
+                op, 62, _OPS.get(op.args[0].lower(), _NO_OPS)[1]
+            )
             self._status_reporters[">t"] = lambda: ";".join(str(int(mode)) for mode in board.title.modes)
         if DEC_DISPLAYED_EXTENT in board.model.provides:
             self.handlers["DECRQDE"] = self.report_displayed_extent
@@ -94,6 +138,14 @@ class QueryDevice(Device):
         if DEC_STATUS_LINE in board.model.provides:
             self._status_reporters["$~"] = lambda: str(blitter.status_type)  # DECSSDT
             self._status_reporters["$}"] = lambda: str(int(blitter.status_active))  # DECSASD
+
+    def _report_ops(self, operation: Operation, number: int, ops: str) -> None:
+        """XTQALLOWED, XTQDISALLOWED, XTQALLOWABLE: OSC 60 takes no category, 61 and 62 need one.
+        Ended as the request was."""
+        if bool(operation.args[0]) == (number == 60):
+            return
+        ending = "\x07" if operation.raw.endswith("\x07") else "\x1b\\"
+        self.board.reply(f"\x1b]{number}{';' if ops else ''}{ops}{ending}")
 
     def report_version(self, operation: Operation) -> None:
         """XTVERSION (CSI > q) — reply DCS > | name version ST."""
@@ -151,17 +203,25 @@ class QueryDevice(Device):
             for value in settings:
                 self.board.reply(f"\x1bP{int(modern)}$r{value}\x1b\\")
             return
-        # Modern emulators echo the unsupported request. DEC hardware emits no
-        # setting data in the invalid response.
-        self.board.reply(f"\x1bP{int(not modern)}$r{request if modern else ''}\x1b\\")
+        self.board.reply(f"\x1bP{int(not modern)}$r\x1b\\")  # no setting, as xterm 407, kitty and DEC send
 
     def _status_string(self, request: str) -> str | None:
         """A setting's parameters between the request's private marker and its final characters."""
         reporter = self._status_reporters.get(request)
         if reporter is None:
-            return None
+            return self._key_resource_status(request)
         marker = request[0] if request[0] in "<=>?" else ""
         return marker + reporter() + request[len(marker) :]
+
+    def _key_resource_status(self, request: str) -> str | None:
+        match = _KEY_RESOURCE.fullmatch(request)
+        if match is None or XTERM_MODIFY_KEYS not in self.board.model.provides:
+            return None
+        resource, keyboard = int(match[1]), self.board.keyboard
+        if resource not in _REPORTED_RESOURCES:
+            return None
+        resources = keyboard.modify_keys if match[2] == "m" else keyboard.format_keys
+        return f">{resource};{resources[resource]}m"
 
     def _sgr_status(self) -> str:
         return self._rendition(self.board.style.current)

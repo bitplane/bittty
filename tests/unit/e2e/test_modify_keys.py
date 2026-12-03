@@ -150,3 +150,47 @@ def test_format_other_keys_uses_csi_u(event, sent):
     board, wire = driver("\x1b[>4;2m\x1b[>4;1f")
     board.display.input_key(event)
     assert "".join(wire.data) == sent
+
+
+def test_the_string_keys_resource_can_be_set():
+    """xterm 407 sets modifyStringKeys (5), reserved as it is."""
+    board, wire = driver("\x1b[>5;1m")
+    assert query(board, wire, 5) == "\x1b[>5;1m"
+
+
+@pytest.mark.parametrize(
+    ("setup", "resource", "reply"),
+    [
+        ("\x1b[>1n", 1, "1;65535"),  # CSI > Ps n disables a resource: -1, sent unsigned
+        ("\x1b[>n", 2, "2;65535"),  # with none, modifyFunctionKeys
+        ("\x1b[>4n", 4, "4;65535"),
+        ("\x1b[>5n", 5, "5;65535"),
+        ("\x1b[>1n\x1b[>1;3m", 1, "1;3"),
+        ("\x1b[>1n\x1b[>1m", 1, "1;2"),  # XTMODKEYS without a value restores it
+    ],
+)
+def test_a_resource_is_disabled(setup, resource, reply):
+    board, wire = driver(setup)
+    assert query(board, wire, resource) == f"\x1b[>{reply}m"
+
+
+@pytest.mark.parametrize(
+    ("setup", "key", "mods", "sent"),
+    [
+        ("\x1b[>1n", "up", M.SHIFT | M.CTRL, "\x1b[A"),  # cursor keys lose their modifiers
+        ("\x1b[>n", "f1", M.SHIFT, "\x1b[23~"),  # and function keys become later ones: shift adds 10
+        ("\x1b[>n", "f1", M.CTRL, "\x1b[42~"),  # control 20
+        ("\x1b[>n", "f2", M.CTRL | M.SHIFT, "\x1b[53~"),  # both 30
+        ("\x1b[>n", "f5", M.ALT, "\x1b[15~"),  # and the other modifiers go
+        ("\x1b[>n", "insert", M.SHIFT, "\x1b[2;2~"),  # the editing keypad keeps them: not a function key
+        ("\x1b[>1n", "pageup", M.SHIFT, "\x1b[5;2~"),  # nor a cursor key
+        ("\x1b[>4;2m\x1b[>4n", "a", M.CTRL, "\x01"),  # modifyOtherKeys disabled is off
+    ],
+)
+def test_a_disabled_resource_sends_keys_without_modifiers(setup, key, mods, sent):
+    """xterm 407's input.c: mfkNone drops the modifier parameter (modifyCursorKey), and shift and
+    control pick a function key ctrlFKeys (10) or twice that further on. The editing keypad's
+    modifiers are taken off only for a function key."""
+    board, wire = driver(setup)
+    board.display.input_key(KeyEvent(key, mods))
+    assert "".join(wire.data) == sent

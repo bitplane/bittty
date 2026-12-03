@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -15,6 +14,40 @@ from .base import Device
 if TYPE_CHECKING:
     from .board import Board
 
+# XTPUSHSGR's items (xterm 407's PushSGR): the SGR that sets each attribute, 10 and 11 the old
+# numbers for the colours.
+_PUSHED_ITEMS = {
+    1: ("bold",), 2: ("dim",), 3: ("italic",), 5: ("blink",), 7: ("reverse",), 8: ("conceal",), 9: ("strike",),
+    10: ("fg",), 30: ("fg",), 11: ("bg",), 31: ("bg",),
+}  # fmt: skip
+# xterm keeps the double underline (21) apart from the others (4): item -> whether it is the double.
+_UNDERLINES = {4: False, 21: True}
+_UNDERLINE = ("underline", "underline_style", "underline_color")
+# What a push of everything restores: the SGR attributes, not DECSCA's protection nor OSC 8's link.
+_SGR_FIELDS = (
+    "fg", "bg", "bold", "dim", "italic", "underline", "blink", "reverse", "conceal", "strike",
+    "underline_style", "overline", "underline_color", "font", "fraktur", "framed", "encircled", "ideogram",
+)  # fmt: skip
+_SAVED_SGR = 10  # xterm's MAX_SAVED_SGR
+
+
+def _restored(current: Style, saved: Style, items: tuple[int, ...] | None) -> dict:
+    """The fields a pop takes back: every SGR field without items. An underline item takes the
+    saved underline if it was of the item's kind, else takes away a current one of that kind."""
+    if items is None:
+        return {field: getattr(saved, field) for field in _SGR_FIELDS}
+    changes = {field: getattr(saved, field) for item in items for field in _PUSHED_ITEMS.get(item, ())}
+    for double in {_UNDERLINES[item] for item in items if item in _UNDERLINES}:
+        if _underlined(saved, double):
+            changes |= {field: getattr(saved, field) for field in _UNDERLINE}
+        elif _underlined(current, double):
+            changes |= {field: getattr(PLAIN, field) for field in _UNDERLINE}
+    return changes
+
+
+def _underlined(style: Style, double: bool) -> bool:
+    return bool(style.underline) and (style.underline_style == "double") == double
+
 
 class StyleDevice(Device):
     """Owns current style state and applies style operations."""
@@ -24,7 +57,8 @@ class StyleDevice(Device):
         self.vga = board.model.vga_attributes  # the colours VGA text shows italic, underline and half-bright in
         self.default = Style()  # ESC[8]: the attributes SGR 0 resets to
         self.current = Style()
-        self.stack: deque[Style] = deque(maxlen=10)  # XTPUSHSGR / XTPOPSGR; xterm: "limited to 10 levels"
+        self.stack: list[tuple[Style, tuple[int, ...] | None]] = []  # XTPUSHSGR: each push's style and items
+        self.pushed = 0  # how many pushes are not popped, the ones past ten among them
         self._monochrome = board.model.color_depth == "monochrome"
         self.handlers = {
             "SGR": self._handle_linux_sgr if self.vga else self._handle_sgr,
@@ -32,7 +66,7 @@ class StyleDevice(Device):
             "DECSCA": lambda op: self.set_protected(op.args[0]),
             "SPA": lambda op: self.set_protected(1),  # start protected area
             "EPA": lambda op: self.set_protected(0),  # end protected area
-            "XTPUSHSGR": lambda op: self.push_sgr(),
+            "XTPUSHSGR": lambda op: self.push_sgr(op.args[0]),
             "XTPOPSGR": lambda op: self.pop_sgr(),
         }
 
@@ -52,14 +86,21 @@ class StyleDevice(Device):
             self.vga = replace(self.vga, **{attribute: index})
             self.current = self._current
 
-    def push_sgr(self) -> None:
-        """XTPUSHSGR — save the current SGR attributes; the oldest of ten goes."""
-        self.stack.append(self.current)
+    def push_sgr(self, items: tuple[int | None, ...] = ()) -> None:
+        """XTPUSHSGR — save the SGR attributes, for the pop to restore all of them or, with items,
+        those (`_PUSHED_ITEMS`, `_UNDERLINES`). Ten are kept: one past them is counted, and its
+        pop restores nothing (xterm 407's xtermPushSGR)."""
+        if self.pushed < _SAVED_SGR:
+            self.stack.append((self.current, None if items in ((), (None,)) else tuple(i or 0 for i in items)))
+        self.pushed += 1
 
     def pop_sgr(self) -> None:
-        """XTPOPSGR — restore the SGR attributes saved by the matching XTPUSHSGR."""
-        if self.stack:
-            self.current = self.stack.pop()
+        """XTPOPSGR — restore what the matching XTPUSHSGR saved."""
+        if self.pushed:
+            self.pushed -= 1
+            if self.pushed < _SAVED_SGR:
+                saved, items = self.stack.pop()
+                self.current = self.current.replace(**_restored(self.current, saved, items))
 
     def apply_sgr(self, style: Style | None, reset: bool = False) -> None:
         """Apply an SGR style update (API/testing surface over the hot handler)."""
@@ -132,6 +173,7 @@ class StyleDevice(Device):
             self.default = Style()
         self.current = Style()
         self.stack.clear()
+        self.pushed = 0
 
     def background(self) -> Style:
         """What erasing paints: the active background colour and nothing else."""

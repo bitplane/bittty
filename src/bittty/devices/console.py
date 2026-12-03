@@ -13,7 +13,7 @@ import base64
 from typing import TYPE_CHECKING
 
 from .. import constants
-from ..options import DEC_SCREEN_LINES, KITTY_POINTER_SHAPES, KONSOLE_CURSOR, LINUX_SETTERM
+from ..options import DEC_SCREEN_LINES, KITTY_POINTER_SHAPES, KONSOLE_CURSOR, LINUX_SETTERM, XTERM_EXTRAS
 from ..operations import param
 from ..present import (
     Bell,
@@ -24,6 +24,7 @@ from ..present import (
     PointerShapeChanged,
     WindowRequest,
     WindowStateChanged,
+    XPropertyChanged,
 )
 from .base import Device
 from .modes import tell_crt
@@ -128,6 +129,8 @@ class ConsoleDevice(Device):
         if self.volumes:
             self.handlers["DECSWBV"] = lambda op: self.set_bell_volume("warning_bell_volume", op.args[0])
             self.handlers["DECSMBV"] = lambda op: self.set_bell_volume("margin_bell_volume", op.args[0])
+        if XTERM_EXTRAS in board.model.provides:
+            self.handlers["OSC_X_PROPERTY"] = self.set_x_property
         if LINUX_SETTERM in board.model.provides:
             self.handlers["LINUX_SETTERM"] = self.handle_setterm
         if DEC_SCREEN_LINES in board.model.provides:
@@ -276,6 +279,11 @@ class ConsoleDevice(Device):
         if blinking in ("false", "0"):
             style += 1  # DECSCUSR's steady form of the shape
         self.board.cursor.set_cursor_style(style)
+
+    def set_x_property(self, operation: Operation) -> None:
+        """OSC 3 — name=value sets a property of the window, a bare name deletes it (xterm's ChangeXprop)."""
+        name, equals, value = operation.args[0].partition("=")
+        self.board.present(XPropertyChanged(name, value if equals else None))
 
     def handle_font(self, operation: Operation) -> None:
         """OSC 50 — set the font, or answer a query (data == '?') with the current one."""

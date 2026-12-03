@@ -102,4 +102,4 @@ def test_the_vt510_reads_zero_the_other_way_round():
 
 def test_a_terminal_without_bell_volumes_ignores_them():
     """The VT220 has one bell volume: DECSWBV is not a control it knows, and DECRQSS cannot ask."""
-    assert _rung("\x1b[1 t\x07\x1bP$q t\x1b\\", VT220) == (["high"], ["\x1bP0$r t\x1b\\"])
+    assert _rung("\x1b[1 t\x07\x1bP$q t\x1b\\", VT220) == (["high"], ["\x1bP0$r\x1b\\"])

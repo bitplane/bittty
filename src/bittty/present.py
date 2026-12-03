@@ -128,6 +128,15 @@ class FontChanged:
 
 
 @dataclass(frozen=True)
+class XPropertyChanged:
+    """xterm's OSC 3: set a property of the window (an X property, such as WM_NAME) to a value, or
+    delete it (None)."""
+
+    name: str
+    value: str | None
+
+
+@dataclass(frozen=True)
 class UserVarChanged:
     """The child set a variable of its own for the chrome to show or match on (iTerm2's OSC 1337
     SetUserVar, which WezTerm reads too)."""
@@ -324,6 +333,7 @@ PresentEvent = (
     | FontChanged
     | CwdChanged
     | UserVarChanged
+    | XPropertyChanged
     | WindowRequest
     | KeyboardLockChanged
     | KeyboardIndicatorChanged

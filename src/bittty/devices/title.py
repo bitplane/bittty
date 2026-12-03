@@ -39,6 +39,11 @@ class TitleDevice(Device):
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["XTSMTITLE"] = lambda op: self._set_modes(op.args[0], True)
             self.handlers["XTRMTITLE"] = lambda op: self._set_modes(op.args[0], False)
+            # Sun's OSC l and OSC L, which xterm still reads.
+            self.handlers["SUN_WINDOW_TITLE"] = lambda op: self.set_title(op.args[0])
+            self.handlers["SUN_ICON_TITLE"] = lambda op: self.set_icon_title(op.args[0])
+            # XTTITLEPOS: how many titles are pushed, and the most the ring keeps.
+            self.handlers["XTTITLEPOS"] = lambda op: board.reply(f"\x1b[{self._used};{_SLOTS}#S")
 
     def _set_modes(self, params, value: bool) -> None:
         """XTSMTITLE/XTRMTITLE; with no parameters xterm 407 changes nothing."""

@@ -159,6 +159,8 @@ class Blitter(Device):
             )
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["SD_MISPRINT"] = lambda op: self.scroll(-op.args[0])
+            self.handlers["HP_MEMORY_LOCK"] = lambda op: self.lock_memory(self.board.cursor.y)
+            self.handlers["HP_MEMORY_UNLOCK"] = lambda op: self.lock_memory(0)
         if KITTY_TEXT_SIZING in board.model.provides:
             self.handlers["OSC_TEXT_SIZE"] = lambda op: self.size_text(*op.args)
         if DEC_STATUS_LINE in board.model.provides:
@@ -863,6 +865,12 @@ class Blitter(Device):
         """Set scroll region."""
         self.scroll_top = max(0, min(top, self.rows - 1))
         self.scroll_bottom = max(self.scroll_top, min(bottom, self.rows - 1))
+
+    def lock_memory(self, top: int) -> None:
+        """HP's memory lock, as xterm 407 has it: the lines above `top` stop scrolling, so the top
+        margin moves there, if it leaves a region. The cursor stays where it is."""
+        if self.scroll_bottom > top:
+            self.scroll_top = top
 
     def set_top_and_bottom_margins(self, top: int, bottom: int | None) -> None:
         """DECSTBM — set the scroll region and home the cursor (origin-aware).

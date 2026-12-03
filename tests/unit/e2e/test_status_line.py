@@ -95,7 +95,7 @@ def test_the_chrome_hears_the_status_line_type():
 def test_a_terminal_without_a_status_line_ignores_it():
     board, wire, _ = _run(WRITABLE + "text\x1bP$q$~\x1b\\", model=XTERM)
     assert _main(board)[0] == "text"
-    assert wire.data == ["\x1bP0$r$~\x1b\\"]
+    assert wire.data == ["\x1bP0$r\x1b\\"]
 
 
 def test_page_size_reports_are_the_main_display_while_the_status_line_is_active():

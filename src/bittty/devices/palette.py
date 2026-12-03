@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import re
-from collections import deque
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -56,8 +55,9 @@ class PaletteDevice(Device):
             "OSC_RESET_PALETTE": lambda op: self._reset_colours(op.args[0], 0),
             "LINUX_PALETTE_SET": self.set_linux_palette,
             "LINUX_PALETTE_RESET": lambda op: self.reset(),
-            "XTPUSHCOLORS": lambda op: self.push_colors(),
-            "XTPOPCOLORS": lambda op: self.pop_colors(),
+            "XTPUSHCOLORS": lambda op: [self.push_colors(slot) for slot in op.args[0] or (None,)],
+            "XTPOPCOLORS": lambda op: [self.pop_colors(slot) for slot in op.args[0] or (None,)],
+            "XTREPORTCOLORS": lambda op: self.board.reply(f"\x1b[?{self.depth};{self.deepest}#Q"),
             "OSC_SPECIAL_COLOR": lambda op: self._change_colours(op.args[0], 256, 5),
             "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
             "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_colours(op.args[0], 256),
@@ -137,7 +137,9 @@ class PaletteDevice(Device):
         self.roles |= {"foreground": defaults.foreground, "background": defaults.background}
         self.roles |= {"cursor": defaults.cursor, "bold": defaults.bold}
         self.enabled = {role: False for role in SPECIAL_ROLES} | {"bold": defaults.bold is not None}  # OSC 6
-        self.stack: deque[tuple] = deque(maxlen=10)  # XTPUSHCOLORS / XTPOPCOLORS, ten deep like xterm's
+        # XTPUSHCOLORS / XTPOPCOLORS: xterm's ten slots, how deep the stack in them is, and the deepest it has been
+        self.slots: list[tuple[list[RGB], dict] | None] = [None] * 10
+        self.depth = self.deepest = 0
         for slot, rgb in self.board.palette_overrides.items():
             self._set_slot(slot, rgb)
         self.changed()
@@ -267,15 +269,28 @@ class PaletteDevice(Device):
         """OSC 110-119 — unset a dynamic colour; the text colours return to the model's."""
         self._default(DYNAMIC_COLORS[number], None)
 
-    def push_colors(self) -> None:
-        """XTPUSHCOLORS — save the whole palette (256 entries and the roles); the oldest of ten goes."""
-        self.stack.append((list(self.colors), dict(self.roles)))
+    def push_colors(self, slot: int | None = None) -> None:
+        """XTPUSHCOLORS — save the whole palette (256 entries and the roles) on top of the stack,
+        or in slot 1-10, which makes the stack that deep. With ten on it a push does nothing
+        (xterm 407's xtermPushColors, 0 the top of the stack but leaving it empty)."""
+        index = self.depth if slot is None or slot <= 0 else slot - 1
+        if index >= len(self.slots):
+            return
+        self.slots[index] = (list(self.colors), dict(self.roles))
+        if slot is None:
+            self.depth += 1
+            self.deepest = max(self.deepest, self.depth)
+        else:
+            self.depth = slot
 
-    def pop_colors(self) -> None:
-        """XTPOPCOLORS — restore the palette saved by the matching XTPUSHCOLORS."""
-        if self.stack:
-            colors, roles = self.stack.pop()
+    def pop_colors(self, slot: int | None = None) -> None:
+        """XTPOPCOLORS — restore the palette on top of the stack, or in slot 1-10, which stays
+        there; the stack is left below it."""
+        index = self.depth - 1 if slot is None or slot <= 0 else slot - 1
+        if 0 <= index < len(self.slots) and self.slots[index] is not None:
+            colors, roles = self.slots[index]
             self.colors, self.roles = list(colors), dict(roles)
+            self.depth = index
 
     def _set_slot(self, slot, rgb: RGB) -> None:
         if slot in ROLES:

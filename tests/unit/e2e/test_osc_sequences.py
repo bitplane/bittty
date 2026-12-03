@@ -1,5 +1,7 @@
 """Tests for OSC (Operating System Command) sequences."""
 
+import pytest
+
 from bittty import Board, MemoryConnection
 from bittty.constants import (
     DEFAULT_TERMINAL_HEIGHT,
@@ -258,3 +260,21 @@ def test_osc_same_sequence_applies_to_different_boards():
 
     assert first.title.title == "Shared Title"
     assert second.title.title == "Shared Title"
+
+
+@pytest.mark.parametrize(
+    ("sequence", "title"),
+    [
+        ("\x1b];both\x07", "both"),  # no number is 0
+        ("\x1b]0002;lead\x07", "lead"),
+        ("\x1b]+2;x\x07", "Terminal"),  # only digits make the number
+        ("\x1b]2 ;x\x07", "Terminal"),
+        ("\x1b]٢;x\x07", "Terminal"),
+        ("\x1b]99999;x\x07", "Terminal"),  # past 65535 it is nothing
+    ],
+)
+def test_the_osc_number_is_read_as_xterm_reads_it(sequence, title):
+    """xterm 407's do_osc, captured."""
+    board = Board(width=20, height=3)
+    board.feed_host_data(sequence.encode())
+    assert board.title.title == title

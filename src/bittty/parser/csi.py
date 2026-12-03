@@ -156,6 +156,7 @@ CSI_CONTROLS = {
     (">", "f"): ("XTFMTKEYS", listed),  # set key-format options
     (">", "g"): ("XTQFMTKEYS", listed),  # query key-format options
     (">", "m"): ("XTMODKEYS", listed),  # set key-modifier options
+    (">", "n"): ("XTDISABLEMODKEYS", listed),  # disable a key-modifier option
     (">", "p"): ("XTSMPOINTER", listed),  # pointer mode
     (">", "q"): ("XTVERSION", ps),  # report terminal name and version
     (">", "t"): ("XTSMTITLE", listed),  # set title modes
@@ -180,8 +181,12 @@ CSI_CONTROLS = {
     ('"', "q"): ("DECSCA", ps),  # Select Character Protection Attribute
     ('"', "u"): ("DECSTRL", listed),  # Set Transmit Rate Limit
     ('"', "v"): ("DECRQDE", none),  # Request Displayed Extent
-    ("#", "P"): ("XTPUSHCOLORS", listed),  # push the colour palette
-    ("#", "Q"): ("XTPOPCOLORS", listed),  # pop the colour palette
+    ("#", "P"): ("XTPUSHCOLORS", listed),  # push the colour palette, or put it in slots
+    ("#", "Q"): ("XTPOPCOLORS", listed),  # pop the colour palette, or take it from slots
+    ("#", "R"): ("XTREPORTCOLORS", listed),  # report the colour stack's depth
+    ("#", "S"): ("XTTITLEPOS", listed),  # report the title stack's depth
+    ("#", "p"): ("XTPUSHSGR", listed),  # xterm's other names for # { and # }
+    ("#", "q"): ("XTPOPSGR", listed),
     ("#", "{"): ("XTPUSHSGR", listed),  # push SGR attributes
     ("#", "|"): ("XTREPORTSGR", listed),  # report the rendition common to a rectangle
     ("#", "}"): ("XTPOPSGR", listed),  # pop SGR attributes

@@ -1,6 +1,8 @@
 """Focus events (1004), synchronized output (2026), left/right margins (69 + DECSLRM),
 XTVERSION, the SGR/colour stacks, and DECBI/DECFI."""
 
+import pytest
+
 from bittty import Board, MemoryConnection
 
 
@@ -139,29 +141,123 @@ def test_xtpush_xtpop_colors_restores_palette():
     assert board.palette.colors[1] == before
 
 
-def test_sgr_stack_is_bounded():
+def test_sgr_pushes_past_ten_are_counted_but_not_kept():
+    """xterm 407 (xtermPushSGR): the eleventh push is counted and its pop restores nothing."""
     board, parser, _ = _term()
     for n in range(12):
         parser.feed(f"\x1b[38;5;{n}m\x1b[#{{")  # set colour n, push it
+    parser.feed("\x1b[38;5;99m\x1b[#}\x1b[#}")  # the twelfth and eleventh pops
+    assert board.style.current.fg.value == 99
+    parser.feed("\x1b[#}")  # the tenth restores the tenth push
+    assert board.style.current.fg.value == 9
     for _ in range(10):
-        parser.feed("\x1b[#}")
-    assert board.style.current.fg.value == 2  # the two oldest entries were evicted
-    parser.feed("\x1b[#}")  # the stack is empty now: a further pop is a no-op
-    assert board.style.current.fg.value == 2
+        parser.feed("\x1b[#}")  # down to the first, and then nothing
+    assert board.style.current.fg.value == 0
 
 
-def test_color_stack_is_bounded():
+@pytest.mark.parametrize(
+    ("pushed", "kept"),
+    [
+        ("1", {"bold"}),  # each item is the SGR that sets it
+        ("2;3", {"dim", "italic"}),
+        ("4", {"underline"}),
+        ("21", set()),  # the double underline, which xterm keeps apart from the others
+        ("5;7;8;9", {"blink", "reverse", "conceal", "strike"}),
+        ("30", {"fg"}),
+        ("10", {"fg"}),  # the old numbers for the colours
+        ("31;11", {"bg"}),
+        ("6", set()),  # not one of xterm's
+        (";", set()),  # empty items, which are 0
+    ],
+)
+def test_xtpushsgr_with_items_restores_only_those(pushed, kept):
+    board, parser, _ = _term()
+    every = {"bold", "dim", "italic", "underline", "blink", "reverse", "conceal", "strike", "fg", "bg"}
+    parser.feed(f"\x1b[1;2;3;4;5;7;8;9;31;42m\x1b[{pushed}#{{\x1b[0m\x1b[#}}")
+    style = board.style.current
+    assert {name for name in every if getattr(style, name) is not None} == kept
+
+
+@pytest.mark.parametrize(
+    ("sgr", "pushed", "underline"),
+    [
+        ("21", "21", "double"),
+        ("4", "4", "single"),
+        ("4:3", "4", "curly"),
+        ("4", "21", None),  # xterm 407, captured: a single underline is not 21's
+        ("21", "4", None),  # nor a double one 4's
+    ],
+)
+def test_xtpushsgr_keeps_the_double_underline_apart(sgr, pushed, underline):
+    board, parser, _ = _term()
+    parser.feed(f"\x1b[{sgr};31m\x1b[{pushed}#{{\x1b[0m\x1b[#}}")
+    style = board.style.current
+    assert (style.underline_style or "single" if style.underline else None) == underline
+
+
+def test_xtpopsgr_takes_away_an_underline_of_the_kind_pushed():
+    board, parser, _ = _term()
+    parser.feed("\x1b[4#{\x1b[21m\x1b[#}")
+    assert board.style.current.underline_style == "double"
+    parser.feed("\x1b[21#{\x1b[0;21m\x1b[#}")
+    assert board.style.current.underline_style == "double"
+    parser.feed("\x1b[0m\x1b[21#{\x1b[21m\x1b[#}")
+    assert not board.style.current.underline
+
+
+def test_xtpopsgr_leaves_the_protection_and_the_link():
+    """xterm's pop restores the SGR attributes alone; DECSCA and OSC 8 are not among them."""
+    board, parser, _ = _term()
+    parser.feed('\x1b[#{\x1b[1"q\x1b]8;;http://x\x07\x1b[#}')
+    assert board.style.current.protected is True and board.style.current.hyperlink == "http://x"
+
+
+@pytest.mark.parametrize(("push", "pop"), [("p", "q"), ("{", "}")])
+def test_csi_hash_p_and_q_push_and_pop_sgr(push, pop):
+    board, parser, _ = _term()
+    parser.feed(f"\x1b[1m\x1b[#{push}\x1b[0m\x1b[#{pop}")
+    assert board.style.current.bold is True
+
+
+def test_colour_pushes_past_ten_are_dropped():
+    """xterm 407 (xtermPushColors): with ten saved, another push does nothing."""
     board, parser, _ = _term()
     saved = []
     for n in range(12):
         parser.feed(f"\x1b]4;1;#0000{n:02x}\x07")  # recolour palette entry 1
         saved.append(board.palette.colors[1])
         parser.feed("\x1b[#P")
+    parser.feed("\x1b[#Q")
+    assert board.palette.colors[1] == saved[9]
     for _ in range(10):
         parser.feed("\x1b[#Q")
-    assert board.palette.colors[1] == saved[2]  # the two oldest entries were evicted
-    parser.feed("\x1b[#Q")  # the stack is empty now: a further pop is a no-op
-    assert board.palette.colors[1] == saved[2]
+    assert board.palette.colors[1] == saved[0]
+
+
+def test_colours_go_in_numbered_slots_and_stay_there():
+    """XTPUSHCOLORS Pm puts the palette in slot Pm (1-10) and makes the stack that deep; XTPOPCOLORS
+    Pm takes it back from there, as often as asked."""
+    board, parser, _ = _term()
+    parser.feed("\x1b]4;1;#010101\x07\x1b[3#P\x1b]4;1;#020202\x07\x1b[3#Q")
+    assert board.palette.colors[1] == (1, 1, 1)
+    parser.feed("\x1b]4;1;#020202\x07\x1b[3#Q")
+    assert board.palette.colors[1] == (1, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("sequence", "report"),
+    [
+        ("", "\x1b[?0;0#Q"),  # the depth, and the deepest it has been
+        ("\x1b[#P\x1b[#P\x1b[#Q", "\x1b[?1;2#Q"),
+        ("\x1b[5#P", "\x1b[?5;0#Q"),  # a slot sets the depth, but not the deepest
+        ("\x1b[5#P\x1b[#P", "\x1b[?6;6#Q"),
+        ("\x1b[2#P\x1b[2#Q", "\x1b[?1;0#Q"),  # popping a slot leaves the depth below it
+    ],
+)
+def test_xtreportcolors_reports_the_colour_stack(sequence, report):
+    board, parser, transport = _term()
+    parser.feed(sequence + "\x1b[#R")
+    assert _sent(transport) == report
 
 
 # --- DECBI / DECFI --- #

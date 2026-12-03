@@ -2,8 +2,8 @@
 
 import pytest
 
-from bittty import Board, MemoryConnection
-from bittty.model import VT510
+from bittty import Board, MemoryConnection, MemoryPrinter
+from bittty.model import VT510, XTERM
 
 
 def _driver(model=None):
@@ -41,9 +41,10 @@ def test_decrqss_reports_cursor_style():
 
 
 def test_decrqss_unsupported_request_reports_invalid():
+    """xterm 407 (captured) and kitty answer with no setting, not the request."""
     parser, transport = _driver()
     parser.feed("\x1bP$qZ\x1b\\")  # not a setting we can report
-    assert transport.data == ["\x1bP0$rZ\x1b\\"]
+    assert transport.data == ["\x1bP0$r\x1b\\"]
 
 
 def test_vt510_printer_settings_use_dec_framing_and_restorable_payloads():
@@ -84,13 +85,10 @@ def test_vt510_decrqss_uses_dec_validity_for_existing_and_invalid_settings():
 
 
 def test_non_configurable_model_does_not_expose_attached_configuration():
-    from bittty import MemoryPrinter
-    from bittty.model import XTERM
-
     parser, transport = _driver(XTERM)
     parser.sink.printer.attach(MemoryPrinter())
     parser.feed("\x1bP$q$s\x1b\\")
-    assert transport.data == ["\x1bP0$r$s\x1b\\"]
+    assert transport.data == ["\x1bP0$r\x1b\\"]
 
 
 @pytest.mark.parametrize(
@@ -178,3 +176,26 @@ def test_sgr_4_is_a_single_underline_again():
     parser, transport = _driver()
     parser.feed("\x1b[4:3m\x1b[4m\x1bP$qm\x1b\\")
     assert transport.data == ["\x1bP1$r0;4m\x1b\\"]
+
+
+@pytest.mark.parametrize(
+    ("setup", "asked", "reply"),
+    [
+        ("", ">4m", "\x1bP1$r>4;0m\x1b\\"),  # XTQMODKEYS by DECRQSS
+        ("", ">7m", "\x1bP1$r>7;0m\x1b\\"),
+        ("", ">1;2m", "\x1bP1$r>1;2m\x1b\\"),  # the first number is the resource
+        ("\x1b[>1n", ">1m", "\x1bP1$r>1;-1m\x1b\\"),  # a disabled one as it is
+        ("", ">1f", "\x1bP1$r>1;0m\x1b\\"),  # XTQFMTKEYS, answered with m as xterm does
+        ("\x1b[>4;1f", ">4f", "\x1bP1$r>4;1m\x1b\\"),
+        ("", ">5m", "\x1bP0$r\x1b\\"),  # modifyStringKeys is not among them
+        ("", ">8m", "\x1bP0$r\x1b\\"),
+        ("", ">m", "\x1bP0$r\x1b\\"),
+    ],
+)
+def test_decrqss_reports_the_key_resources(setup, asked, reply):
+    """Replies captured from xterm 407."""
+    board = Board(model=XTERM)
+    wire = MemoryConnection()
+    board.host.attach(wire)
+    board.feed_host_data(f"{setup}\x1bP$q{asked}\x1b\\".encode())
+    assert wire.data == [reply]

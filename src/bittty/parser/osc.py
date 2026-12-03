@@ -205,6 +205,7 @@ OSC_COMMANDS = {
     0: ("SET_ICON_AND_WINDOW_TITLE", text),
     1: ("SET_ICON_TITLE", text),
     2: ("SET_WINDOW_TITLE", text),
+    3: ("OSC_X_PROPERTY", text),  # name=value, or name to delete it: an X property of the window
     4: ("OSC_SET_PALETTE", text),  # n ; spec [; n ; spec ...] — set or query palette entries
     5: ("OSC_SPECIAL_COLOR", text),  # n ; spec — set or query a special colour (bold, underline, ...)
     6: ("OSC_SPECIAL_COLOR_ENABLE", text),  # n ; 0|1 — enable or disable a special colour
@@ -214,6 +215,9 @@ OSC_COMMANDS = {
     22: ("OSC_POINTER_SHAPE", text),  # the mouse pointer's shape
     50: ("OSC_FONT", text),  # set or query the font
     52: ("OSC_CLIPBOARD", clipboard),
+    60: ("XTQALLOWED", text),  # which categories of op are allowed
+    61: ("XTQDISALLOWED", text),  # category: which of its ops are disallowed
+    62: ("XTQALLOWABLE", text),  # category: which ops it has
     99: ("OSC_KITTY_NOTIFY", text),  # metadata ; payload: kitty's notifications
     104: ("OSC_RESET_PALETTE", text),  # [n ; ...] — reset the listed palette entries, or all
     105: ("OSC_RESET_SPECIAL_COLOR", text),
@@ -226,13 +230,21 @@ OSC_COMMANDS = {
 OSC_CHOSEN = {9: osc_9, 66: osc_66, 133: osc_133, 633: osc_633, 777: osc_777}
 
 
+# xterm 407's do_osc: ASCII digits (none is 0), then a semicolon and the data, or one of Sun's
+# letters and its text. Anything else, or a number past 65535, is nothing.
+_OSC_NUMBER = re.compile(r"([0-9]*)([;lL]?)")
+_SUN = {"l": "SUN_WINDOW_TITLE", "L": "SUN_ICON_TITLE"}
+
+
 def parse_osc_operation(content: str, raw: str) -> Operation:
     """The operation an OSC's content (between introducer and terminator) names."""
-    number, _, data = content.partition(";")
-    try:
-        command = int(number)
-    except ValueError:
+    match = _OSC_NUMBER.match(content)
+    number, separator, data = match[1], match[2], content[match.end() :]
+    if (data and not separator) or not (number or separator) or len(number.lstrip("0")) > 5 or int(number or 0) > 65535:
         return Operation("OSC_INVALID", (content,), raw)
+    if separator in _SUN:
+        return Operation(_SUN[separator], (data,), raw)
+    command = int(number or 0)
     chooser = OSC_CHOSEN.get(command)
     if chooser is not None:
         row = chooser(data)

@@ -20,14 +20,17 @@ from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KittyFlags, KittyStack, enc
 from ..keyboard.styles import STYLE_KEYMAPS, KeyboardStyle
 from ..keyboard.udk import UserKeys
 from ..keyboard.xterm import (
+    CTRL_FKEYS,
     EDITING_KEYPAD,
     EXTENDED_KEYS,
     FORMAT_KEYS_INITIAL,
+    MODIFY_FUNCTION_KEYS,
     MODIFY_KEYS_INITIAL,
     MODIFY_OTHER_KEYS,
     KeyResources,
     extended_key,
 )
+from ..operations import param
 from ..options import (
     DEC_KEY_MEMORY,
     DEC_KEYBOARD_DIALECT,
@@ -73,7 +76,7 @@ _DISALLOWED_PASTE = str.maketrans(dict.fromkeys("\b\x7f\x05\x04\x1b\x00", " "))
 
 def _unsigned(number: int | None) -> int:
     """A reply's parameter as xterm sends it: its DEFAULT, -1, in 16 unsigned bits."""
-    return 0xFFFF if number is None else number
+    return 0xFFFF if number is None else number & 0xFFFF
 
 
 def _x_control(char: str) -> str:
@@ -118,6 +121,7 @@ class KeyboardDevice(Device):
             "XTMODKEYS": lambda op: self.modify_keys.set(op.args[0]),
         }
         if XTERM_MODIFY_KEYS in board.model.provides:
+            self.handlers["XTDISABLEMODKEYS"] = lambda op: self.modify_keys.disable(param(op.args[0], 0))
             self.handlers["XTQMODKEYS"] = lambda op: self._report_resources(self.modify_keys, op.args[0], "m")
             self.handlers["XTFMTKEYS"] = lambda op: self.format_keys.set(op.args[0])
             self.handlers["XTQFMTKEYS"] = lambda op: self._report_resources(self.format_keys, op.args[0], "f")
@@ -168,8 +172,8 @@ class KeyboardDevice(Device):
 
     @property
     def modify_other_keys(self) -> int:
-        """xterm modifyOtherKeys level (0/1/2)."""
-        return self.modify_keys[MODIFY_OTHER_KEYS]
+        """xterm modifyOtherKeys level (0/1/2); disabled is 0."""
+        return max(self.modify_keys[MODIFY_OTHER_KEYS], 0)
 
     def _report_resources(self, resources: KeyResources, asked: tuple, final: str) -> None:
         """XTQMODKEYS (CSI ? Pp m) and XTQFMTKEYS (CSI > Pp g): each answered in the form that sets it.
@@ -429,14 +433,19 @@ class KeyboardDevice(Device):
     def _named_key(self, name: str, mods: KeyModifiers) -> None:
         """Encode a named key from the active keymap; names it does not define are ignored."""
         keymap = self.keymap
+        resource, code = EXTENDED_KEYS.get(name, (None, None))
+        level = self.modify_keys[resource] if resource and keymap.modifiers else 2
+        if level < 0 and name not in EDITING_KEYPAD:
+            # Disabled: no modifier parameter. Shift and control pick a later function key instead.
+            if resource == MODIFY_FUNCTION_KEYS:
+                name = f"f{int(name[1:]) + CTRL_FKEYS * (bool(mods & M.SHIFT) + 2 * bool(mods & M.CTRL))}"
+            mods = M.NONE
         # DECCKM's SS3 forms are legacy encodings; Kitty ignores the mode.
         application = keymap.application if self.board.modes.cursor_application_mode and not self.kitty_flags else {}
         modified = keymap.modified if mods else {}
         sequence = modified.get(name) or application.get(name) or keymap.keys.get(name)
         if sequence is None:
             return
-        resource, code = EXTENDED_KEYS.get(name, (None, None))
-        level = self.modify_keys[resource] if resource and keymap.modifiers else 2
         if level >= 4:
             self.transmit(self._extended_key(code, mods, resource))
             return
