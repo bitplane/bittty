@@ -22,7 +22,7 @@ def _replies(model, sequence):
 def test_primary_da_response_differs_by_model():
     assert _replies(XTERM, "\x1b[c") == ["\033[?62;1;6;8;9;15;18;21;22;23c"]
     assert _replies(VT100, "\x1b[c") == ["\033[?1;2c"]
-    assert _replies(VT220, "\x1b[c") == ["\033[?62;1;2;6;8;9c"]
+    assert _replies(VT220, "\x1b[c") == ["\033[?62;1;2;6;7;8;9c"]
     assert _replies(VT510, "\x1b[c") == ["\033[?64;1;2;7;8;9;15;18;21;44;45;46c"]
 
 
@@ -33,7 +33,7 @@ def test_vt100_does_not_answer_secondary_da():
 
 
 def test_default_model_is_native_bittty_with_xterm_compatible_identity():
-    assert _replies(None, "\x1b[c") == ["\033[?62;1;2;4;6;8;9;15;18;21;22;23c"]
+    assert _replies(None, "\x1b[c") == ["\033[?62;1;2;4;6;7;8;9;15;18;21;22;23c"]
     assert Board().model.name == "bittty"
 
 
@@ -107,7 +107,7 @@ def test_function_keys_are_model_specific():
 
 def test_vt220_is_distinct_across_every_axis():
     # Identity: VT220 primary DA, and unlike a VT100 it answers secondary DA.
-    assert _replies(VT220, "\x1b[c") == ["\033[?62;1;2;6;8;9c"]
+    assert _replies(VT220, "\x1b[c") == ["\033[?62;1;2;6;7;8;9c"]
     assert _replies(VT220, "\x1b[>c") == ["\033[>1;10;0c"]
 
     vt220 = Board(width=80, height=24, model=VT220)

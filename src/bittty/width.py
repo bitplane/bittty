@@ -7,6 +7,11 @@ from typing import Literal
 
 from wcwidth import wcswidth, wcwidth
 
+from .soft_fonts import FIRST
+
+# Soft characters (see `bittty.soft_fonts`) are a cell each, though the private use area is ambiguous.
+_SOFT = chr(FIRST)
+
 
 @dataclass(frozen=True, slots=True)
 class WidthPolicy:
@@ -22,12 +27,14 @@ class WidthPolicy:
         """Return one or two columns for one code point."""
         if len(char) != 1:
             raise ValueError("width() requires exactly one code point")
-        if char.isascii():
+        if char.isascii() or char >= _SOFT:
             return 1
         return 2 if wcwidth(char, ambiguous_width=self.ambiguous_width) == 2 else 1
 
     def grapheme_width(self, text: str) -> Literal[0, 1, 2]:
         """Return the terminal width of one extended grapheme cluster."""
+        if text[:1] >= _SOFT:
+            return 1
         measured = wcswidth(text, ambiguous_width=self.ambiguous_width)
         if measured <= 0:
             return 0

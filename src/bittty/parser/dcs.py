@@ -15,6 +15,8 @@ DCS_HEADER = re.compile(r"([0-9:;<=>?]*)([ -/]*)(.?)", re.DOTALL)
 # intermediates and final: sixel graphics, Ps1 (aspect);Ps2 (background);Ps3 (grid) q.
 _HOOKED = {("", "q"): "SIXEL"}
 # DECCIR: row;column;page;Srend;Satt;Sflag;Pgl;Pgr;Scss;Sdesig
+# DECDLD: Pfn;Pcn;Pe;Pcmw;Pss;Pt;Pcmh;Pcss { Dscs and the characters' sixels
+_DECDLD = re.compile(r"([0-9;]*)\{(.*)", re.DOTALL)
 _DECCIR = re.compile(r"([0-9]+);([0-9]+);([0-9]+);([@-O]);([@-O]);([@-O]);([0-3]);([0-3]);([@-O]);((?:[ -/]*[0-~])*)")
 
 
@@ -52,6 +54,10 @@ def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
     match = re.fullmatch(r"([01])!u([ -/]?[0-~])", string_buffer)
     if match is not None:  # DECAUPSS - Assign User-Preferred Supplemental Set
         return Operation("DECAUPSS", (int(match[1]), match[2]), raw)
+    match = _DECDLD.fullmatch(string_buffer)
+    if match is not None:  # DECDLD - Dynamically Redefinable Character Set
+        params = tuple(int(p) if p else None for p in match[1].split(";"))
+        return Operation("DECDLD", (params, match[2]), raw)
     match = _DECDMAC.fullmatch(string_buffer)
     if match is not None:  # DECDMAC - Define Macro
         pid, pdt, pen, body = match.groups()

@@ -48,7 +48,7 @@ def test_query_device_reports_cursor_and_device_status():
     assert transport.data == [
         "\x1b[6;11R",
         "\x1b[0n",
-        "\x1b[?62;1;2;4;6;8;9;15;18;21;22;23c",
+        "\x1b[?62;1;2;4;6;7;8;9;15;18;21;22;23c",
     ]
     assert transport.flush_count == 3
 

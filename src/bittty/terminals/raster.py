@@ -4,17 +4,19 @@ A set of glyphs splits each cell into a grid of pixels, each drawn in one of two
 glyph's ink (the foreground) or the cell's background. The rasterizer samples the image at
 those pixels, picks the two colours for each cell, and finds the glyph inking the right ones.
 Coloured spaces need nothing of the venue but colour; half blocks need UTF-8, and are the
-only glyphs whose two pixels always get their own colours.
+only glyphs whose two pixels always get their own colours. Soft characters (DECDLD) are drawn
+the same way, in the text's own colours.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from operator import mul
 
 from ..image import Band, Placement
+from ..soft_fonts import ERROR, FIRST, Glyph, is_soft
 from ..style import Color, Style
 from ..video import CONTINUATION, Cell, WideHead
 
@@ -131,3 +133,33 @@ def composite(cells: Sequence[Cell], bands: Sequence[Band], glyphs: Glyphs) -> l
             fg, bg, glyph = ink
             row[x] = (Style(fg=fg, bg=behind.bg if bg is None else bg), glyph)
     return row
+
+
+_SOFT = chr(FIRST)
+
+
+def soften(cells: Sequence[Cell], glyph: Callable[[str], Glyph | None], glyphs: Glyphs) -> Sequence[Cell]:
+    """A row with its soft characters drawn in glyphs (`glyph` is the screen's), an undefined one
+    as the reversed question mark. A row with none is given back as it is."""
+    row = None
+    for x, (style, char) in enumerate(cells):
+        if char >= _SOFT and is_soft(char):
+            row = row or list(cells)
+            pixels = glyph(char)
+            row[x] = (style, ERROR if pixels is None else _sampled(pixels, glyphs))
+    return cells if row is None else row
+
+
+@lru_cache(maxsize=512)
+def _sampled(glyph: Glyph, glyphs: Glyphs) -> str:
+    """The glyph inking the parts of a cell that a soft character's pixels mostly fill."""
+    across, down = glyphs.columns, glyphs.rows
+    mask = 0
+    for j in range(down):
+        top, bottom = j * glyph.height // down, (j + 1) * glyph.height // down
+        for i in range(across):
+            left, right = i * glyph.width // across, (i + 1) * glyph.width // across
+            lit = sum(glyph.lit(x, y) for y in range(top, bottom) for x in range(left, right))
+            if 2 * lit >= (right - left) * (bottom - top) > 0:
+                mask |= 1 << (j * across + i)
+    return glyphs.chars[mask]

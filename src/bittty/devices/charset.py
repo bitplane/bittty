@@ -22,10 +22,13 @@ class CharsetDevice(Device):
     `g_sets` holds the designator of the set in each of G0-G3. `gl` is the G-set invoked into
     GL (0x20-0x7F), which SI/SO/LS2/LS3 move; `gr` the one invoked into GR (0xA0-0xFF), which
     LS1R/LS2R/LS3R move. `single_shift` is the G-set SS2/SS3 chose for the next character alone.
+    `soft` holds the soft sets loaded (see `devices.fonts`), by designator: one named as a set in
+    ROM is used in its place.
     """
 
     def __init__(self, board: Board) -> None:
         self.board = board
+        self.soft: dict[str, dict[str, str]] = {}
         self.reset()
         # What "<" designates: the user-preferred supplemental set (DEC Supplemental on a VT220).
         self.preferred = board.model.upss or "%5"
@@ -48,7 +51,10 @@ class CharsetDevice(Device):
             self.handlers["DECAUPSS"] = self.assign_preferred
 
     def _recognizes(self, designator: str) -> bool:
-        """Whether this is a set bittty has and the model's charset repertoire includes it."""
+        """Whether this is a soft set loaded (and the terminal is in VT200 mode or higher, which they
+        need), or a set bittty has and the model's charset repertoire includes it."""
+        if designator in self.soft and self.board.conformance_level >= 62:
+            return True
         charsets = self.board.model.charsets
         return (designator in CHARSETS or designator == "<") and (charsets is None or designator in charsets)
 
@@ -68,6 +74,7 @@ class CharsetDevice(Device):
             return
         if (
             designator in NATIONAL_SETS
+            and designator not in self.soft
             and self.board.modes.recognizes(True, 42)
             and not self.board.modes.national_charset_mode
         ):
@@ -81,7 +88,12 @@ class CharsetDevice(Device):
     def translate(self, text: str) -> str:
         """Translate text through the invoked G-sets: GL for 0x20-0x7F, GR for 0xA0-0xFF."""
         # Fast path: nothing pending and both halves are ASCII -> passthrough.
-        if self.single_shift is None and self.g_sets[self.gl] == "B" and self.g_sets[self.gr] == "B":
+        if (
+            self.single_shift is None
+            and self.g_sets[self.gl] == "B"
+            and self.g_sets[self.gr] == "B"
+            and "B" not in self.soft
+        ):
             return text
         return "".join(self._translate_char(char) for char in text)
 
@@ -95,7 +107,9 @@ class CharsetDevice(Device):
         else:  # GL: left half maps through the GL-invoked set
             gset, key = self.gl, char
         designator = self.g_sets[gset]
-        return CHARSETS[self.preferred if designator == "<" else designator].get(key, char)
+        if designator == "<":
+            designator = self.preferred
+        return (self.soft.get(designator) or CHARSETS[designator]).get(key, char)
 
     def select_ansi_level(self, level: int) -> None:
         """ESC SP L/M/N — ANSI conformance level 1, 2 or 3 (ISO 4873), as xterm sets it up.

@@ -31,7 +31,7 @@ from ..video import Cell, render_cells
 from .base import Terminal
 from .colors import REDUCED, in_palette, reduce_cells
 from .probe import COLOUR_QUERY, REPLIES, REPLY, parse_colours, probe_caps
-from .raster import HALF_BLOCKS, composite
+from .raster import HALF_BLOCKS, composite, soften
 from .scrollback import Scrollback
 
 try:
@@ -375,6 +375,7 @@ class StdioTerminal(Terminal):
         """A row as the venue can show it: its images drawn in, in colours the venue has. Where
         the palette has partners, blinking text in its other phase, and the cursor on row y, are
         drawn in them."""
+        cells = soften(cells, self.port.glyph, self.glyphs)
         if not self.draws_palette:
             if bands:
                 cells = composite(cells, bands, self.glyphs)

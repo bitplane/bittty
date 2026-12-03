@@ -101,6 +101,10 @@ class Video:
         """Stamp the whole page as changed in the current epoch."""
         self.page_gen = self.generation
 
+    def redraw(self) -> None:
+        """Have every row drawn again though no cell changed: what the cells stand for did (a soft font)."""
+        self._touch_page()
+
     def _touch_rows(self, top: int, bottom: int) -> None:
         """Stamp rows top..bottom as changed in the current epoch."""
         g = self.generation

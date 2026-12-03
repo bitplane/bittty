@@ -33,6 +33,7 @@ from .iterm2 import Iterm2Device
 from .kitty_graphics import KittyGraphicsDevice
 from .control import ControlDevice
 from .cursor import CursorDevice
+from .fonts import FontDevice
 from .keyboard import KeyboardDevice
 from .macros import MacroDevice
 from .modes import ModeDevice
@@ -103,6 +104,7 @@ class Board:
 
         self.blitter = Blitter(self, width, height, width_policy)  # first: it holds the page size the others read
         self.charset = CharsetDevice(self)
+        self.fonts = FontDevice(self)
         self.cursor = CursorDevice(self)
         self.keyboard = KeyboardDevice(self)
         self.modes = ModeDevice(self)
@@ -269,6 +271,7 @@ class Board:
         self.console.reset(hard=hard)
         self.notifications.reset(hard=hard)
         self.charset.reset()
+        self.fonts.reset(hard=hard)
         if hard:
             self.mouse.reset()
             self.palette.reset()

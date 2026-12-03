@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ..keyboard.keys import KeyEvent
     from ..mouse import MouseEvent
     from ..present import Notification, PresentEvent
+    from ..soft_fonts import Glyph
     from ..video import Video
 
 
@@ -59,6 +60,10 @@ class Screen(Protocol):
     @property
     def palette(self) -> PaletteDevice:
         """The colours the page is drawn in: read it, never write it."""
+
+    def glyph(self, char: str) -> Glyph | None:
+        """A soft character's pixels (see `bittty.soft_fonts`), or None for one undefined or not
+        soft: draw an undefined one (`soft_fonts.is_soft`) as `soft_fonts.ERROR`."""
 
 
 class DisplayPort:
@@ -111,6 +116,9 @@ class DisplayPort:
     @property
     def page(self) -> Video:
         return self.board.blitter.main_page  # never the status line: board.capture_status_line() reads that
+
+    def glyph(self, char: str) -> Glyph | None:
+        return self.board.fonts.glyph(char)
 
     @property
     def cursor(self) -> tuple[int, int] | None:

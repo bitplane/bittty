@@ -52,7 +52,7 @@ def _tall(height):
 def test_a_vt340_says_what_it_is():
     board, wire = _board()
     board.feed_host_data(b"\x1b[c\x1b[>c")
-    assert wire.data == ["\x1b[?63;1;2;4;6;8;9;15;16c", "\x1b[>19;10;0c"]
+    assert wire.data == ["\x1b[?63;1;2;4;6;7;8;9;15;16c", "\x1b[>19;10;0c"]
 
 
 def test_the_image_is_placed_at_the_cursor_on_its_own_cells():

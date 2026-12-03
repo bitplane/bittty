@@ -273,7 +273,7 @@ class QueryDevice(Device):
         return "/".join(str(stop + 1) for stop in sorted(self.board.cursor.tab_stops))
 
     def set_conformance_level(self, operation: Operation) -> None:
-        """DECSCL — record the conformance level and C1 transmission (behaviourally a no-op).
+        """DECSCL — set the conformance level and C1 transmission. Below VT200 (62), soft sets are not taken.
 
         As in xterm, a VT200-or-later level selects 8-bit controls unless the second parameter is 1.
         """

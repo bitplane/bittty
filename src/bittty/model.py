@@ -331,6 +331,40 @@ class Iterm2Images:
 
 
 @dataclass(frozen=True)
+class SoftFonts:
+    """A model's soft character sets (DECDLD, see `bittty.soft_fonts`).
+
+    `cells` is its text cell in pixels for each font set size (DECDLD's Pss) it takes: 1 is 80
+    columns of 24 lines (0 is the same), 2 is 132 columns, and on the VT420 and VT510 11 and 12
+    are 80 and 132 columns of 36 lines, 21 and 22 of 48. A font is drawn in the cell it was made
+    for, and a chrome scales that cell to its own.
+
+    A VT200 font (character matrix 2, 3 or 4: 5, 6 or 7 pixels wide and 10 high) is drawn in an
+    8 x 10 box; a terminal whose cells are taller stretches it to their height, "the same
+    height as the hard sets" (VT510).
+    """
+
+    cells: dict[int, tuple[int, int]]
+    buffers: int = 1  # how many sets it holds at once: font numbers 1 up, 0 the first empty one
+    sizes: tuple[int, ...] = (94, 96)  # the sizes of set it takes
+    default_matrix: int = 0  # what a character matrix of 0 means: 0 is the cell's width
+    stretches_vt200: bool = False
+    keeps_shown: bool = False  # a load leaves the characters on the screen as they were drawn
+
+
+# One buffer of 94 characters; the 7 x 10 matrix is its default (VT220 RM 4.16). 132 columns
+# is the VT240's cell, as Windows Terminal's FontBuffer.cpp has it.
+VT220_FONTS = SoftFonts(cells={1: (10, 10), 2: (6, 10)}, sizes=(94,), default_matrix=4)
+VT320_FONTS = SoftFonts(cells={1: (15, 12), 2: (9, 12)})  # FontBuffer.cpp's
+# "The control string does not affect the characters currently on the screen" (EK-VT3XX-TP-002),
+# and VT220 fonts are drawn twice as tall (hackerb9's vt340test, apl/aplfontb9).
+VT340_FONTS = SoftFonts(cells={1: (10, 20), 2: (6, 20)}, stretches_vt200=True, keeps_shown=True)
+_VT500_CELLS = {1: (10, 16), 2: (6, 16), 11: (10, 10), 12: (6, 10), 21: (10, 8), 22: (6, 8)}  # VT510 RM table 5-4
+VT420_FONTS = SoftFonts(cells=_VT500_CELLS, stretches_vt200=True)
+VT510_FONTS = SoftFonts(cells=_VT500_CELLS, buffers=2, stretches_vt200=True)
+
+
+@dataclass(frozen=True)
 class VgaAttributes:
     """A model whose cells are VGA text: a character and an attribute byte, as the linux
     console builds it (see `bittty.linux_attributes`). VGA text has no italic, underline or
@@ -408,6 +442,7 @@ class Model:
     sixel: SixelGraphics | None = None  # None: no sixel graphics
     kitty_graphics: KittyGraphics | None = None  # None: no kitty graphics
     iterm2_images: Iterm2Images | None = None  # None: no iTerm2 inline images
+    soft_fonts: SoftFonts | None = None  # None: no soft character sets (DECDLD)
     # Its colours are the user's settings (xterm's resources, a theme), not the hardware's, so a
     # chrome's venue sets them (TerminalCaps.colours): drawn through the board, they look like the venue.
     colours_from_venue: bool = False
@@ -488,7 +523,7 @@ XTERM = Model(
 BITTTY = Model(
     name="bittty",
     terminfo="xterm-256color",
-    da1_response="\033[?62;1;2;4;6;8;9;15;18;21;22;23c",
+    da1_response="\033[?62;1;2;4;6;7;8;9;15;18;21;22;23c",
     term_name="xterm",
     da2_response=XTERM.da2_response,
     keymap=BITTTY_KEYMAP,
@@ -531,6 +566,7 @@ BITTTY = Model(
     sixel=SixelGraphics(),
     kitty_graphics=KittyGraphics(),
     iterm2_images=Iterm2Images(),
+    soft_fonts=VT510_FONTS,
     colours_from_venue=True,
 )
 
@@ -563,7 +599,7 @@ VT102 = Model(
 
 VT220 = Model(
     name="vt220",
-    da1_response="\033[?62;1;2;6;8;9c",
+    da1_response="\033[?62;1;2;6;7;8;9c",
     da2_response="\033[>1;10;0c",
     da3_response=None,
     modes=Repertoire(VT220_MODES),
@@ -578,14 +614,14 @@ VT220 = Model(
     control_capabilities=EDITING | {DEC_USER_KEYS},
     udk_capacity=256,
     keyboard_types=(),
+    soft_fonts=VT220_FONTS,
 )
 
 # VT320 and VT420 from their user guides' control-sequence references (EK-VT320-UU-001,
-# EK-VT420-UU-002). The soft character set (DA 7) is left out of DA, as bittty has none;
-# as with the VT220 and VT510, the firmware version in secondary DA is a stand-in.
+# EK-VT420-UU-002). As with the VT220 and VT510, the firmware version in secondary DA is a stand-in.
 VT320 = Model(
     name="vt320",
-    da1_response="\033[?63;1;2;6;8;9c",
+    da1_response="\033[?63;1;2;6;7;8;9c",
     da2_response="\033[>24;10;0c",
     da3_response=None,
     charsets=VT220.charsets | {"%5", ">", "96A", "9", "`", "%6"},
@@ -597,15 +633,15 @@ VT320 = Model(
     upss="%5",
     keyboard_types=(),  # the language alone, as the VT220 reports it
     modes=Repertoire(VT320_MODES, power_on=frozenset({DECSCLM}), fixed=_fixed(4, HEM) | SET_UP_CRM),
+    soft_fonts=VT320_FONTS,
 )
 
 # The VT340 from its text programming manual (EK-VT3XX-TP-002, ch. 12), less what bittty
-# lacks: ReGIS (3), the soft character set (7), local editing (13), windows and the second
-# session (18, 19). Its sixel images follow the VT340 itself, not xterm (see bittty.sixel),
+# lacks: ReGIS (3), local editing (13), windows and the second session (18, 19). Its sixel images follow the VT340 itself, not xterm (see bittty.sixel),
 # and its text is drawn in entries of the colour map they share.
 VT340 = Model(
     name="vt340",
-    da1_response="\033[?63;1;2;4;6;8;9;15;16c",
+    da1_response="\033[?63;1;2;4;6;7;8;9;15;16c",
     da2_response="\033[>19;10;0c",
     da3_response=None,
     palette=vt340_palette(eight_bit(VT340_REGISTERS)),
@@ -620,11 +656,12 @@ VT340 = Model(
     modes=Repertoire(VT320_MODES | {DECSDM}, power_on=frozenset({DECSCLM}), fixed=_fixed(4, HEM) | SET_UP_CRM),
     sixel=SixelGraphics(rules="vt340", registers=16),
     page_memory=((24, 6), (36, 4), (72, 2)),  # a single session (TP ch. 6); 144 lines are one page
+    soft_fonts=VT340_FONTS,
 )
 
 VT420 = Model(
     name="vt420",
-    da1_response="\033[?64;1;2;6;8;9;15;18;21c",  # not 19: bittty has one session
+    da1_response="\033[?64;1;2;6;7;8;9;15;18;21c",  # not 19: bittty has one session
     da2_response="\033[>41;10;0c",
     charsets=VT320.charsets,
     color_depth="monochrome",
@@ -649,6 +686,7 @@ VT420 = Model(
     modes=Repertoire(
         VT420_MODES, power_on=frozenset({DECSCLM}), fixed=UNIMPLEMENTED_ANSI_MODES | SET_UP_CRM | _fixed(4, DECHCCM)
     ),
+    soft_fonts=VT420_FONTS,
 )
 
 VT510 = Model(
@@ -690,6 +728,7 @@ VT510 = Model(
     blank_timeout=30,  # DECCRTSM: the CRT saver is enabled by default
     udk_capacity=804,  # the programmable keys' memory, which DECUDK shares
     bell_volumes=VT510_BELL_VOLUMES,
+    soft_fonts=VT510_FONTS,
 )
 
 LINUX = Model(

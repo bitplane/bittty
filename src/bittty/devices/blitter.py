@@ -177,6 +177,11 @@ class Blitter(Device):
         """Every full-screen page: page memory and the alternate screen."""
         return (*self.pages, self.alt_page)
 
+    def redraw(self) -> None:
+        """Have every page drawn again, the status line's too: what their cells stand for changed."""
+        for page in (*self.videos, self.status_page):
+            page.redraw()
+
     @property
     def main_page(self) -> Video:
         """The page the main display shows, even while writes go to the status line."""
