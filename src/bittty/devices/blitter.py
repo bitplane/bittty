@@ -17,6 +17,7 @@ from ..options import (
     DEC_LINE_EDITING,
     DEC_STATUS_LINE,
     FRESH_LINE,
+    KITTY_SCROLLBACK,
     KITTY_TEXT_SIZING,
     XTERM_EXTRAS,
 )
@@ -163,6 +164,10 @@ class Blitter(Device):
             self.handlers["HP_MEMORY_UNLOCK"] = lambda op: self.lock_memory(0)
         if KITTY_TEXT_SIZING in board.model.provides:
             self.handlers["OSC_TEXT_SIZE"] = lambda op: self.size_text(*op.args)
+        if KITTY_SCROLLBACK in board.model.provides:
+            self.handlers["ED"] = (
+                lambda op: self.erase_into_scrollback() if op.args[0] == 22 else self.clear_screen(op.args[0])
+            )
         if DEC_STATUS_LINE in board.model.provides:
             self.handlers["DECSSDT"] = lambda op: self.select_status_type(op.args[0])
             self.handlers["DECSASD"] = lambda op: self.select_active_display(op.args[0] == 1)
@@ -633,6 +638,17 @@ class Blitter(Device):
                 self.current_page.clear_line(y, constants.ERASE_ALL, 0, background)
         elif mode == constants.ERASE_SAVED_LINES and self.board.display.keeps_scrollback:
             self.board.present(ScrollbackCleared())
+
+    def erase_into_scrollback(self) -> None:
+        """kitty's CSI 22 J: the lines down to the last holding text go into the scrollback, then the
+        screen is erased as ED 2 erases it, the cursor staying. Only from the main screen with no
+        margins; otherwise the screen is only erased (screen.c, screen_move_into_scrollback). kitty
+        counts a space written as text; here a space is blank, written or not."""
+        if self._scrolls_into_history() and self.scroll_bottom == self.rows - 1:
+            page = self.current_page
+            used = next((y + 1 for y in reversed(range(self.rows)) if any(c.strip() for _, c in page.grid[y])), 0)
+            self._to_history([page.line(y) for y in range(used)])
+        self.clear_screen(constants.ERASE_ALL)
 
     def clear_keeping_prompt(self) -> None:
         """iTerm2's Clear Buffer (OSC 1337 ; ClearScrollback): the saved lines and the screen go, but

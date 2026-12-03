@@ -237,3 +237,10 @@ def test_a_saved_cursor_keeps_how_its_colour_was_chosen():
     board.host.attach(wire)
     board.feed_host_data(b"\x1b[1;38;5;1m\x1b7\x1b[0;31m\x1b8\x1bP$qm\x1b\\\x1b[22;1m\x1bP$qm\x1b\\")
     assert wire.data == ["\x1bP1$r0;1;31m\x1b\\", "\x1bP1$r0;1;31m\x1b\\"]
+
+
+def test_decrqss_reports_superscript_and_subscript_after_overline():
+    """mintty's order: ... 53, 73, 74."""
+    parser, transport = _driver()
+    parser.feed("\x1b[74;53;73m\x1bP$qm\x1b\\")
+    assert transport.data == ["\x1bP1$r0;53;73;74m\x1b\\"]

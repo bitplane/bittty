@@ -162,8 +162,11 @@ from .options import (
     EDITING,
     KITTY_COLOURS,
     KITTY_KEYBOARD,
+    FOOT_WINDOW,
     FRESH_LINE,
     KITTY_NOTIFICATIONS,
+    KITTY_SCROLLBACK,
+    SYNC_UPDATE_DCS,
     KITTY_POINTER_SHAPES,
     KITTY_TEXT_SIZING,
     KONSOLE_CURSOR,
@@ -439,6 +442,8 @@ class Model:
     vga_attributes: VgaAttributes | None = None
     # xterm's boldColors: bold text takes the bright colours 8-15 for the eight of SGR 30-37.
     bold_colors: bool = False
+    # The keyboard's programmable LEDs, which DECLL lights: the VT100's L1-L4, the VT102's L1.
+    programmable_leds: int = 0
     # The pixels in a cell that images are laid out on when the chrome has not said: the VT340's,
     # 800 x 480 for 80 x 24, which it always draws sixel in.
     cell_px: tuple[int, int] = (10, 20)
@@ -556,6 +561,9 @@ BITTTY = Model(
             KITTY_COLOURS,
             KONSOLE_CURSOR,
             FRESH_LINE,
+            KITTY_SCROLLBACK,
+            SYNC_UPDATE_DCS,
+            FOOT_WINDOW,
         }
     ),
     modes=Repertoire(
@@ -586,6 +594,7 @@ VT100 = Model(
     color_depth="monochrome",
     keymap=VT100_KEYMAP,
     control_capabilities=frozenset({VT100_LINE_REPORT}),  # the editing functions arrived with the VT102
+    programmable_leds=4,
 )
 
 VT102 = Model(
@@ -599,6 +608,7 @@ VT102 = Model(
     keymap=VT100_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
     control_capabilities=frozenset({DEC_LINE_EDITING, VT100_LINE_REPORT}),  # ICH and ECH came with the VT220
+    programmable_leds=1,
 )
 
 VT220 = Model(
@@ -825,7 +835,7 @@ KITTY = Model(
     keymap=XTERM_KEYMAP,
     control_capabilities=EDITING
     | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES, KITTY_NOTIFICATIONS, KITTY_TEXT_SIZING}
-    | {KITTY_COLOURS},
+    | {KITTY_COLOURS, KITTY_SCROLLBACK, SYNC_UPDATE_DCS},
     reflows=True,
     modes=Repertoire(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE, GRAPHEME_CLUSTERING})

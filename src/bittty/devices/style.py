@@ -28,6 +28,7 @@ _UNDERLINE = ("underline", "underline_style", "underline_color")
 _SGR_FIELDS = (
     "fg", "bg", "bold", "dim", "italic", "underline", "blink", "reverse", "conceal", "strike",
     "underline_style", "overline", "underline_color", "font", "fraktur", "framed", "encircled", "ideogram",
+    "superscript", "subscript",
 )  # fmt: skip
 _SAVED_SGR = 10  # xterm's MAX_SAVED_SGR
 

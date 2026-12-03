@@ -40,7 +40,7 @@ from ..options import (
     XTERM_MODIFY_KEYS,
     XTERM_PASTE,
 )
-from ..present import ScreenChanged
+from ..present import ProgrammableLedsChanged, ScreenChanged
 from .modes import tell_keyboard_indicators
 
 if TYPE_CHECKING:
@@ -113,6 +113,7 @@ class KeyboardDevice(Device):
         self.led_caps = False
         self.led_scroll = False
         self.leds_fitted = DEC_KEYBOARD_LEDS in board.model.provides
+        self.programmable_leds = (False,) * board.model.programmable_leds  # the VT100's L1-L4
         # The keyboard: its language (North American) and whether its layout is enhanced PC.
         self.language = 1
         self.pc_layout = False
@@ -125,6 +126,8 @@ class KeyboardDevice(Device):
             self.handlers["XTQMODKEYS"] = lambda op: self._report_resources(self.modify_keys, op.args[0], "m")
             self.handlers["XTFMTKEYS"] = lambda op: self.format_keys.set(op.args[0])
             self.handlers["XTQFMTKEYS"] = lambda op: self._report_resources(self.format_keys, op.args[0], "f")
+        if self.programmable_leds:
+            self.handlers["DECLL"] = self.load_programmable_leds
         if DEC_USER_KEYS in board.model.provides:
             self.handlers["DECUDK"] = lambda op: self.user_keys.load(*op.args)
             self.handlers["DSR_USER_KEYS"] = self.report_user_keys
@@ -232,6 +235,21 @@ class KeyboardDevice(Device):
                 case 23:
                     self.led_scroll = False
         self.board.modes.reconcile(tell_keyboard_indicators)
+
+    def load_programmable_leds(self, operation: Operation) -> None:
+        """DECLL on the VT100 and VT102: 0 puts out every programmable LED, n lights Ln."""
+        leds = list(self.programmable_leds)
+        for ps in operation.args[0]:
+            if not ps:
+                leds = [False] * len(leds)
+            elif ps <= len(leds):
+                leds[ps - 1] = True
+        self._show_programmable_leds(tuple(leds))
+
+    def _show_programmable_leds(self, leds: tuple[bool, ...]) -> None:
+        if leds != self.programmable_leds:
+            self.programmable_leds = leds
+            self.board.present(ProgrammableLedsChanged(leds))
 
     def indicator_lights(self) -> tuple[bool, bool, bool]:
         """What the keyboard LEDs display: (num, caps, scroll).
@@ -387,6 +405,7 @@ class KeyboardDevice(Device):
             for state in self._kitty.values():
                 state.clear()
             self.led_num = self.led_caps = self.led_scroll = False
+            self._show_programmable_leds((False,) * len(self.programmable_leds))
 
     @property
     def keyboard_selected(self) -> bool:

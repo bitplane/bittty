@@ -1,8 +1,8 @@
 """Keyboard indicator LEDs: DECLL and modes 108 (DECNUMLK), 109 (DECCAPSLK), 110 (DECKLHIM)."""
 
 from bittty import Board, MemoryConnection
-from bittty.model import LINUX, VT510, XTERM
-from bittty.present import KeyboardIndicatorChanged
+from bittty.model import LINUX, VT100, VT102, VT510, XTERM
+from bittty.present import KeyboardIndicatorChanged, ProgrammableLedsChanged
 from tests.unit.helpers import Recorder
 
 
@@ -140,3 +140,35 @@ def test_null_parameters_read_as_the_clear_default():
     parser.feed("\x1b[?110h\x1b[1q")
     parser.feed("\x1b[;q")  # (None, None) -> 0: clear all
     assert _lights(recorder)[-1] == KeyboardIndicatorChanged(False, False, False)
+
+
+# --- the VT100's and VT102's programmable LEDs --- #
+
+
+def _programmable(recorder):
+    return [e.leds for e in recorder.events if isinstance(e, ProgrammableLedsChanged)]
+
+
+def test_the_vt100_lights_its_four_programmable_leds():
+    """VT100 User Guide, DECLL: 0 clears L1 through L4, 1-4 light one each."""
+    board, parser, _, recorder = _term(model=VT100)
+    parser.feed("\x1b[1;3q\x1b[4q\x1b[5q\x1b[q")
+    assert _programmable(recorder) == [
+        (True, False, True, False),
+        (True, False, True, True),  # and L5, which it has not, changes nothing
+        (False, False, False, False),
+    ]
+    assert not _lights(recorder)  # it has no lock keys' LEDs
+
+
+def test_the_vt102_has_one():
+    """VT102 User Guide: ESC [ 0 q turns L1 off, ESC [ 1 q turns it on."""
+    _, parser, _, recorder = _term(model=VT102)
+    parser.feed("\x1b[2q\x1b[1q\x1b[0q")
+    assert _programmable(recorder) == [(True,), (False,)]
+
+
+def test_a_reset_puts_the_leds_out():
+    _, parser, _, recorder = _term(model=VT100)
+    parser.feed("\x1b[2q\x1bc")
+    assert _programmable(recorder)[-1] == (False, False, False, False)

@@ -13,9 +13,18 @@ import base64
 from typing import TYPE_CHECKING
 
 from .. import constants
-from ..options import DEC_SCREEN_LINES, KITTY_POINTER_SHAPES, KONSOLE_CURSOR, LINUX_SETTERM, XTERM_EXTRAS
+from ..options import (
+    DEC_SCREEN_LINES,
+    FOOT_WINDOW,
+    KITTY_POINTER_SHAPES,
+    KONSOLE_CURSOR,
+    LINUX_SETTERM,
+    SYNC_UPDATE_DCS,
+    XTERM_EXTRAS,
+)
 from ..operations import param
 from ..present import (
+    AppIdChanged,
     Bell,
     ClipboardChanged,
     ConsoleRequest,
@@ -95,6 +104,7 @@ class ConsoleDevice(Device):
         self.pointer_shape: str = ""  # OSC 22 mouse-pointer shape
         self._pointers: tuple[list[str], list[str]] = ([], [])  # kitty: a stack of shapes for each screen
         self.font: str = ""  # OSC 50 font selection
+        self.app_id: str | None = None  # foot's OSC 176; None is the chrome's own
         # XTWINOPS window state; a windowing terminal actuates these.
         self.window_iconified: bool = False
         self.window_maximized: str = ""  # "", or "both", "vertically" or "horizontally"
@@ -135,6 +145,11 @@ class ConsoleDevice(Device):
             self.handlers["LINUX_SETTERM"] = self.handle_setterm
         if DEC_SCREEN_LINES in board.model.provides:
             self.handlers["DECSNLS"] = self.set_screen_lines
+        if FOOT_WINDOW in board.model.provides:
+            self.handlers["OSC_APP_ID"] = self.set_app_id
+            self.handlers["OSC_FLASH"] = lambda op: board.present(WindowRequest("flash"))
+        if SYNC_UPDATE_DCS in board.model.provides:  # a mode, but the mode device cannot see the options
+            self.handlers["SYNC_UPDATE_DCS"] = lambda op: board.modes.set_mode(2026, op.args[0], private=True)
 
     # --- bells --- #
 
@@ -262,10 +277,11 @@ class ConsoleDevice(Device):
             self.board.present(PointerShapeChanged(shape))
 
     def reset(self, hard: bool = True) -> None:
-        """kitty empties its pointer stacks at RIS and DECSTR."""
+        """kitty empties its pointer stacks at RIS and DECSTR; foot gives the app-id back at both."""
         for stack in self._pointers:
             stack.clear()
         self.show_pointer()
+        self._show_app_id(None)
 
     def konsole_profile(self, operation: Operation) -> None:
         """OSC 50, Konsole's: CursorShape=n and BlinkingCursorEnabled=b change the cursor, each from the
@@ -284,6 +300,20 @@ class ConsoleDevice(Device):
         """OSC 3 — name=value sets a property of the window, a bare name deletes it (xterm's ChangeXprop)."""
         name, equals, value = operation.args[0].partition("=")
         self.board.present(XPropertyChanged(name, value if equals else None))
+
+    def set_app_id(self, operation: Operation) -> None:
+        """OSC 176 — foot's app-id, which the window is grouped and given its icon by. Empty gives it back
+        to the chrome; text that is not all printable is refused; past 2048 bytes it is cut (foot's
+        term_set_app_id). foot's query, ? , is not answered: foot turned it off (its issue 1894)."""
+        data = operation.args[0]
+        if data == "?" or not data.isprintable():
+            return
+        self._show_app_id(data.encode()[:2048].decode(errors="ignore") or None)
+
+    def _show_app_id(self, app_id: str | None) -> None:
+        if app_id != self.app_id:
+            self.app_id = app_id
+            self.board.present(AppIdChanged(app_id))
 
     def handle_font(self, operation: Operation) -> None:
         """OSC 50 — set the font, or answer a query (data == '?') with the current one."""

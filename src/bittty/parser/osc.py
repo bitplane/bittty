@@ -219,6 +219,8 @@ OSC_COMMANDS = {
     61: ("XTQDISALLOWED", text),  # category: which of its ops are disallowed
     62: ("XTQALLOWABLE", text),  # category: which ops it has
     99: ("OSC_KITTY_NOTIFY", text),  # metadata ; payload: kitty's notifications
+    176: ("OSC_APP_ID", text),  # foot: the window's Wayland app-id
+    555: ("OSC_FLASH", text),  # foot: flash the window
     104: ("OSC_RESET_PALETTE", text),  # [n ; ...] — reset the listed palette entries, or all
     105: ("OSC_RESET_SPECIAL_COLOR", text),
     106: ("OSC_SPECIAL_COLOR_ENABLE", text),  # xterm's other number for OSC 6

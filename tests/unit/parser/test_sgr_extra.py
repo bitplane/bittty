@@ -59,3 +59,12 @@ def test_combined_sgr_still_parses_colours():
     assert s.framed is True
     assert s.fg.mode == "indexed" and s.fg.value == 42
     assert s.ideogram == "underline"
+
+
+def test_superscript_and_subscript_are_mintty_s_two_flags():
+    """mintty's termout.c: 73 and 74 each set their own, 75 clears both."""
+    assert (_parse("73").superscript, _parse("73").subscript) == (True, None)
+    both = _parse("73;74")
+    assert (both.superscript, both.subscript) == (True, True)
+    assert (_parse("73;74;75").superscript, _parse("73;74;75").subscript) == (False, False)
+    assert style_to_ansi(both) == "\x1b[73;74m"

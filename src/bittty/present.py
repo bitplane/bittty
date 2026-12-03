@@ -169,6 +169,22 @@ class KeyboardLockChanged:
 
 
 @dataclass(frozen=True)
+class ProgrammableLedsChanged:
+    """The keyboard's programmable LEDs changed (DECLL on the VT100's L1-L4 and the VT102's L1),
+    lights the host turns on and off to mean what it likes."""
+
+    leds: tuple[bool, ...]
+
+
+@dataclass(frozen=True)
+class AppIdChanged:
+    """foot's OSC 176: the application id the window is grouped and given its icon by (a Wayland
+    app-id), or None for the chrome's own."""
+
+    app_id: str | None
+
+
+@dataclass(frozen=True)
 class KeyboardIndicatorChanged:
     """The terminal's keyboard indicator LEDs changed (DECLL / modes 108-110)."""
 
@@ -337,6 +353,8 @@ PresentEvent = (
     | WindowRequest
     | KeyboardLockChanged
     | KeyboardIndicatorChanged
+    | ProgrammableLedsChanged
+    | AppIdChanged
     | WindowStateChanged
     | ConsoleRequest
     | MouseCaptureChanged

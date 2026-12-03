@@ -4,6 +4,7 @@ XTVERSION, the SGR/colour stacks, and DECBI/DECFI."""
 import pytest
 
 from bittty import Board, MemoryConnection
+from bittty.model import BITTTY, KITTY, XTERM
 
 
 def _term(width=10, height=4):
@@ -283,3 +284,19 @@ def test_decbi_moves_left_but_stops_at_page_border():
     board.cursor.set_position(0, 0)
     parser.feed("\x1b6")  # the physical page border takes precedence over the margin
     assert _line(board) == "ABCDEFGHIJ"
+
+
+@pytest.mark.parametrize("model", [KITTY, BITTTY])
+def test_dcs_equals_one_and_two_s_begin_and_end_synchronized_output(model):
+    """iTerm2's form of mode 2026, which kitty takes (vt-parser.c: pending mode)."""
+    board = Board(width=10, height=4, model=model)
+    board.feed_host_data(b"\x1bP=1s\x1b\\")
+    assert board.modes.synchronized_output
+    board.feed_host_data(b"\x1bP=2s\x1b\\")
+    assert not board.modes.synchronized_output
+
+
+def test_dcs_synchronized_output_is_not_xterms():
+    board = Board(width=10, height=4, model=XTERM)
+    board.feed_host_data(b"\x1bP=1s\x1b\\")
+    assert not board.modes.synchronized_output

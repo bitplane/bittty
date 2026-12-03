@@ -53,6 +53,8 @@ _PROTECTED = 1 << 12
 _FONT_SHIFT, _FONT_MASK = 13, 0xF << 13
 _ULSTYLE_SHIFT, _ULSTYLE_MASK = 17, 0x7 << 17
 _IDEO_SHIFT, _IDEO_MASK = 20, 0x7 << 20
+_SUPERSCRIPT = 1 << 23
+_SUBSCRIPT = 1 << 24
 
 _ULSTYLES = (None, "double", "curly", "dotted", "dashed")  # index = packed value
 _IDEOGRAMS = (None, "underline", "double_underline", "overline", "double_overline", "stress", "none")
@@ -76,6 +78,8 @@ _FIELD_NAMES = (
     "framed",
     "encircled",
     "ideogram",
+    "superscript",
+    "subscript",
     "hyperlink",
     "hyperlink_id",
     "protected",
@@ -118,6 +122,8 @@ class Style:
         framed: bool | None = None,  # SGR 51
         encircled: bool | None = None,  # SGR 52
         ideogram: str | None = None,  # SGR 60-65 (see _IDEOGRAMS)
+        superscript: bool | None = None,  # mintty's SGR 73; with subscript, both are drawn small and between
+        subscript: bool | None = None,  # mintty's SGR 74; SGR 75 resets both
         hyperlink: str | None = None,  # OSC 8 target URI (not an SGR attribute)
         hyperlink_id: str | None = None,  # OSC 8 id= param: groups split link segments
         protected: bool | None = None,  # DECSCA: shielded from selective erase
@@ -141,6 +147,8 @@ class Style:
             (fraktur, _FRAKTUR),
             (framed, _FRAMED),
             (encircled, _ENCIRCLED),
+            (superscript, _SUPERSCRIPT),
+            (subscript, _SUBSCRIPT),
             (protected, _PROTECTED),
         ):
             if value is not None:
@@ -171,6 +179,8 @@ class Style:
     fraktur = _flag(_FRAKTUR)
     framed = _flag(_FRAMED)
     encircled = _flag(_ENCIRCLED)
+    superscript = _flag(_SUPERSCRIPT)
+    subscript = _flag(_SUBSCRIPT)
     protected = _flag(_PROTECTED)
 
     @property
@@ -350,6 +360,8 @@ _TOKEN_ON = {
     "51": _FRAMED,
     "52": _ENCIRCLED,
     "53": _OVERLINE,
+    "73": _SUPERSCRIPT,
+    "74": _SUBSCRIPT,
 }
 _TOKEN_OFF = {
     "22": _BOLD | _DIM,
@@ -362,6 +374,7 @@ _TOKEN_OFF = {
     "29": _STRIKE,
     "54": _FRAMED | _ENCIRCLED,
     "55": _OVERLINE,
+    "75": _SUPERSCRIPT | _SUBSCRIPT,
 }
 _IDEOGRAM_TOKENS = {"60": 1, "61": 2, "62": 3, "63": 4, "64": 5, "65": 6}  # -> _IDEOGRAMS index
 _COLOR_SLOTS = {"38": "fg", "48": "bg", "58": "underline_color"}
@@ -505,6 +518,10 @@ def style_to_ansi(style: Style) -> str:
         params.append("52")
     if style.overline is True:
         params.append("53")
+    if style.superscript is True:
+        params.append("73")
+    if style.subscript is True:
+        params.append("74")
     if style.ideogram is not None:
         params.append(
             {
