@@ -228,3 +228,52 @@ def test_vt52_escape_split_across_chunks(board):
     board.parser.feed("ab\x1b")
     board.parser.feed("Dc")  # ESC D: cursor left, so c overwrites b
     assert board.capture_text() == "ac"
+
+
+class Faulty(OperationLog):
+    """A sink whose handler for one operation fails, as a device with a bug would."""
+
+    def __init__(self, name, part="handler"):
+        super().__init__()
+        self.registry = {name: self.fail if part == "handler" else self.hook}
+        self.part = part
+
+    def fail(self, operation):
+        self.operations.append(operation)
+        raise RuntimeError(operation.name)
+
+    def hook(self, operation):
+        self.operations.append(operation)
+        return StringReceiver(self.put, lambda cancelled: None)
+
+    def put(self, data):
+        self.operations.append(("put", data))
+        raise RuntimeError(data)
+
+
+@pytest.mark.parametrize(
+    ("chunks", "name", "part"),
+    [
+        (["\x1b[2J"], "ED", "handler"),  # a whole CSI, dispatched from the memo
+        (["\x1b[2", "J"], "ED", "handler"),  # one in pieces
+        (["\x1b7"], "SAVE", "handler"),
+        (["\r\n"], "C0_CRLF", "handler"),
+        (["\x1b]0;t\x07"], "SET_ICON_AND_WINDOW_TITLE", "handler"),
+        (["\x1b]P0ffffff"], "LINUX_PALETTE_SET", "handler"),
+        (["\x1bPq#1~\x1b\\"], "SIXEL", "handler"),  # the hook
+        (["\x1bPq#1~\x1b\\"], "SIXEL", "put"),
+    ],
+)
+def test_a_handler_that_fails_loses_its_sequence_and_nothing_after_it(chunks, name, part):
+    """The sequence is used up before it is acted on, as a terminal reads each once."""
+    log = Faulty(name, part)
+    parser = Parser(log)
+    *first, last = chunks
+    for chunk in first:
+        parser.feed(chunk)
+    with pytest.raises(RuntimeError):
+        parser.feed(last + "A")
+    parser.feed("B")
+    assert log.operations[-1] == Operation("PRINT", ("AB",), "AB")
+    assert sum(isinstance(op, Operation) and op.name == name for op in log.operations) == 1
+    assert {getattr(op, "name", "put") for op in log.operations} <= {name, "put", "PRINT"}

@@ -32,10 +32,12 @@ from ..kitty_graphics import (
     KittyRef,
     Run,
     compose,
+    decoded_size,
     fit,
     load,
     parse_controls,
     placeholder_runs,
+    room,
     supported,
 )
 from ..operations import Operation
@@ -112,7 +114,8 @@ class KittyGraphicsDevice(Device):
         self.handlers = {"KITTY_GRAPHICS": self.command} if self.spec else {}
         self.images: dict[int, _Stored] = {}  # by id, oldest first
         self.numbers: dict[int, int] = {}  # image number -> the id of the newest with it
-        self.loading: tuple[dict, list[str]] | None = None  # a chunked transmission's first command and payloads
+        # a chunked transmission: its first command, payloads, and the bytes they have room for still
+        self.loading: tuple[dict, list[str], int] | None = None
         self.virtual: dict[int, list[_Virtual]] = {}  # by image id, oldest first
         self.relatives: list[_Relative] = []  # oldest first
         self._next_id = 1  # for images transmitted with a number
@@ -147,7 +150,7 @@ class KittyGraphicsDevice(Device):
             if action == "q" and not controls.get("i"):
                 return  # a query without an id has nowhere to send its answer
             if controls.get("m"):
-                self.loading = (controls, [payload])
+                self._start(controls, payload)
             else:
                 self._load(controls, payload)
         elif action == "p":
@@ -162,14 +165,31 @@ class KittyGraphicsDevice(Device):
 
     # --- transmission --- #
 
+    def _start(self, controls: dict, payload: str) -> None:
+        """The first chunk of a transmission. kitty answers its header now, and if it refuses it
+        loads nothing; the chunks that follow start transmissions of their own, which fail."""
+        try:
+            left = room(controls)
+        except GraphicsError as error:
+            self._answer(controls, str(error))
+            return
+        self.loading = controls, [], left
+        self._continue(controls, payload)
+
     def _continue(self, controls: dict, payload: str) -> None:
-        """A chunk of a transmission: only m, and q, which goes for the rest."""
-        first, chunks = self.loading
-        chunks.append(payload)
+        """A chunk of a transmission: only m, and q, which goes for the rest. One past the data's
+        room ends it, answered EFBIG (kitty's load_image_data)."""
+        first, chunks, left = self.loading
         if "q" in controls:
             first = {**first, "q": controls["q"]}
+        left -= decoded_size(payload)
+        if left < 0:
+            self.loading = None
+            self._answer(first, "EFBIG:Too much data")
+            return
+        chunks.append(payload)
         if controls.get("m"):
-            self.loading = first, chunks
+            self.loading = first, chunks, left
             return
         self.loading = None
         self._load(first, "".join(chunks))

@@ -105,6 +105,29 @@ def test_chunks_make_one_image_shown_where_the_cursor_is_at_the_last():
     assert wire.data == [f"\x1b_Gi=3;OK{ST}"]
 
 
+def test_a_chunk_past_the_data_s_room_is_too_much_and_the_rest_are_dropped():
+    """kitty's load_image_data: pixels have room for their size and 10 bytes more."""
+    board, wire = _board()
+    first, second = base64.b64encode(RED * 4).decode(), base64.b64encode(RED).decode()
+    _feed(board, f"\x1b_Ga=T,f=24,s=1,v=1,i=3,m=1;{first}{ST}", f"\x1b_Gm=1;{second}{ST}")
+    assert wire.data == [f"\x1b_Gi=3;EFBIG:Too much data{ST}"]
+    _feed(board, f"\x1b_Gm=0;{second}{ST}")
+    assert _placements(board) == [] and len(wire.data) == 1
+
+
+def test_ten_bytes_past_the_data_s_size_are_ignored():
+    board, wire = _board()
+    _feed(board, g("a=T,f=24,s=1,v=1,i=3", RED + bytes(10)))
+    [(placement, _)] = _placements(board)
+    assert _rgb(placement) == RED and wire.data == [f"\x1b_Gi=3;OK{ST}"]
+
+
+def test_a_chunked_transmission_s_header_is_answered_at_its_first_chunk():
+    board, wire = _board()
+    _feed(board, f"\x1b_Ga=T,f=7,s=1,v=1,i=3,m=1;{base64.b64encode(RED).decode()}{ST}")
+    assert wire.data == [f"\x1b_Gi=3;EINVAL:Unknown image format: 7{ST}"]
+
+
 def test_the_cursor_moves_past_the_image_to_its_last_row():
     board, wire = _board()
     _feed(board, "\x1b[5;5H", g("a=T,f=24,s=25,v=45", RED * 25 * 45))
@@ -181,6 +204,11 @@ def test_an_id_and_a_number_together_are_an_error():
         ("a=T,f=7,s=1,v=1,i=1", RED, "EINVAL"),
         ("a=T,f=24,s=1,v=1,o=x,i=1", RED, "EINVAL"),
         ("a=T,f=24,s=1,v=1,o=z,i=1", RED, "EINVAL"),  # not deflated
+        ("a=T,f=24,s=1,v=1,i=1", RED * 5, "EFBIG"),  # more than 10 bytes past its size
+        ("a=T,f=24,s=1,v=1,o=z,i=1", zlib.compress(RED * 2), "EINVAL"),  # inflating to more than its size
+        ("a=T,f=24,s=2,v=1,o=z,i=1", zlib.compress(RED), "EINVAL"),  # or less, which is not ENODATA
+        ("a=T,f=100,S=400000001,i=1", b"x", "EINVAL"),  # a PNG past kitty's MAX_DATA_SZ
+        ("a=T,f=100,s=10001,i=1", b"x", "EINVAL"),  # too wide, whatever its format
         ("a=T,f=100,i=1", b"not a png", "EBADPNG"),
     ],
 )

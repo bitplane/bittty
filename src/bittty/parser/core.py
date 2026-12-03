@@ -246,9 +246,11 @@ class Parser:
 
                     # Hot one-shot tokens: dispatch inline and stay in this
                     # finditer pass (no mode transition, no scanner restart).
+                    # Each token is used up before it is acted on, so a handler that fails
+                    # loses its own sequence and nothing after it.
                     if kind == "text":
-                        print_text(m.group())
                         self.pos = end
+                        print_text(m.group())
                         continue
                     if kind == "csi_seq":
                         raw = m.group()
@@ -258,16 +260,16 @@ class Parser:
                             entry = (registry.get(op.name, handle), op)
                             if len(csi_memo) < 4096:  # bounded like the parse cache
                                 csi_memo[raw] = entry
+                        self.pos = end
                         entry[0](entry[1])
                         printed.last_printed_char = None
-                        self.pos = end
                         if self.vt52:  # DECANM reset: the rest is VT52
                             break
                         continue
                     if kind == "crlf":
+                        self.pos = end
                         crlf_h(_CRLF_OP)
                         printed.last_printed_char = None
-                        self.pos = end
                         continue
 
                     if kind in PAIRED or (kind == "title" and self.screen_titles):
@@ -280,8 +282,8 @@ class Parser:
                         break
 
                     # Standalone controls/minis
-                    self.dispatch(kind, m.group())
                     self.pos = end
+                    self.dispatch(kind, m.group())
 
                 # if we entered a mode, handle it now
                 if self.mode is None:
@@ -310,10 +312,10 @@ class Parser:
                     continue
                 # dispatch full sequence from introducer to final
                 raw = self.buffer[self._seq_start : end]
-                self.emit(parse_csi_operation(raw) or Operation("CSI", raw=raw))
-                printed.last_printed_char = None
                 self.pos = end
                 self.mode = None
+                self.emit(parse_csi_operation(raw) or Operation("CSI", raw=raw))
+                printed.last_printed_char = None
                 continue
 
             # Linux console fixed-length palette forms hijack the OSC introducer but carry no
@@ -326,13 +328,13 @@ class Parser:
                     if end > len(self.buffer):
                         break  # ESC ] P + 7 hex not all here yet — wait for the next chunk
                     raw = self.buffer[self._seq_start : end]
+                    self.pos = end
+                    self.mode = None
                     if head == "P":
                         self.emit(Operation("LINUX_PALETTE_SET", (self.buffer[start + 1 : end],), raw))
                     else:
                         self.emit(Operation("LINUX_PALETTE_RESET", (), raw))
                     printed.last_printed_char = None
-                    self.pos = end
-                    self.mode = None
                     continue
 
             if self._hooking and self._hook():
@@ -360,12 +362,11 @@ class Parser:
                 self.mode = None
                 continue
             # include from starter to ST/BEL
+            mode, self.mode, self.pos = self.mode, None, end
             if not self._discarding_string and end - self._seq_start <= self.max_string_size:
                 content = self.buffer[self._payload_start() : m.start()]
-                self.emit(_STRING_OPERATIONS[self.mode](content, self.buffer[self._seq_start : end]))
+                self.emit(_STRING_OPERATIONS[mode](content, self.buffer[self._seq_start : end]))
             printed.last_printed_char = None
-            self.pos = end
-            self.mode = None
             # loop to handle next token immediately
 
         self._compact()
@@ -380,8 +381,9 @@ class Parser:
         self._hooking = False
         operation = hook(header, self.buffer[self._seq_start : header.end()])
         if operation is not None:
-            self._stream = self._registry.get(operation.name, self._handle)(operation) or _IGNORED
             self.pos = self._scan_from = header.end()
+            self._stream = _IGNORED  # the string's data goes nowhere if the handler fails
+            self._stream = self._registry.get(operation.name, self._handle)(operation) or _IGNORED
         return False
 
     def _put(self) -> bool:
@@ -389,15 +391,18 @@ class Parser:
         buffer, stream = self.buffer, self._stream
         m = STR_TERM_RE.search(buffer, self._scan_from)
         stop = m.start() if m else len(buffer) - buffer.endswith("\x1b")  # ESC may begin ST
-        if stop > self._scan_from:
-            stream.put(buffer[self._scan_from : stop])
+        data = buffer[self._scan_from : stop]
         if m is None:
             self.pos = self._scan_from = stop
+            if data:
+                stream.put(data)
             return True
         cancelled = m.lastgroup in ("cancel", "esc")
         self.pos = m.start() if m.lastgroup == "esc" else m.end()  # an ESC begins the next sequence
         self.mode, self._stream = None, None
         self._printed.last_printed_char = None
+        if data:
+            stream.put(data)
         stream.unhook(cancelled)
         return False
 

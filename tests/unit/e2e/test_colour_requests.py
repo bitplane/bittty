@@ -56,6 +56,13 @@ def test_osc_104_stops_at_what_is_not_a_number():
     assert board.palette.colors[3] == (0x33, 0x33, 0x33)
 
 
+@pytest.mark.parametrize("data", [" ", " 1", "1 "])
+def test_osc_104_with_data_resets_only_what_starts_with_a_number_and_ends_at_a_semicolon(data):
+    """xterm 407 (ResetAnsiColorRequest): data resets nothing unless it is numbers; a space is not none."""
+    board, _ = _run(OSC + "4;1;#111111" + BEL, OSC + f"104;{data}" + BEL)
+    assert board.palette.colors[1] == (0x11, 0x11, 0x11)
+
+
 def test_osc_106_is_osc_6():
     board, _ = _run(OSC + "106;1;1" + BEL)
     assert board.palette.enabled["underline"] is True

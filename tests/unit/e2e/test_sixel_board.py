@@ -167,6 +167,13 @@ def test_writing_and_erasing_take_cells_out_of_the_image(after, erased):
     assert _erased(board) == {(1, frozenset(erased)), (2, frozenset(erased))}  # the same on both rows
 
 
+def test_text_in_insert_mode_takes_out_what_inserting_does():
+    """xterm's insert mode is ICH, then the text written over the cells it opened."""
+    inserted = _erased(_image_board("\x1b[2;2H\x1b[@"))
+    assert inserted == {(1, frozenset({(0, 0), (1, 0)})), (2, frozenset({(0, 0), (1, 0)}))}  # its first row
+    assert _erased(_image_board("\x1b[2;2H\x1b[4hX")) == inserted
+
+
 def test_erasing_all_of_it_takes_the_image_away():
     assert _placements(_image_board("\x1b[2J")) == []
     assert _placements(_image_board("\x1b[2;2HABCD\x1b[3;2HABCD")) == []

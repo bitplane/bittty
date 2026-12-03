@@ -20,6 +20,7 @@ import time
 from dataclasses import replace
 
 from ..caps import MODE_STATES, TerminalCaps
+from ..palette import parse_color_spec
 
 # The replies to the startup queries, which are consumed wherever they arrive: here during
 # the handshake, and in the stdio terminal's input after it (a late or repeated answer).
@@ -37,7 +38,6 @@ REPLIES = {
 REPLY = re.compile("|".join(REPLIES.values()))
 _COLOUR, _CELL, _WINDOW, _SCREEN, _CPR, _GRAPHEME_MODE, _KEYBOARD, _SCHEME, _DA1 = map(re.compile, REPLIES.values())
 _ROLES = {"10": "foreground", "11": "background", "12": "cursor"}
-_RGB = re.compile(r"rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)")
 # Only the replies are consumed. Other bytes (including partial UTF-8 after the final DA)
 # belong to the input decoder unchanged, and a paste is not searched for replies.
 _PROBE_PARTS = re.compile(rb"\x1b\[20[01]~|" + REPLY.pattern.encode())
@@ -90,11 +90,6 @@ def color_depth_from_env(env) -> str:
     return "16"
 
 
-def _high_byte(hex_channel: str) -> int:
-    """The 8-bit value of a terminal colour channel reported as 1-4 hex digits."""
-    return int(hex_channel[:2].ljust(2, "0"), 16)
-
-
 def _cursor_delta(positions: list[tuple[int, int]], offset: int) -> int | None:
     """Measured cursor advance for one before/after CPR pair."""
     if len(positions) < offset + 2:
@@ -106,12 +101,13 @@ def _cursor_delta(positions: list[tuple[int, int]], offset: int) -> int | None:
 
 
 def parse_colours(buf: str) -> tuple[tuple[int | str, tuple[int, int, int]], ...]:
-    """The colours in replies to COLOUR_QUERY: (entry or role, RGB) pairs, as TerminalCaps.colours has them."""
+    """The colours in replies to COLOUR_QUERY: (entry or role, RGB) pairs, as TerminalCaps.colours has them,
+    read as the palette reads X11's colour specs."""
     colours = []
     for m in _COLOUR.finditer(buf):
-        if (rgb := _RGB.fullmatch(m.group(2))) is not None:
+        if (rgb := parse_color_spec(m.group(2))) is not None:
             key = int(m.group(1)[2:]) if m.group(1).startswith("4;") else _ROLES[m.group(1)]
-            colours.append((key, (_high_byte(rgb.group(1)), _high_byte(rgb.group(2)), _high_byte(rgb.group(3)))))
+            colours.append((key, rgb))
     return tuple(colours)
 
 

@@ -321,8 +321,10 @@ class Video:
 
     def _uncover(self, y: int, left: int, right: int) -> None:
         """Take cells [left, right) of row y out of the images on them: on a VT340 text and
-        graphics share one bitmap, so whatever sets a cell replaces its pixels (xterm 407 does
-        the same, for text and every erase). An image on a layer of its own is left alone.
+        graphics share one bitmap, so whatever sets a cell replaces its pixels. xterm 407 shows
+        the same: text, ED and the rectangle erases take the image's pixels; EL, ECH, ICH and DCH
+        only clear (or, with text on the row, slide) the window's, so a redraw brings them back.
+        An image on a layer of its own is left alone.
         Sized text on any of them goes whole, its other cells blanked (kitty)."""
         for band in self.bands[y]:
             placement = band.placement
@@ -634,8 +636,12 @@ class Video:
             self._insert_cells(x, y, cells, style, limit)
 
     def _insert_cells(self, x: int, y: int, cells: list[Cell], style: Style, limit: int) -> None:
-        """Insert cells at x, pushing what is there right and off the end at `limit`."""
-        lifted = self._lift_sized(y, x, limit, len(cells)) if self.bands[y] else ()
+        """Insert cells at x, pushing what is there right and off the end at `limit`, taking the
+        cells it shifts out of the images under them as ICH does (xterm's insert mode is ICH)."""
+        lifted = ()
+        if self.bands[y]:
+            lifted = self._lift_sized(y, x, limit, len(cells))
+            self._uncover(y, x, limit)
         row = self.grid[y]
         if row[x][1] == CONTINUATION:
             self._clear_glyph(row, x, style)

@@ -53,7 +53,7 @@ class PaletteDevice(Device):
             "OSC_SET_PALETTE": lambda op: self._change_colours(op.args[0], 0, 4),
             "OSC_DYNAMIC_COLOR": lambda op: self.dynamic_colors(*op.args),
             "OSC_RESET_DYNAMIC_COLOR": lambda op: self.reset_dynamic_color(op.args[0]),
-            "OSC_RESET_PALETTE": lambda op: self._reset_colours(op.args[0].strip(), 0),
+            "OSC_RESET_PALETTE": lambda op: self._reset_colours(op.args[0], 0),
             "LINUX_PALETTE_SET": self.set_linux_palette,
             "LINUX_PALETTE_RESET": lambda op: self.reset(),
             "XTPUSHCOLORS": lambda op: self.push_colors(),

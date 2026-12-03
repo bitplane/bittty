@@ -31,6 +31,8 @@ CHARACTER_KEYS = frozenset("atode")  # the keys whose values are one character, 
 SIGNED_KEYS = frozenset("zHV")  # the keys whose numbers may be negative
 _FORMATS = frozenset((8, 16, 24, 32))  # a pixel's bits: an index, with alpha, RGB, RGBA
 FILE_ERROR = ("EBADF", "Failed to read image file")  # one answer for every file, so none tells of another
+MAX_DATA = 400_000_000  # kitty's MAX_DATA_SZ: the most a PNG's data may come to
+PNG_INFLATED = 102_400  # what kitty inflates a PNG to when S does not say
 
 
 class GraphicsError(Exception):
@@ -194,6 +196,30 @@ def parse_controls(text: str) -> dict[str, int | str] | None:
     return controls
 
 
+def room(controls: dict[str, int | str]) -> int:
+    """How much data a transmission may carry (kitty's load_image_data): a PNG's grows to
+    MAX_DATA; pixels have room for their size and 10 bytes more, or 1024 compressed. A header
+    kitty refuses before any data arrives (handle_add_command, initialize_load_data) is a
+    GraphicsError."""
+    width, height, form = controls.get("s", 0), controls.get("v", 0), controls.get("f", 32)
+    if width > MAX_SIDE or height > MAX_SIDE:
+        raise GraphicsError("EINVAL", f"Image too large, width or height greater than {MAX_SIDE}")
+    if form == 100:
+        if controls.get("S", 0) > MAX_DATA:
+            raise GraphicsError("EINVAL", "PNG data size too large")
+        return MAX_DATA
+    if form not in _FORMATS:
+        raise GraphicsError("EINVAL", f"Unknown image format: {form}")
+    if not width or not height:
+        raise GraphicsError("EINVAL", "Zero width/height not allowed")
+    return width * height * form // 8 + (1024 if "o" in controls else 10)
+
+
+def decoded_size(payload: str) -> int:
+    """How many bytes a base64 payload holds."""
+    return len(payload.rstrip("=")) * 3 // 4
+
+
 def load(controls: dict[str, int | str], payload: str, table: Sequence[RGB]) -> Image:
     """The image a transmission's control data and base64 payload describe, or a GraphicsError.
     Indexed colour (f=8, f=16) is painted from `table`, the palette's (`PaletteDevice.table`)."""
@@ -202,32 +228,26 @@ def load(controls: dict[str, int | str], payload: str, table: Sequence[RGB]) -> 
         raise GraphicsError(*FILE_ERROR)  # a file or shared memory: the board has no filesystem
     if medium != "d":
         raise GraphicsError("EINVAL", f"Unknown transmission type: {medium}")
+    most = room(controls)
     try:
         data = base64.b64decode(payload + "=" * (-len(payload) % 4))
     except binascii.Error as error:
         raise GraphicsError("EINVAL", f"Invalid base64 payload: {error}") from None
+    if len(data) > most:
+        raise GraphicsError("EFBIG", "Too much data")
+    form = controls.get("f", 32)
+    width, height = controls.get("s", 0), controls.get("v", 0)
+    size = (controls.get("S") or PNG_INFLATED) if form == 100 else width * height * form // 8
     compression = controls.get("o")
     if compression == "z":
-        try:
-            data = zlib.decompress(data)
-        except zlib.error as error:
-            raise GraphicsError("EINVAL", f"Failed to inflate image data with error: {error}") from None
+        data = _inflate(data, size)
     elif compression is not None:
         raise GraphicsError("EINVAL", f"Unknown image compression: {compression}")
-    form = controls.get("f", 32)
     if form == 100:
         try:
             return Image(*decode_png(data))
         except ValueError as error:
             raise GraphicsError("EBADPNG", str(error)) from None
-    if form not in _FORMATS:
-        raise GraphicsError("EINVAL", f"Unknown image format: {form}")
-    width, height = controls.get("s", 0), controls.get("v", 0)
-    if not width or not height:
-        raise GraphicsError("EINVAL", "Zero width/height not allowed")
-    if width > MAX_SIDE or height > MAX_SIDE:
-        raise GraphicsError("EINVAL", f"Image too large, width or height greater than {MAX_SIDE}")
-    size = width * height * form // 8
     if len(data) < size:
         raise GraphicsError("ENODATA", f"Insufficient image data: {len(data)} < {size}")
     data = data[:size]
@@ -236,6 +256,20 @@ def load(controls: dict[str, int | str], payload: str, table: Sequence[RGB]) -> 
     if form == 16:
         return Image.painted(width, height, data[0::2], table, data[1::2])
     return Image(width, height, data if form == 32 else _opaque(data, width * height))
+
+
+def _inflate(data: bytes, size: int) -> bytes:
+    """Inflate into exactly `size` bytes, as kitty's inflate_zlib does: no more is read out."""
+    inflater = zlib.decompressobj()
+    try:
+        data = inflater.decompress(data, size)
+    except zlib.error as error:
+        raise GraphicsError("EINVAL", f"Failed to inflate image data with error: {error}") from None
+    if not inflater.eof:  # more than fits, or cut short
+        raise GraphicsError("EINVAL", "Failed to inflate image data with error: Z_BUF_ERROR")
+    if len(data) != size:
+        raise GraphicsError("EINVAL", "Image data size post inflation does not match expected size")
+    return data
 
 
 def _opaque(rgb: bytes, pixels: int) -> bytes:
