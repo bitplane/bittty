@@ -289,7 +289,7 @@ class ConsoleDevice(Device):
         """OSC 50 — set the font, or answer a query (data == '?') with the current one."""
         data = operation.args[0]
         if data == "?":
-            self.board.reply(f"\x1b]50;{self.font}\x07")
+            self.board.answer_osc(operation, f"50;{self.font}")
         else:
             self.font = data
             self.board.present(FontChanged(data))
@@ -300,7 +300,7 @@ class ConsoleDevice(Device):
         sel = selection or "c"
         if payload == "?":
             encoded = base64.b64encode(self.clipboard.get(sel, "").encode()).decode("ascii")
-            self.board.reply(f"\x1b]52;{sel};{encoded}\x07")
+            self.board.answer_osc(operation, f"52;{sel};{encoded}")
             return
         try:
             self.clipboard[sel] = base64.b64decode(payload).decode("utf-8", errors="replace")

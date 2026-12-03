@@ -47,6 +47,7 @@ from .title import TitleDevice
 logger = logging.getLogger(__name__)
 
 _ESC_FE = re.compile(rb"\x1b([\x40-\x5f])")  # ESC Fe: the 7-bit spelling of a C1 control
+_ST = "\x1b\\"  # String Terminator, 7-bit
 
 
 def _as_c1(match: re.Match) -> bytes:
@@ -195,6 +196,12 @@ class Board:
             self.host.write_bytes(_ESC_FE.sub(_as_c1, text.encode()), flush=True)
         else:
             self.host.write(text, flush=True)
+
+    def answer_osc(self, request: Operation, body: str) -> None:
+        """Answer an OSC request with OSC body, ended with BEL if the request was and the model
+        answers so, else with ST."""
+        bel = self.model.osc_answer_ends_as_asked and request.raw.endswith(constants.BEL)
+        self.reply(f"\x1b]{body}" + (constants.BEL if bel else _ST))
 
     @property
     def cell_px(self) -> tuple[int, int]:

@@ -115,3 +115,19 @@ def test_kitty_answers_unknown_keys_in_base64():
 def test_osc_21_is_kittys(model):
     _, wire = _kitty("foreground=?", model=model)
     assert wire.data == []
+
+
+ST = "\x1b\\"
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["4;1;?", "5;0;?", "10;?", "11;?;?", "50;?", "52;c;?"],
+)
+@pytest.mark.parametrize(("model", "ending"), [(XTERM, None), (KITTY, ST)])
+def test_an_osc_answer_ends_as_its_request_did(query, model, ending):
+    """xterm 407, rxvt-unicode and VTE answer in the request's terminator, BEL or ST; kitty
+    always ends with ST (screen.c, get_prefix_and_suffix_for_escape_code)."""
+    for asked in (BEL, ST):
+        _, wire = _run(OSC + query + asked, model=model)
+        assert wire.data and all(reply.endswith(ending or asked) for reply in wire.data)

@@ -49,8 +49,8 @@ class PaletteDevice(Device):
             # OSC 4 ; n ; spec [; n ; spec ...]: set or (spec == '?') query colours, the table's and
             # xterm's special colours from 256. OSC 5 the special colours alone, 0 bold, 1 underline,
             # 2 blink, 3 reverse, 4 italic. OSC 104 resets all colours, or just those listed.
-            "OSC_SET_PALETTE": lambda op: self._change_colours(op.args[0], 0, 4),
-            "OSC_DYNAMIC_COLOR": lambda op: self.dynamic_colors(*op.args),
+            "OSC_SET_PALETTE": lambda op: self._change_colours(op, 0, 4),
+            "OSC_DYNAMIC_COLOR": self.dynamic_colors,
             "OSC_RESET_DYNAMIC_COLOR": lambda op: self.reset_dynamic_color(op.args[0]),
             "OSC_RESET_PALETTE": lambda op: self._reset_colours(op.args[0], 0),
             "LINUX_PALETTE_SET": self.set_linux_palette,
@@ -58,7 +58,7 @@ class PaletteDevice(Device):
             "XTPUSHCOLORS": lambda op: [self.push_colors(slot) for slot in op.args[0] or (None,)],
             "XTPOPCOLORS": lambda op: [self.pop_colors(slot) for slot in op.args[0] or (None,)],
             "XTREPORTCOLORS": lambda op: self.board.reply(f"\x1b[?{self.depth};{self.deepest}#Q"),
-            "OSC_SPECIAL_COLOR": lambda op: self._change_colours(op.args[0], 256, 5),
+            "OSC_SPECIAL_COLOR": lambda op: self._change_colours(op, 256, 5),
             "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
             "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_colours(op.args[0], 256),
         }
@@ -202,17 +202,17 @@ class PaletteDevice(Device):
         elif SPECIAL_ROLES[number - 256] == "bold" and self._defaults.bold is not None:
             self.roles["bold"] = self._defaults.bold
 
-    def _change_colours(self, data: str, first: int, opcode: int) -> None:
+    def _change_colours(self, operation: Operation, first: int, opcode: int) -> None:
         """OSC 4 (first 0) and OSC 5 (first 256): number ; spec pairs, each setting the colour, or
         with ? asking for it. As xterm 407 does, the first number out of range, or spec it cannot
         read, ends them."""
-        fields = data.split(";")
+        fields = operation.args[0].split(";")
         for field, spec in zip(fields[::2], fields[1::2]):
             number = _atoi(field)  # as xterm reads it: OSC 4 ; x ; spec sets entry 0
             if not 0 <= number < self._COLOURS - first:
                 return
             if spec == "?":
-                self._respond(f"{opcode};{number};{format_rgb(self._get(number + first))}")
+                self.board.answer_osc(operation, f"{opcode};{number};{format_rgb(self._get(number + first))}")
                 continue
             rgb = parse_color_spec(spec)
             if rgb is None:
@@ -254,12 +254,13 @@ class PaletteDevice(Device):
             if which < len(SPECIAL_ROLES):
                 self.enabled[SPECIAL_ROLES[which]] = value != 0
 
-    def dynamic_colors(self, number: int, data: str) -> None:
+    def dynamic_colors(self, operation: Operation) -> None:
         """OSC 10-19 — set, or (spec == '?') query, dynamic colour number and the ones after it."""
-        for number, spec in zip(range(number, 20), data.split(";")):
+        first, data = operation.args
+        for number, spec in zip(range(first, 20), data.split(";")):
             role = DYNAMIC_COLORS[number]
             if spec == "?":
-                self._respond(f"{number};{format_rgb(self.colour(role))}")
+                self.board.answer_osc(operation, f"{number};{format_rgb(self.colour(role))}")
                 continue
             rgb = parse_color_spec(spec)
             if rgb is not None:
@@ -297,9 +298,6 @@ class PaletteDevice(Device):
             self.roles[slot] = rgb
         elif isinstance(slot, int) and 0 <= slot < 256:
             self.colors[slot] = rgb
-
-    def _respond(self, body: str) -> None:
-        self.board.reply(f"\x1b]{body}\x07")
 
     # kitty's names for the roles OSC 21 sets and asks about.
     _KITTY_ROLES = {

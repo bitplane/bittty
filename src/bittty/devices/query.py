@@ -144,8 +144,7 @@ class QueryDevice(Device):
         Ended as the request was."""
         if bool(operation.args[0]) == (number == 60):
             return
-        ending = "\x07" if operation.raw.endswith("\x07") else "\x1b\\"
-        self.board.reply(f"\x1b]{number}{';' if ops else ''}{ops}{ending}")
+        self.board.answer_osc(operation, f"{number};{ops}" if ops else str(number))
 
     def report_version(self, operation: Operation) -> None:
         """XTVERSION (CSI > q) — reply DCS > | name version ST."""

@@ -415,6 +415,8 @@ class Model:
     control_capabilities: frozenset[str] = EDITING
     # DEC hardware uses 0 for a valid DECRQSS request; modern emulators use 1.
     decrqss_valid_is_one: bool = True
+    # xterm, rxvt-unicode and VTE end an OSC answer as its request ended, BEL or ST; kitty always with ST.
+    osc_answer_ends_as_asked: bool = True
     udk_capacity: int = 4096  # byte budget for downloaded function-key strings
     # DECSSDT at power-on and RIS (0 none, 1 indicator); the status line needs DEC_STATUS_LINE.
     status_line_type: int = 0
@@ -827,6 +829,7 @@ KITTY = Model(
     ),  # legacy text keys: Alt sends ESC; combining characters always join, though 2027 is unknown
     kitty_graphics=KittyGraphics(),
     colours_from_venue=True,
+    osc_answer_ends_as_asked=False,
 )
 
 DEFAULT = BITTTY
