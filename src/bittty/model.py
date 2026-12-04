@@ -10,9 +10,11 @@ it reports but the host cannot change.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .charsets import LINUX_GRAPHICS, RXVT_SPECIAL_GRAPHICS
 from .devices.modes import (
     AMBIGUOUS_WIDTH,
     CONTOUR_PALETTE_UPDATES,
@@ -50,6 +52,7 @@ from .devices.modes import (
     DECSCNM,
     DECSDM,
     DECTCEM,
+    DECTEK,
     DECVCCM,
     DECXRLM,
     EBM,
@@ -166,6 +169,7 @@ from .options import (
     FRESH_LINE,
     KITTY_NOTIFICATIONS,
     KITTY_SCROLLBACK,
+    KITTY_TERMINFO,
     SYNC_UPDATE_DCS,
     KITTY_POINTER_SHAPES,
     KITTY_TEXT_SIZING,
@@ -177,10 +181,12 @@ from .options import (
     VT100_LINE_REPORT,
     VT510_COMM_PORTS,
     VT510_PRINTER_PORT,
+    VTE_TERMCAP,
     XTERM_EXTRAS,
     XTERM_MODIFY_KEYS,
     XTERM_PASTE,
     XTERM_PRINTER_PIPE,
+    XTERM_TERMCAP,
     Option,
     PrinterCapabilities,
 )
@@ -208,7 +214,7 @@ VT510_MODES = VT420_MODES | {
 # xterm as Debian builds it (xterm 407): no HP or SCO function keys, and no DECNCSM.
 XTERM_MODES = XTERM_CHROME_RESOURCES | frozenset({
     KAM, IRM, SRM, LNM, DECCKM, DECANM, XTERM_DECCOLM, DECSCLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10,
-    XTERM_CURSOR_BLINK, DECTCEM, XTERM_ALLOW_COLUMN, XTERM_MORE_FIX, DECNRCM, XTERM_MARGIN_BELL, XTERM_REVERSE_WRAP,
+    XTERM_CURSOR_BLINK, DECTCEM, DECTEK, XTERM_ALLOW_COLUMN, XTERM_MORE_FIX, DECNRCM, XTERM_MARGIN_BELL, XTERM_REVERSE_WRAP,
     XTERM_ALT_SCREEN_47, DECNKM, DECBKM, DECLRMM, XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_FOCUS,
     XTERM_MOUSE_UTF8, XTERM_MOUSE_SGR, XTERM_ALTERNATE_SCROLL, URXVT_MOUSE, XTERM_MOUSE_SGR_PIXELS,
     XTERM_EIGHT_BIT_INPUT, XTERM_SPECIAL_MODIFIERS, XTERM_META_ESCAPE, XTERM_DELETE, XTERM_ALT_ESCAPE,
@@ -230,7 +236,7 @@ SCREEN_MODES = frozenset({
 TMUX_MODES = frozenset({
     IRM, DECCKM, TMUX_DECCOLM, DECOM, DECAWM, XTERM_CURSOR_BLINK, DECTCEM, XTERM_ALT_SCREEN_47, XTERM_MOUSE_NORMAL,
     XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_FOCUS, XTERM_MOUSE_UTF8, XTERM_MOUSE_SGR, XTERM_ALT_SCREEN_1047,
-    XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE, SYNC_OUTPUT,
+    XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE, SYNC_OUTPUT, CONTOUR_PALETTE_UPDATES,
 })  # fmt: skip
 
 URXVT_MODES = frozenset({
@@ -401,6 +407,10 @@ class Model:
     palette: PaletteDefaults = field(default=XTERM_PALETTE)
     # Charset designators this terminal recognises for SCS; None means "all".
     charsets: frozenset[str] | None = None
+    # Sets this terminal draws its own way, by designator, in place of bittty's (charsets.CHARSETS).
+    own_charsets: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    # G0-G3 at power-on and reset, and what DECRC restores unsaved.
+    power_on_g_sets: tuple[str, str, str, str] = ("B", "B", "B", "B")
     # Informational colour depth: "monochrome", "16", "256", or "truecolor".
     color_depth: str = "truecolor"
     # How this terminal encodes function keys and keyboard modifiers.
@@ -501,7 +511,7 @@ XTERM = Model(
     | frozenset(
         {DEC_KEYBOARD_LEDS, DEC_USER_KEYS, XTERM_MODIFY_KEYS, XTERM_EXTRAS, DEC_DISPLAYED_EXTENT, DEC_EXTENDED_CPR}
         | {DEC_COMM_REPORTS, DEC_SCREEN_LINES}
-        | {XTERM_PASTE}
+        | {XTERM_PASTE, XTERM_TERMCAP}
     ),
     modes=Repertoire(
         XTERM_MODES,
@@ -564,6 +574,7 @@ BITTTY = Model(
             KITTY_SCROLLBACK,
             SYNC_UPDATE_DCS,
             FOOT_WINDOW,
+            XTERM_TERMCAP,
         }
     ),
     modes=Repertoire(
@@ -750,7 +761,9 @@ LINUX = Model(
     da1_response="\033[?6c",  # the linux console identifies as a VT102
     da2_response=None,
     da3_response=None,
-    charsets=frozenset({"B", "A", "0", "U"}),
+    charsets=frozenset({"B", "0", "U"}),  # vt.c, vc_setGx; K, the user's map, is not here
+    own_charsets={"0": LINUX_GRAPHICS},
+    power_on_g_sets=("B", "0", "B", "B"),  # reset_terminal: G1 draws lines, so a bare SO does
     color_depth="16",  # vt.c brings 256 colours and RGB down to the 8 hues and the intensity bit
     palette=VGA_PALETTE,
     keymap=LINUX_KEYMAP,
@@ -776,11 +789,12 @@ SCREEN = Model(
     colours_from_venue=True,
 )
 
-# tmux — live-verified against a running tmux: DA1 ?1;2;4c (VT100+AVO, and it advertises
-# sixel — code 4 — for whatever it fronts), DA2 type 84 = 'T'. Shares screen's keymap.
+# tmux as built by default (input.c): DA1 ?1;2c, a VT100 with AVO. One configured with images
+# (--enable-sixel, as Debian builds it) adds 4 and decodes sixel itself; this model has no sixel.
+# DA2 type 84 = 'T'. Shares screen's keymap.
 TMUX = Model(
     name="tmux",
-    da1_response="\033[?1;2;4c",
+    da1_response="\033[?1;2c",
     da2_response="\033[>84;0;0c",
     da3_response=None,
     color_depth="256",
@@ -801,6 +815,7 @@ URXVT = Model(
     da2_response="\033[>85;0;0c",
     da3_response=None,
     modes=Repertoire(URXVT_MODES),
+    own_charsets={"0": RXVT_SPECIAL_GRAPHICS},
     color_depth="256",
     keymap=URXVT_KEYMAP,
     colours_from_venue=True,
@@ -816,6 +831,7 @@ GNOME = Model(
     da2_response="\033[>61;8400;1c",
     da3_response=None,
     modes=Repertoire(VTE_MODES),
+    control_capabilities=EDITING | {VTE_TERMCAP},
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
     reflows=True,
@@ -835,7 +851,7 @@ KITTY = Model(
     keymap=XTERM_KEYMAP,
     control_capabilities=EDITING
     | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES, KITTY_NOTIFICATIONS, KITTY_TEXT_SIZING}
-    | {KITTY_COLOURS, KITTY_SCROLLBACK, SYNC_UPDATE_DCS},
+    | {KITTY_COLOURS, KITTY_SCROLLBACK, SYNC_UPDATE_DCS, KITTY_TERMINFO},
     reflows=True,
     modes=Repertoire(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE, GRAPHEME_CLUSTERING})

@@ -3,7 +3,8 @@
 from bittty.image import Band, Image, Placement
 from bittty.style import Color, Style
 from bittty.terminals import StdioTerminal
-from bittty.terminals.raster import HALF_BLOCKS, SPACES, composite, rasterize
+from bittty.tek import SHORT_DASHED, Lettering, Vector
+from bittty.terminals.raster import HALF_BLOCKS, SPACES, Tube, composite, rasterize
 from bittty.video import CONTINUATION, Video, WideHead
 
 RED, BLUE, CLEAR = (255, 0, 0, 255), (0, 0, 255, 255), (0, 0, 0, 0)
@@ -124,3 +125,49 @@ def test_text_takes_cells_only_from_an_image_in_its_plane():
     page.set(0, 0, "abcd")
     [(band)] = page.bands[0]  # the image in the text's plane went with its cells; the layer stayed
     assert band.placement is layer
+
+
+def _tube(drawn, columns=8, rows=4, tube=None):
+    tube = tube or Tube(columns, rows, HALF_BLOCKS)
+    return ["".join(char for _, char in row) for row in tube.cells(drawn)], tube
+
+
+def test_the_tube_draws_its_vectors_in_glyph_pixels_over_the_whole_venue():
+    rows, _ = _tube([Vector(0, 3071, 4095, 3071)])  # along the top
+    assert rows == ["▀" * 8, " " * 8, " " * 8, " " * 8]
+    rows, _ = _tube([Vector(0, 0, 0, 3071)])  # up the left
+    assert [row[0] for row in rows] == ["█"] * 4 and all(row[1:] == " " * 7 for row in rows)
+
+
+def test_a_dashed_vector_has_gaps_and_a_point_is_a_dot():
+    rows, _ = _tube([Vector(0, 3071, 4095, 3071, SHORT_DASHED)], columns=16)
+    assert rows[0] == "▀▀▀▀    ▀▀▀▀    "
+    rows, _ = _tube([Vector(2048, 0, 2048, 0)])
+    assert rows[3] == "    ▄   "
+
+
+def test_lettering_is_text_in_the_cells_it_falls_in():
+    rows, _ = _tube([Vector(0, 3071, 4095, 3071), Lettering(1024, 1600, 0, "Hi")])
+    assert rows[:2] == ["▀▀▀▀▀▀▀▀", "  Hi    "]
+
+
+def test_the_tube_draws_what_is_new_and_starts_again_after_a_page():
+    drawn = [Lettering(0, 0, 0, "A")]
+    _, tube = _tube(drawn)
+    drawn.append(Vector(0, 3071, 4095, 3071))
+    assert _tube(drawn, tube=tube)[0][0] == "▀" * 8
+    drawn[:] = [Lettering(0, 0, 0, "B")]  # PAGE, then a letter
+    rows, _ = _tube(drawn, tube=tube)
+    assert rows == [" " * 8, " " * 8, " " * 8, "B       "]
+
+
+def test_the_terminal_shows_the_tube_while_the_4014_has_the_output(capsys):
+    display = StdioTerminal()
+    display.board.feed_host_data(b"text\x1b[?38hPLOT")
+    capsys.readouterr()
+    display.render_screen()
+    shown = capsys.readouterr().out
+    assert "PLOT" in shown and "text" not in shown
+    display.board.feed_host_data(b"\x1b\x03")
+    display.render_screen()
+    assert "text" in capsys.readouterr().out

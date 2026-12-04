@@ -1,6 +1,9 @@
 """Regression tests for the Tier-0 correctness bugs."""
 
+import pytest
+
 from bittty import Board
+from bittty.model import XTERM
 
 
 def _term():
@@ -23,6 +26,22 @@ def test_origin_mode_makes_cup_relative_to_the_scroll_region():
     parser.feed("\x1b[?6l")
     parser.feed("\x1b[1;1H")
     assert (board.cursor.x, board.cursor.y) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("sequence", "home"),
+    [
+        ("\x1b[?6h", (0, 2)),  # set: the top left of the scroll region
+        ("\x1b[?6h\x1b[4;4H\x1b[?6l", (0, 0)),  # reset: the top left of the screen
+        ("\x1b[?69h\x1b[4;10s\x1b[?6h", (3, 2)),  # and of the left and right margins
+        ("\x1b[?6h\x1b[?6s\x1b[?6l\x1b[8;8H\x1b[?6r", (0, 2)),  # XTRESTORE sets it again
+    ],
+)
+def test_changing_origin_mode_homes_the_cursor(sequence, home):
+    """xterm's charproc.c: setting, resetting or restoring DECOM calls CursorSet(0, 0)."""
+    board = Board(width=20, height=10, model=XTERM)
+    board.feed_host_data(b"\x1b[3;6r\x1b[8;8H" + sequence.encode())
+    assert (board.cursor.x, board.cursor.y) == home
 
 
 def test_decaln_fills_the_screen_and_does_not_leak_an_eight():

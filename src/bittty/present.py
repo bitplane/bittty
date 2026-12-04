@@ -169,6 +169,15 @@ class KeyboardLockChanged:
 
 
 @dataclass(frozen=True)
+class TekModeChanged:
+    """The Tektronix 4014 (mode 38) took the child's output, or gave it back (ESC ETX); and whether
+    its crosshair is up, waiting for a key (GIN). What it drew is the board's `tek.drawn`."""
+
+    active: bool
+    crosshair: bool = False
+
+
+@dataclass(frozen=True)
 class ProgrammableLedsChanged:
     """The keyboard's programmable LEDs changed (DECLL on the VT100's L1-L4 and the VT102's L1),
     lights the host turns on and off to mean what it likes."""
@@ -354,6 +363,7 @@ PresentEvent = (
     | KeyboardLockChanged
     | KeyboardIndicatorChanged
     | ProgrammableLedsChanged
+    | TekModeChanged
     | AppIdChanged
     | WindowStateChanged
     | ConsoleRequest

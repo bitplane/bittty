@@ -103,5 +103,5 @@ def test_decaupss_assigns_96_character_sets(assignment, text, reply):
 
 @pytest.mark.parametrize("model", [VT220, LINUX])
 def test_terminals_without_96_character_sets_ignore_them(model):
-    board, _ = _run("\x1b-A\x0ea", model)
-    assert _text(board).rstrip() == "a"
+    board, _ = _run("\x1b-A\x0eA", model)  # Latin-1 would show Á; the console's G1 draws lines, but not over A
+    assert _text(board).rstrip() == "A"

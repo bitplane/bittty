@@ -42,6 +42,7 @@ from .palette import PaletteDevice
 from .printer import PrinterDevice
 from .query import QueryDevice
 from .style import StyleDevice
+from .tek import TekDevice
 from .title import TitleDevice
 
 logger = logging.getLogger(__name__)
@@ -124,6 +125,7 @@ class Board:
         self.control = ControlDevice(self)
         self.query = QueryDevice(self)
         self.macros = MacroDevice(self)
+        self.tek = TekDevice(self)
 
         # Every Device attribute above is a card in its slot; the registry is built from them.
         self.devices = {name: card for name, card in vars(self).items() if isinstance(card, Device)}

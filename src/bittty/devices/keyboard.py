@@ -351,6 +351,13 @@ class KeyboardDevice(Device):
         modes = self.board.modes
         if modes.keyboard_locked:
             return
+        tek = self.board.tek
+        if tek.gin and parts and parts[0]:  # the 4014's crosshair takes the first character
+            first = parts[0] if isinstance(parts[0], str) else parts[0].decode("latin-1")
+            tek.key_pressed(first[0])
+            parts = tuple(part for part in (parts[0][1:], *parts[1:]) if part)
+            if not parts:
+                return
         self.board.host.transmit(*parts)
         if modes.local_echo and local_text is not None:
             self._echo(local_text)

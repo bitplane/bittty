@@ -32,7 +32,8 @@ class CursorDevice(Device):
         self.board = board
         self.x = 0
         self.y = 0
-        self.saved = {False: SavedCursor(), True: SavedCursor()}  # per screen: alternate?
+        unsaved = SavedCursor(charsets=board.charset.power_on)
+        self.saved = {False: unsaved, True: unsaved}  # per screen: alternate?
         self.shape = "block"  # block | underline | bar (DECSCUSR)
         self.tab_stops = set(range(8, board.width, 8))
         self._wrap_pending = False
@@ -451,7 +452,8 @@ class CursorDevice(Device):
 
         DECSTR leaves the cursor, and any pending wrap, where it is (xterm 407).
         """
-        self.saved = {False: SavedCursor(), True: SavedCursor()}
+        unsaved = SavedCursor(charsets=self.board.charset.power_on)
+        self.saved = {False: unsaved, True: unsaved}
         if hard:
             self.set_position(0, 0)
             self.tab_stops = set(range(8, self.board.width, 8))

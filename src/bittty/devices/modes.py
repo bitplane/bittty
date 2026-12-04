@@ -488,7 +488,10 @@ DECSCLM = ModeSpec(
 DECSCNM = ModeSpec(
     5, "DEC", "DECSCNM - Screen Mode (light or dark screen)", "reverse_screen", tells=tell_reverse_screen
 )
-DECOM = ModeSpec(6, "DEC", "DECOM - Origin Mode", "origin_mode")
+DECOM = ModeSpec(
+    6, "DEC", "DECOM - Origin Mode", "origin_mode",
+    apply_fn=lambda device, on: device.board.cursor.move_to(0, 0),  # set or reset, the cursor goes home
+)  # fmt: skip
 DECAWM = ModeSpec(7, "DEC", "DECAWM - Auto Wrap Mode", "auto_wrap", default=True)
 DECARM = ModeSpec(
     8, "DEC", "DECARM - Auto Repeat Mode (explicit repeat events; hardware timing deferred)", "auto_repeat",
@@ -522,7 +525,13 @@ DECRLM = ModeSpec(34, "DEC", "DECRLM - Cursor Right to Left Mode", "right_to_lef
 DECHEBM = ModeSpec(35, "DEC", "DECHEBM - Hebrew (Keyboard) Mode")
 XTERM_FONT_SHIFTING = _chrome_resource(35, "rxvt", "Enable font-shifting functions", "font-shifting", True)
 DECHEM = ModeSpec(36, "DEC", "DECHEM - Hebrew Encoding Mode")
-DECTEK = ModeSpec(38, "DEC", "DECTEK - Tektronix 4010/4014 Mode")
+DECTEK = ModeSpec(
+    38,
+    "DEC",
+    "DECTEK - Tektronix 4010/4014 Mode",
+    apply_fn=lambda device, on: device.board.tek.enter() if on else None,  # ESC ETX leaves, not reset
+    status_fn=lambda device: 2,  # the VT grammar reads the request only once the 4014 has let go
+)
 XTERM_ALLOW_COLUMN = ModeSpec(40, "xterm", "Allow 80 ⇒ 132 mode", "allow_column_mode")
 # xterm's curses workaround (the more(1) fix): xterm 407 keeps and reports it, and nothing reads it.
 XTERM_MORE_FIX = ModeSpec(41, "xterm", "more(1) fix: a tab after a full line wraps first", "more_fix")

@@ -35,4 +35,4 @@ def test_each_terminal_column_says_how_that_terminal_has_the_mode():
     assert cell(8, "DEC", "xterm") == "=4"  # DECARM: xterm reports it permanently reset
     assert cell(1036, "xterm", "linux") == "(on)"  # Alt sends ESC, which the host cannot see
     assert cell(1036, "xterm", "vt100") == ""
-    assert _row(document, 38, "DEC").split("|")[4].strip() == "X"  # DECTEK: known, not implemented
+    assert _row(document, 10, "DEC").split("|")[4].strip() == "X"  # DECEDM: known, not implemented

@@ -32,7 +32,7 @@ from ..video import Cell, render_cells
 from .base import Terminal
 from .colors import REDUCED, in_palette, reduce_cells
 from .probe import COLOUR_QUERY, REPLIES, REPLY, parse_colours, probe_caps
-from .raster import HALF_BLOCKS, composite, soften
+from .raster import HALF_BLOCKS, Tube, composite, soften
 from .scrollback import Scrollback
 
 try:
@@ -142,6 +142,7 @@ class StdioTerminal(Terminal):
         self._bands: list[tuple[Band, ...]] = []  # the bands each row was last drawn with
         self._runs: dict[tuple, float] = {}  # (name, run) of each animation playing -> when it was first seen
         self._playing: dict[int, tuple[list[Placement], tuple[int, ...]]] = {}  # row -> animations, frames drawn
+        self._tube: Tube | None = None  # the Tektronix 4014's tube, drawn over the whole venue while it is up
 
     def measure_venue(self) -> None:
         """Take the board's size from the outer terminal's, less the rows this terminal keeps.
@@ -189,6 +190,13 @@ class StdioTerminal(Terminal):
     def on_title(self, title: str, icon_title: str) -> None:
         """Mirror the window title onto the outer terminal."""
         print(f"\033]2;{title}\007", end="", flush=True)
+
+    def on_tek(self, active: bool, crosshair: bool) -> None:
+        """The 4014's tube goes up over the text, or comes down and the text is drawn again."""
+        if active != (self._tube is not None):
+            self._tube = Tube(self.width, self.height, self.glyphs) if active else None
+            self._repaint = set(range(self.height))
+            self.dirty = True
 
     def on_reverse_screen(self, enabled: bool) -> None:
         """Draw the child's normal/reverse screen selection, or mirror it while the venue's colours are used."""
@@ -344,6 +352,12 @@ class StdioTerminal(Terminal):
         erases its last column, where the cursor waits to wrap.
         """
         print("\033[?25l", end="")
+        tube = self.port.tube
+        if tube is not None and self._tube is not None:  # the 4014 has no text cursor to place
+            for y, row in enumerate(self._tube.cells(tube)):
+                print(f"\033[{y + 1}H{render_cells(row, self.width)}", end="")
+            print(end="", flush=True)
+            return
         offset = self.view_offset()
         palette = self.port.palette
         everything = self.draws_palette and palette.generation != self._palette_seen
@@ -697,6 +711,8 @@ class StdioTerminal(Terminal):
         self.measure_venue()
         logger.info("Resize: %sx%s", self.width, self.height)
         self.port.resize(self.width, self.height)
+        if self._tube is not None:
+            self._tube = Tube(self.width, self.height, self.glyphs)
         self.dirty = True
 
     # --- run loop --- #

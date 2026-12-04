@@ -1,6 +1,7 @@
 """Test DEC Special Graphics character set switching."""
 
 from bittty import Board
+from bittty.model import URXVT
 
 
 def test_dec_special_graphics_box_drawing():
@@ -118,3 +119,11 @@ def test_other_character_sets():
 
     assert board.blitter.current_page.get_line_text(0) == "ABC       "
     assert board.blitter.current_page.get_line_text(1) == "DEF       "
+
+
+def test_rxvt_draws_its_own_graphics():
+    """rxvt-unicode's set (screen.C, vt100_0): arrows, a block, a checkerboard and a snowman over A-G,
+    which ncurses' acsc for rxvt-unicode uses, control pictures over b-e, h and i, and 0 as itself."""
+    board = Board(width=80, height=3, model=URXVT)
+    board.feed_host_data(b"\x1b(0ABCDEFG0_`abcdefghijklmnopqrstuvwxyz{|}~H")
+    assert board.capture_text().splitlines()[0] == ("↑↓→←█▚☃" + "0 ◆▒␉␌␍␊\xb0\xb1␤␋" "┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│" "≤≥π≠\xa3\xb7H")

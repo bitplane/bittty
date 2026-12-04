@@ -44,7 +44,7 @@ _DEC_CURSOR = arrows(CSI) | {key: CSI + final for key, final in _CURSOR.items()}
 _DEC_APPLICATION = _SS3_ARROWS | {key: SS3 + final for key, final in _CURSOR.items()}
 
 # xterm's terminfo entry: the SS3 cursor keys, F13-F24 as Shift-F1-F12 and F25-F35 as
-# Ctrl-F1-F11 in their modified forms, and the keypad's Enter as SS3 M (xterm 407).
+# Ctrl-F1-F11 in their modified forms, and the keypad's Enter and 5 as SS3 M and SS3 E (xterm 407).
 _SHIFTED_BANK = [*SS3_FUNCTION_KEYS.values(), *dec_function_keys(5, 12).values()]
 _TERMINFO_KEYS = {
     **_DEC_APPLICATION,
@@ -136,7 +136,7 @@ STYLE_KEYMAPS = {
         XTERM_KEYMAP,
         keys={**XTERM_KEYMAP.keys, **_TERMINFO_KEYS},
         modified={**{key: XTERM_KEYMAP.keys[key] for key in _TERMINFO_KEYS}, "kp_enter": "\r"},
-        numeric={**KEYPAD_NUMERIC, "Enter": SS3 + "M"},
+        numeric={**KEYPAD_NUMERIC, "Enter": SS3 + "M", "5": SS3 + "E"},
     ),
     KeyboardStyle.VT220: KeyMap(
         keys={

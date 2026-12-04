@@ -37,6 +37,7 @@ from ..present import (
     AppIdChanged,
     KeyboardIndicatorChanged,
     ProgrammableLedsChanged,
+    TekModeChanged,
     KeyboardLockChanged,
     MouseCaptureChanged,
     MarkPlaced,
@@ -210,6 +211,7 @@ class Terminal:
     def on_keyboard_lock(self, locked: bool) -> None: ...
     def on_keyboard_indicator(self, num_lock: bool, caps_lock: bool, scroll_lock: bool) -> None: ...
     def on_programmable_leds(self, leds: tuple[bool, ...]) -> None: ...
+    def on_tek(self, active: bool, crosshair: bool) -> None: ...
     def on_app_id(self, app_id: str | None) -> None: ...
     def on_window_state(self, event: WindowStateChanged) -> None: ...
     def on_console_request(self, kind: str, index: int) -> None: ...
@@ -250,6 +252,7 @@ _DISPATCH = {
     KeyboardLockChanged: lambda d, e: d.on_keyboard_lock(e.locked),
     KeyboardIndicatorChanged: lambda d, e: d.on_keyboard_indicator(e.num_lock, e.caps_lock, e.scroll_lock),
     ProgrammableLedsChanged: lambda d, e: d.on_programmable_leds(e.leds),
+    TekModeChanged: lambda d, e: d.on_tek(e.active, e.crosshair),
     AppIdChanged: lambda d, e: d.on_app_id(e.app_id),
     WindowStateChanged: lambda d, e: d.on_window_state(e),
     ConsoleRequest: lambda d, e: d.on_console_request(e.kind, e.index),

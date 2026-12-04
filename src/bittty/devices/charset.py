@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from .board import Board
 
 # GL invokes G0 and GR invokes G2, and every G-set holds US ASCII: (gl, gr, g_sets), as save() gives it.
+# Most terminals power on so; VT52 mode is so.
 POWER_ON_CHARSETS = (0, 2, ("B", "B", "B", "B"))
 
 
@@ -29,6 +30,8 @@ class CharsetDevice(Device):
     def __init__(self, board: Board) -> None:
         self.board = board
         self.soft: dict[str, dict[str, str]] = {}
+        self.sets = CHARSETS | board.model.own_charsets
+        self.power_on = (0, 2, board.model.power_on_g_sets)  # GL, GR and G0-G3, as save() gives them
         self.reset()
         # What "<" designates: the user-preferred supplemental set (DEC Supplemental on a VT220).
         self.preferred = board.model.upss or "%5"
@@ -56,7 +59,7 @@ class CharsetDevice(Device):
         if designator in self.soft and self.board.conformance_level >= 62:
             return True
         charsets = self.board.model.charsets
-        return (designator in CHARSETS or designator == "<") and (charsets is None or designator in charsets)
+        return (designator in self.sets or designator == "<") and (charsets is None or designator in charsets)
 
     def assign_preferred(self, operation: Operation) -> None:
         """DECAUPSS — make a supplemental set the one "<" designates; any other is ignored."""
@@ -109,7 +112,7 @@ class CharsetDevice(Device):
         designator = self.g_sets[gset]
         if designator == "<":
             designator = self.preferred
-        return (self.soft.get(designator) or CHARSETS[designator]).get(key, char)
+        return (self.soft.get(designator) or self.sets[designator]).get(key, char)
 
     def select_ansi_level(self, level: int) -> None:
         """ESC SP L/M/N — ANSI conformance level 1, 2 or 3 (ISO 4873), as xterm sets it up.
@@ -144,6 +147,6 @@ class CharsetDevice(Device):
         self.g_sets = list(g_sets)
 
     def reset(self) -> None:
-        """Reset charset selections to US ASCII."""
-        self.restore(POWER_ON_CHARSETS)
+        """Reset charset selections to the terminal's power-on sets."""
+        self.restore(self.power_on)
         self.single_shift: int | None = None

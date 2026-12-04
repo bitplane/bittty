@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from ..mouse import MouseEvent
     from ..present import Notification, PresentEvent
     from ..soft_fonts import Glyph
+    from ..tek import Lettering, Vector
     from ..video import Line, Video
 
 
@@ -132,6 +133,13 @@ class DisplayPort:
         return self.board.kitty_graphics.bands(lines)
 
     @property
+    def tube(self) -> list[Vector | Lettering] | None:
+        """What is drawn on the Tektronix 4014's tube while it has the child's output (mode 38),
+        oldest first; None while the VT grammar has it."""
+        tek = self.board.tek
+        return tek.drawn if tek.active else None
+
+    @property
     def cursor(self) -> tuple[int, int] | None:
         board = self.board
         if not (board.modes.cursor_visible and board.blitter.cursor_on_display):
@@ -195,6 +203,11 @@ class DisplayPort:
     def input(self, data: str) -> None:
         """Keystrokes from the terminal, translated per keyboard modes."""
         self.board.keyboard.input(data)
+
+    def input_crosshair(self, x: int, y: int) -> None:
+        """Where the user has the Tektronix 4014's crosshair (GIN), in its units: 0-4095 across from
+        the left, 0-3071 up from the bottom."""
+        self.board.tek.point_crosshair(x, y)
 
     def input_paste(self, text: str, *, phase: str = "complete") -> None:
         """Pasted text from the terminal, bracketed per mode 2004."""

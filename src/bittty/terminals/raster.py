@@ -5,7 +5,7 @@ glyph's ink (the foreground) or the cell's background. The rasterizer samples th
 those pixels, picks the two colours for each cell, and finds the glyph inking the right ones.
 Coloured spaces need nothing of the venue but colour; half blocks need UTF-8, and are the
 only glyphs whose two pixels always get their own colours. Soft characters (DECDLD) are drawn
-the same way, in the text's own colours.
+the same way, in the text's own colours, and so is a Tektronix 4014's storage tube (`Tube`).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from ..image import Band, Placement
 from ..kitty_graphics import PLACEHOLDER
 from ..soft_fonts import ERROR, FIRST, Glyph, is_soft
 from ..style import Color, Style
+from ..tek import DASHES, HEIGHT, WIDTH, Lettering, Vector
 from ..video import CONTINUATION, Cell, WideHead
 
 # A cell drawn: (ink, background, glyph); no background shows the text's behind it. None leaves the text.
@@ -165,3 +166,82 @@ def _sampled(glyph: Glyph, glyphs: Glyphs) -> str:
             if 2 * lit >= (right - left) * (bottom - top) > 0:
                 mask |= 1 << (j * across + i)
     return glyphs.chars[mask]
+
+
+class Tube:
+    """A Tektronix 4014's storage tube shown in text, stretched over columns x rows: its vectors in
+    glyph pixels, its lettering as text running on from the cell it starts in (the venue's cells
+    are its font). What it holds only grows until PAGE erases it, so each look draws what is new."""
+
+    def __init__(self, columns: int, rows: int, glyphs: Glyphs) -> None:
+        self.columns, self.rows, self.glyphs = columns, rows, glyphs
+        self._across, self._down = columns * glyphs.columns, rows * glyphs.rows
+        self._erase()
+
+    def _erase(self) -> None:
+        self._lit = bytearray(self._across * self._down)
+        self._text: dict[tuple[int, int], str] = {}
+        self._first: Vector | Lettering | None = None  # what was drawn first, to know a PAGE by
+        self._drawn = 0
+
+    def cells(self, drawn: Sequence[Vector | Lettering]) -> list[list[Cell]]:
+        """The rows of cells showing what is drawn on the tube."""
+        if self._drawn > len(drawn) or (drawn and self._first is not None and drawn[0] is not self._first):
+            self._erase()  # PAGE
+        for item in drawn[max(self._drawn - 1, 0) :]:  # the last again: more letters join it as they come
+            self._letter(item) if isinstance(item, Lettering) else self._vector(item)
+        self._first, self._drawn = (drawn[0] if drawn else None), len(drawn)
+        across, chars, glyphs = self._across, self.glyphs.chars, self.glyphs
+        rows = []
+        for row in range(self.rows):
+            cells = []
+            for column in range(self.columns):
+                char = self._text.get((column, row))
+                if char is None:
+                    mask = 0
+                    for bit, (dy, dx) in enumerate(
+                        (dy, dx) for dy in range(glyphs.rows) for dx in range(glyphs.columns)
+                    ):
+                        if self._lit[(row * glyphs.rows + dy) * across + column * glyphs.columns + dx]:
+                            mask |= 1 << bit
+                    char = chars[mask]
+                cells.append((_PLAIN, char))
+            rows.append(cells)
+        return rows
+
+    def _pixel(self, x: int, y: int) -> tuple[int, int]:
+        return x * self._across // WIDTH, self._down - 1 - y * self._down // HEIGHT
+
+    def _vector(self, vector: Vector) -> None:
+        """Bresenham's line, in the line type's runs of pixels lit and dark."""
+        x, y = self._pixel(vector.x0, vector.y0)
+        x1, y1 = self._pixel(vector.x1, vector.y1)
+        dx, dy = abs(x1 - x), -abs(y1 - y)
+        sx, sy = (1 if x < x1 else -1), (1 if y < y1 else -1)
+        runs = DASHES.get(vector.line_type)  # None: solid
+        run, left, lit = 0, runs[0] if runs else 0, True
+        error = dx + dy
+        while True:
+            if lit and 0 <= x < self._across and 0 <= y < self._down:
+                self._lit[y * self._across + x] = 1
+            if (x, y) == (x1, y1):
+                return
+            left -= 1
+            if runs and left == 0:
+                run = (run + 1) % len(runs)
+                left, lit = runs[run], not lit
+            twice = 2 * error
+            if twice >= dy:
+                error, x = error + dy, x + sx
+            if twice <= dx:
+                error, y = error + dx, y + sy
+
+    def _letter(self, lettering: Lettering) -> None:
+        row = self.rows - 1 - lettering.y * self.rows // HEIGHT
+        start = lettering.x * self.columns // WIDTH
+        for column, char in enumerate(lettering.text, start):
+            if 0 <= column < self.columns and 0 <= row < self.rows:
+                self._text[column, row] = char
+
+
+_PLAIN = Style()

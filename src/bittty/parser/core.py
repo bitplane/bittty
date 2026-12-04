@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from threading import RLock
 
 from ..operations import Operation, OperationSink, StringReceiver, control_name
@@ -204,6 +205,9 @@ class Parser:
         self._printed = sink.blitter
         self.screen_titles = "SCREEN_TITLE" in self._registry  # ESC k begins a string
         self.vt52 = False  # DECANM reset: the VT52 grammar replaces the ANSI one
+        # Mode 38: the Tektronix 4014's reader, which takes the output from a position and says
+        # where the VT grammar takes up again (after ESC ETX), or None once it has read it all.
+        self.tek: Callable[[str, int], int | None] | None = None
 
     # ---- internal helpers ----
     def _set_seq_bounds(self, start: int) -> None:
@@ -234,6 +238,13 @@ class Parser:
         printed = self._printed
 
         while True:
+            if self.tek is not None:
+                resume = self.tek(self.buffer, self.pos)
+                if resume is None:
+                    self.pos = len(self.buffer)
+                    break
+                self.pos = resume
+                continue
             if self.vt52:
                 if self._feed_vt52():
                     break
@@ -263,7 +274,7 @@ class Parser:
                         self.pos = end
                         entry[0](entry[1])
                         printed.last_printed_char = None
-                        if self.vt52:  # DECANM reset: the rest is VT52
+                        if self.vt52 or self.tek:  # DECANM reset or mode 38 set: the rest is another grammar's
                             break
                         continue
                     if kind == "crlf":
@@ -287,7 +298,7 @@ class Parser:
 
                 # if we entered a mode, handle it now
                 if self.mode is None:
-                    if self.vt52:
+                    if self.vt52 or self.tek:
                         continue
                     break
 

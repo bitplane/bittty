@@ -15,11 +15,15 @@ from ..options import (
     DEC_STATUS_LINE,
     DEC_TERMINAL_STATE,
     DEC_UPSS,
+    KITTY_TERMINFO,
+    VTE_TERMCAP,
     XTERM_EXTRAS,
     XTERM_MODIFY_KEYS,
+    XTERM_TERMCAP,
 )
 from ..parser import Parser
 from ..style import common_style, style_to_ansi
+from ..terminfo import TERMCAP, Entry, lookup
 from .base import Device
 
 if TYPE_CHECKING:
@@ -30,6 +34,37 @@ if TYPE_CHECKING:
 # with m (xterm 407's misc.c). Not modifyStringKeys.
 _KEY_RESOURCE = re.compile(r">0*([0-9]{1,4})[0-9;]*([mf])")
 _REPORTED_RESOURCES = (0, 1, 2, 3, 4, 6, 7)
+
+# kitty's termcap names that ncurses has not, for the strikeout (terminfo.py, termcap_aliases).
+_KITTY_TERMCAP = {"Ts": "smxx", "Te": "rmxx"}
+_KITTY_ESCAPES = (re.compile(r"\\([0-7]{3})"), re.compile(r"\\[eE]"))
+
+
+def _kitty_capability(entry: Entry, name: str) -> str | None:
+    """A number or string of kitty's entry by its terminfo name, else its termcap name; a string
+    without parameters decoded as kitty decodes it, octal escapes then \\E."""
+    if name not in entry.numbers and name not in entry.strings:
+        name = _KITTY_TERMCAP.get(name) or TERMCAP.get(name, name)
+    if name in entry.numbers:
+        return str(entry.numbers[name])
+    value = entry.strings.get(name)
+    if value is None or "%" in value:
+        return value
+    octal, escape = _KITTY_ESCAPES
+    return escape.sub("\x1b", octal.sub(lambda match: chr(int(match[1], 8)), value))
+
+
+def _capability_name(token: str) -> str | None:
+    """An XTGETTCAP name from its hex, or None if it is not ASCII in hex."""
+    try:
+        return bytes.fromhex(token).decode("ascii")
+    except ValueError:
+        return None
+
+
+# VTE's keymap has no F36 to F63, though its table names them (xtermcap.cc).
+_VTE_SILENT_KEYS = frozenset(f"f{n}" for n in range(36, 64))
+
 
 # style_to_ansi writes extended colours in their semicolon forms.
 _INDEXED_COLOR = re.compile(r"\b([345]8);5;(\d+)")
@@ -98,9 +133,16 @@ class QueryDevice(Device):
             ),
             "DECSCL": self.set_conformance_level,
             "DECRQCRA": self.request_checksum,
-            "XTGETTCAP": self.request_termcap,
             "XTVERSION": self.report_version,
         }
+        # XTGETTCAP, in whichever form the terminal answers it; the others never had it.
+        for capability, handler in (
+            (XTERM_TERMCAP, self.request_termcap),
+            (VTE_TERMCAP, self.request_vte_termcap),
+            (KITTY_TERMINFO, self.request_terminfo),
+        ):
+            if capability in board.model.provides:
+                self.handlers["XTGETTCAP"] = handler
         # DECRQSS: each setting's current parameters, answered with the request as final.
         blitter = board.blitter
         self._status_reporters = {
@@ -381,11 +423,60 @@ class QueryDevice(Device):
         stopped = ";" if len(answered) < len(tokens) else ""  # xterm leaves the separator before the unknown name
         self.board.reply(f"\x1bP1+r{';'.join(answered)}{stopped}\x1b\\")
 
+    def request_vte_termcap(self, operation: Operation) -> None:
+        """XTGETTCAP as VTE answers it (vteseq.cc, XTERM_RQTCAP): xterm's names and reply, but every
+        name is tried, and those it has no value for are left out: a name it does not know, one not
+        in hex or naming a byte above 0x7F, and a key that sends nothing. Each name goes back as it
+        was sent; with none answered, `DCS 0 + r ST`. The colours are always 256 and RGB 8, and TN is TERM."""
+        answered = []
+        for token in operation.args[0].split(";"):
+            value = self._vte_termcap(token)
+            if value:
+                answered.append(f"{token}={value.hex().upper()}")
+        self.board.reply(f"\x1bP1+r{';'.join(answered)}\x1b\\" if answered else "\x1bP0+r\x1b\\")
+
+    def _vte_termcap(self, token: str) -> bytes | None:
+        name = _capability_name(token)
+        if name in ("TN", "name"):
+            return self.board.model.term.encode()
+        value = {"Co": "256", "colors": "256", "RGB": "8"}.get(name)
+        if value is not None:
+            return value.encode()
+        key = TERMCAP_KEYS.get(name)
+        return None if key is None or key[0] in _VTE_SILENT_KEYS else self.board.keyboard.sends(KeyEvent(*key))
+
+    def request_terminfo(self, operation: Operation) -> None:
+        """XTGETTCAP as kitty answers it (terminfo.py, get_capabilities): from the model's own terminfo
+        entry, a reply for each name, `DCS 1 + r name=value ST` with the value in lower-case hex, a
+        flag with no value, a name it has not `DCS 0 + r name ST`, stopping at a name not in hex.
+
+        A termcap name is looked up among the numbers and strings, so a flag answers only to its
+        terminfo name. A string with no parameters (no %) has its \\E and octal escapes decoded,
+        and nothing else; one with parameters is answered as written. kitty's own queries,
+        kitty-query-* and query-os-name, are not answered: the board knows neither."""
+        board = self.board
+        entry = lookup(board.model.term)
+        for token in operation.args[0].split(";"):
+            try:
+                name = bytes.fromhex(token).decode()
+            except ValueError:
+                return
+            if name in ("TN", "name"):
+                value = board.model.term
+            elif name in entry.flags:
+                board.reply(f"\x1bP1+r{token}\x1b\\")
+                continue
+            else:
+                value = _kitty_capability(entry, name)
+            if value is None:
+                board.reply(f"\x1bP0+r{token}\x1b\\")
+            else:
+                board.reply(f"\x1bP1+r{token}={value.encode().hex()}\x1b\\")
+
     def _termcap(self, token: str) -> bytes | None:
         """A capability's value, by its name in hex; None if the name is not one."""
-        try:
-            name = bytes.fromhex(token).decode("ascii")
-        except ValueError:
+        name = _capability_name(token)
+        if name is None:
             return None
         model = self.board.model
         colours = {"monochrome": "2", "16": "16"}.get(model.color_depth, "256")

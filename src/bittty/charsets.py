@@ -18,6 +18,15 @@ def _chart(positions: str, shown: str) -> dict[str, str]:
 # 1, 3, 5 and 7 (o-s), and the HT, FF, CR, LF, NL and VT indicators (b-e, h, i) show as blocks.
 DEC_SPECIAL_GRAPHICS = _chart("_`abcdefghijklmnopqrstuvwxyz{|}~", " ◆▒████°±██┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·") | {"0": "█"}
 
+# The Linux console's (consolemap.c, GRAF_MAP): arrows over + , - ., a block over 0 as DEC's, a
+# no-break space over _, the indicators as control pictures, and a light shade over h.
+LINUX_GRAPHICS = _chart("+,-.0_`abcdefghijklmnopqrstuvwxyz{|}~", "→←↑↓█\xa0◆▒␉␌␍␊°±░␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·")
+
+# rxvt-unicode's (screen.C, vt100_0): arrows, a block, a checkerboard and a snowman over A-G, which
+# ncurses' acsc for rxvt-unicode draws its arrows and blocks with; the indicators as control
+# pictures; and 0 as itself.
+RXVT_SPECIAL_GRAPHICS = _chart("ABCDEFG_`abcdefghijklmnopqrstuvwxyz{|}~", "↑↓→←█▚☃ ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·")
+
 # DEC Supplemental Graphic (ESC ( %5): the upper half of the DEC multinational set, so GL
 # code c shows c + 0x80, save DEC's own glyphs and the reserved positions.
 DEC_SUPPLEMENTAL = {chr(code): chr(code + 0x80) for code in range(0x21, 0x7F)} | {

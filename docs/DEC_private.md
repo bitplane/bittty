@@ -91,7 +91,7 @@ know the mode, and DECRQM answers 0.
 | 35 | DEC | DECHEBM - Hebrew (Keyboard) Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 35 | rxvt | Enable font-shifting functions (a chrome resource: kept, reported and passed to the chrome) | ✅ | on | on |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 36 | DEC | DECHEM - Hebrew Encoding Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 38 | DEC | DECTEK - Tektronix 4010/4014 Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 38 | DEC | DECTEK - Tektronix 4010/4014 Mode | ✅ | off | off |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 40 | xterm | Allow 80 ⇒ 132 mode | ✅ | off | off |  |  |  |  |  |  |  |  |  |  | off | off |  |
 | 41 | xterm | more(1) fix: a tab after a full line wraps first | ✅ | off | off |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 42 | DEC | DECNRCM - National Replacement Character Set Mode | ✅ | off | off |  |  | off | off | off | off | off |  |  |  |  |  |  |
@@ -203,7 +203,7 @@ know the mode, and DECRQM answers 0.
 | 2028 | Contour | Text reflow (bittty, on by default; gnome and kitty always reflow) | ✅ | on |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2029 | Contour | Passive Mouse Tracking | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2030 | Contour | Report grid cell selection | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 2031 | Contour | Color palette updates | ✅ | off |  |  |  |  |  |  |  |  |  |  |  |  |  | off |
+| 2031 | Contour | Color palette updates | ✅ | off |  |  |  |  |  |  |  |  |  |  | off |  |  | off |
 | 2048 | @rockorager | In-Band Window Resize Notifications | ✅ | off |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2500 | VTE | Mirror box drawing characters | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2501 | VTE | BiDi autodetection | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |

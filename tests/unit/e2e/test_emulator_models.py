@@ -12,11 +12,12 @@ def _term(model):
     return board, board.parser, transport
 
 
-def test_tmux_reports_its_live_device_attributes():
+def test_tmux_reports_its_device_attributes():
+    """tmux's input.c: DA1 is a VT100 with AVO; one built with images adds 4, sixel, which it then
+    draws itself, and this model does not. DA2 is type 84, 'T'."""
     _, parser, transport = _term(TMUX)
-    parser.feed("\x1b[c")  # DA1 — verified against a running tmux
-    parser.feed("\x1b[>c")  # DA2 — type 84 = 'T'
-    assert transport.data == ["\x1b[?1;2;4c", "\x1b[>84;0;0c"]
+    parser.feed("\x1b[c\x1b[>c")
+    assert transport.data == ["\x1b[?1;2c", "\x1b[>84;0;0c"]
 
 
 def test_gnome_reports_its_live_device_attributes():

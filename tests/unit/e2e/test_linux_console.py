@@ -1,5 +1,7 @@
 """Linux console fidelity: ESC ] P / ESC ] R palette, DECID, and its charset mappings."""
 
+import pytest
+
 from bittty import Board, MemoryConnection
 from bittty.model import LINUX
 
@@ -55,3 +57,30 @@ def test_the_palette_sets_the_default_text_colours():
     board = Board(width=10, height=2, model=LINUX)
     board.feed_host_data(b"\x1b]P7ff0000\x1b]P0000080")
     assert (board.palette.foreground, board.palette.background) == ((255, 0, 0), (0, 0, 128))
+
+
+def _line(board):
+    return board.blitter.current_page.get_line_text(0)
+
+
+@pytest.mark.parametrize("before", ["", "\x1b)B\x1bc", "\x1b)B\x1b8"])
+def test_g1_holds_the_consoles_line_drawing_from_power_on(before):
+    """vt.c, reset_terminal: G1 is GRAF_MAP, so a bare SO draws lines; RIS and DECRC unsaved put it back."""
+    board, parser = _term(model=LINUX)
+    parser.feed(before + "\x0eqx\x0f-")
+    assert _line(board).startswith("─│-")
+
+
+def test_the_consoles_own_graphics():
+    """consolemap.c, GRAF_MAP: arrows over + , - ., a block over 0, a no-break space over _, control
+    pictures over b-e and i, and a light shade over h."""
+    board, parser = _term(model=LINUX)
+    parser.feed("\x1b)0\x0e+,-.0_`abcdefghi\x0f")
+    assert _line(board).startswith("→←↑↓█\xa0◆▒␉␌␍␊\xb0\xb1░␋")
+
+
+def test_the_console_knows_no_uk_set():
+    """vt.c, vc_setGx: only 0, B, U and K designate; ESC ( A leaves G0 as it was."""
+    board, parser = _term(model=LINUX)
+    parser.feed("\x1b(A#")
+    assert _line(board).startswith("#")

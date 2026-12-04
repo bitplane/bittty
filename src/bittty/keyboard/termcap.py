@@ -23,6 +23,16 @@ _MODIFIERS = {
     8: _CTRL | _SHIFT | _ALT,
 }
 
+
+def _group(prefix: str, **keys: str) -> list[tuple[str, str, str, KeyModifiers]]:
+    """ncurses's extended names for keys with modifiers: kUP is Shift-Up, kUP3 to kUP8 the others."""
+    return [
+        ("", f"{prefix}{name}{'' if n == 2 else n}", key, modifiers)
+        for name, key in keys.items()
+        for n, modifiers in _MODIFIERS.items()
+    ]
+
+
 # (termcap name, terminfo name, key, modifiers); an empty termcap name is ncurses's extension.
 _TABLE = [
     ("%1", "khlp", "help", _NONE),
@@ -63,23 +73,30 @@ _TABLE = [
     ("%e", "kPRV", "pageup", _SHIFT),
     ("&8", "kund", "undo", _NONE),
     ("kb", "kbs", "backspace", _NONE),
-    *(
-        ("", f"k{name}{'' if n == 2 else n}", key, modifiers)
-        for name, key in (
-            ("DN", "down"),
-            ("LFT", "left"),
-            ("RIT", "right"),
-            ("UP", "up"),
-            ("DC", "delete"),
-            ("END", "end"),
-            ("HOM", "home"),
-            ("IC", "insert"),
-            ("NXT", "pagedown"),
-            ("PRV", "pageup"),
-        )
-        for n, modifiers in _MODIFIERS.items()
+    *_group(
+        "k",
+        DN="down",
+        LFT="left",
+        RIT="right",
+        UP="up",
+        DC="delete",
+        END="end",
+        HOM="home",
+        IC="insert",
+        NXT="pagedown",
+        PRV="pageup",
     ),
     *(("", f"kp{n}", f"kp_{n}", _NONE) for n in range(1, 10)),
+    *_group(
+        "kp",
+        ADD="kp_add",
+        CMA="kp_separator",
+        DIV="kp_divide",
+        DOT="kp_decimal",
+        MUL="kp_multiply",
+        SUB="kp_subtract",
+        ZRO="kp_0",
+    ),
 ]
 
 TERMCAP_KEYS: dict[str, tuple[str, KeyModifiers]] = {

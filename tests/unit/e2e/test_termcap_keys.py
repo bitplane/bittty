@@ -22,6 +22,7 @@ TERMCAP = {
     **{f"f{n}": CSI + f"1;5{final}" for n, final in zip(range(25, 29), "PQRS")},
     **{f"f{n}": CSI + f"{code};5~" for n, code in zip(range(29, 36), (15, 17, 18, 19, 20, 21, 23))},
     "kp_enter": SS3 + "M",
+    "kp_5": SS3 + "E",  # xterm's entry has kp5, the only keypad digit it gives
 }
 
 

@@ -67,6 +67,9 @@ KONSOLE_CURSOR = "konsole.cursor"  # OSC 50 ; CursorShape=n: Konsole's profile c
 KITTY_NOTIFICATIONS = "kitty.notifications"  # OSC 99: notifications in chunks, with queries and replies
 KITTY_COLOURS = "kitty.colours"  # OSC 21: kitty's colour control, by name
 KITTY_TEXT_SIZING = "kitty.text-sizing"  # OSC 66: text drawn in blocks of cells, at other sizes
+XTERM_TERMCAP = "xterm.termcap"  # XTGETTCAP: the keys, colours and name, in one reply up to a name unknown
+KITTY_TERMINFO = "kitty.terminfo"  # XTGETTCAP answered from the model's terminfo entry, a reply for each name
+VTE_TERMCAP = "vte.termcap"  # XTGETTCAP as xterm's, but past the names unknown and those with no value
 KITTY_SCROLLBACK = "kitty.scrollback"  # CSI 22 J: the screen into the scrollback, then erased
 SYNC_UPDATE_DCS = "iterm2.sync-update-dcs"  # DCS = 1 s and = 2 s: mode 2026 in iTerm2's first form, which kitty takes
 FOOT_WINDOW = "foot.window"  # OSC 176, the window's app-id, and OSC 555, a flash
