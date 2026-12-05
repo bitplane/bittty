@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from ..operations import Operation
 from .. import linux_attributes
+from ..options import URXVT_CONTROLS
 from ..style import Color, Style
 from ..video import PLAIN
 from .base import Device
@@ -31,6 +32,13 @@ _SGR_FIELDS = (
     "superscript", "subscript",
 )  # fmt: skip
 _SAVED_SGR = 10  # xterm's MAX_SAVED_SGR
+_URXVT_ARGS = 32  # rxvt-unicode's ESC_ARGS: the parameters it keeps
+# rxvt-unicode's renditions: each number to the attribute it sets (21 and 26 are bold and blink off).
+_URXVT_RENDITIONS = {
+    1: ("bold", True), 3: ("italic", True), 4: ("underline", True), 5: ("blink", True), 6: ("blink", True),
+    7: ("reverse", True), 21: ("bold", False), 22: ("bold", False), 23: ("italic", False),
+    24: ("underline", False), 25: ("blink", False), 26: ("blink", False), 27: ("reverse", False),
+}  # fmt: skip
 
 
 @lru_cache(maxsize=1024)
@@ -89,7 +97,7 @@ class StyleDevice(Device):
         self.pushed = 0  # how many pushes are not popped, the ones past ten among them
         self._monochrome = board.model.color_depth == "monochrome"
         self.handlers = {
-            "SGR": self._handle_linux_sgr if self.vga else self._handle_sgr,
+            "SGR": self._handle_sgr,
             "OSC_HYPERLINK": lambda op: self.set_hyperlink(*op.args),
             "DECSCA": lambda op: self.set_protected(op.args[0]),
             "SPA": lambda op: self.set_protected(1),  # start protected area
@@ -97,6 +105,10 @@ class StyleDevice(Device):
             "XTPUSHSGR": lambda op: self.push_sgr(op.args[0]),
             "XTPOPSGR": lambda op: self.pop_sgr(),
         }
+        if self.vga:
+            self.handlers["SGR"] = self._handle_linux_sgr
+        elif URXVT_CONTROLS in board.model.provides:
+            self.handlers["SGR"] = self._handle_urxvt_sgr
 
     @property
     def current(self) -> Style:
@@ -145,6 +157,12 @@ class StyleDevice(Device):
         style, reset = linux_attributes.parse_sgr(op.raw)
         if style is not None or reset:
             self.apply_sgr(style, reset)
+
+    def _handle_urxvt_sgr(self, op: Operation) -> None:
+        """SGR as rxvt-unicode's process_sgr_mode reads it, from the control itself."""
+        style, reset = _urxvt_sgr(op.raw)
+        if style is not None or reset:
+            self._handle_sgr(Operation("SGR", (style, reset), op.raw))
 
     def _handle_sgr(self, op: Operation) -> None:
         """Apply an SGR operation; a monochrome terminal drops colour attributes.
@@ -217,3 +235,43 @@ class StyleDevice(Device):
             return linux_attributes.erase_style(self._current, self.default) or PLAIN
         bg = self._current.bg
         return Style(bg=bg) if bg is not None and bg.mode != "default" else PLAIN
+
+
+@lru_cache(maxsize=1000)
+def _urxvt_sgr(raw: str) -> tuple[Style | None, bool]:
+    """rxvt-unicode 9.31's process_sgr_mode, as (change, reset) like the board's SGR.
+
+    process_csi_seq keeps digits and ';' and skips every other byte, so 4:3 is 43; an empty
+    parameter is 0, and none past the 32nd is kept. There is no faint, concealed, crossed-out or
+    overlined text, nor underline styles or colours. A 38 or 48 without all its arguments is
+    nothing, and they are read as parameters of their own. A colour number past 255 picks one
+    of the slots it keeps 24-bit colours in, or the default; that changes nothing here.
+    """
+    body = raw[2:-1] if raw.startswith("\x1b[") else raw[1:-1]
+    args = [int(digits or 0) for digits in "".join(c for c in body if c in "0123456789;").split(";")]
+    args = args[:_URXVT_ARGS]
+    change: dict = {}
+    reset = False
+    i = 0
+    while i < len(args):
+        p = args[i]
+        if p == 0:
+            change, reset = {}, True
+        elif p in _URXVT_RENDITIONS:
+            name, on = _URXVT_RENDITIONS[p]
+            change[name] = on
+        elif 30 <= p <= 37 or 90 <= p <= 97:
+            change["fg"] = Color("indexed", p - 30 if p < 90 else p - 82)
+        elif 40 <= p <= 47 or 100 <= p <= 107:
+            change["bg"] = Color("indexed", p - 40 if p < 100 else p - 92)
+        elif p in (39, 49):
+            change["fg" if p == 39 else "bg"] = Color("default")
+        elif p in (38, 48) and len(args) > i + 2 and args[i + 1] == 5:
+            if args[i + 2] < 256:
+                change["fg" if p == 38 else "bg"] = Color("indexed", args[i + 2], by_number=True)
+            i += 2
+        elif p in (38, 48) and len(args) > i + 4 and args[i + 1] == 2:
+            change["fg" if p == 38 else "bg"] = Color("rgb", tuple(value & 0xFF for value in args[i + 2 : i + 5]))
+            i += 4
+        i += 1
+    return (Style(**change) if change else None), reset

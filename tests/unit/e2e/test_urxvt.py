@@ -5,6 +5,7 @@ import pytest
 from bittty import Board, KeyEvent, MemoryConnection, MouseButton, MouseEvent
 from bittty.model import URXVT, XTERM
 from bittty.present import TitleChanged
+from bittty.style import Color, Style
 from tests.unit.helpers import Recorder
 
 E = "\x1b"
@@ -140,3 +141,48 @@ def test_osc_702_answers_the_version():
     then the request's terminator: for ESC \\, its ESC alone."""
     _, wire, _ = _run(E + "]702;?\x07" + E + "]702;?" + E + "\\")
     assert wire.data == [E + "]702;rxvt-unicode;urxvt;9;3\x07", E + "]702;rxvt-unicode;urxvt;9;3" + E]
+
+
+def test_title_reports_are_empty_and_end_in_an_8_bit_st():
+    """process_window_ops: the label and title only with insecure on, and \\234 to end them,
+    a byte whatever the locale (tt_printf)."""
+    _, wire, _ = _run(E + "]0;secret\x07" + E + "[20t" + E + "[21t")
+    assert wire.data == [b"\x1b]L\x9c", b"\x1b]l\x9c"]
+
+
+def test_decreqtparm_reports_a_fixed_line():
+    """CSI_78: 128 for both speeds, past the VT100's 19200, whatever the line; Ps above 1 is not asked."""
+    _, wire, _ = _run(E + "[x" + E + "[1x" + E + "[2x")
+    assert wire.data == [E + "[2;1;1;128;128;1;0x", E + "[3;1;1;128;128;1;0x"]
+
+
+@pytest.mark.parametrize(
+    ("sgr", "style"),
+    [
+        ("1;21", Style(bold=False)),  # 21 is bold off, as 22 is
+        ("5;26", Style(blink=False)),  # 26 is blink off, as 25 is
+        ("6", Style(blink=True)),  # rapid blink is the one blink
+        ("1;22", Style(bold=False)),  # with no faint, 22 leaves it be
+        ("2", Style()),  # no faint, concealed, crossed-out or overlined text
+        ("8", Style()),
+        ("9", Style()),
+        ("53", Style()),
+        ("58;5;1", Style(blink=True, bold=True)),  # no underline colour: 58 is nothing, and 5 and 1 are themselves
+        ("4:3", Style(bg=Color("indexed", 3))),  # the parser skips ':', so this is 43
+        ("38:5:1", Style()),  # 3851
+        ("1;;4", Style(underline=True)),  # an empty parameter is 0
+        ("1;0;31", Style(fg=Color("indexed", 1))),
+        ("38;5;100", Style(fg=Color("indexed", 100, by_number=True))),
+        ("48;2;1;2;3", Style(bg=Color("rgb", (1, 2, 3)))),
+        ("38;5", Style(blink=True)),  # too few to be a colour: 38 is nothing, and 5 is blink
+        ("91;101", Style(fg=Color("indexed", 9), bg=Color("indexed", 9))),
+    ],
+)
+def test_sgr_is_process_sgr_modes(sgr, style):
+    board, _, _ = _run(E + f"[{sgr}m")
+    assert board.style.current == style
+
+
+def test_osc_702_ends_with_an_8_bit_st_as_a_byte():
+    _, wire, _ = _run(E + "]702;?\x9c")
+    assert wire.data == [b"\x1b]702;rxvt-unicode;urxvt;9;3\x9c"]

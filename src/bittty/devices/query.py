@@ -253,9 +253,8 @@ class QueryDevice(Device):
         digit. The answer ends with the request's last character: BEL, 0x9C, or the ESC of ESC \
         alone (command.C, get_to_st and process_xterm_seq)."""
         if operation.args[0] == "?":
-            raw = operation.raw
-            end = raw[-1] if raw[-1] in "\x07\x9c" else "\x1b"
-            self.board.reply(f"\x1b]702;rxvt-unicode;urxvt;9;3{end}")
+            end = {"\x07": "\x07", "\x9c": b"\x9c"}.get(operation.raw[-1], "\x1b")  # %c: a byte
+            self.board.host.transmit("\x1b]702;rxvt-unicode;urxvt;9;3", end, flush=True)
 
     def report_extended_cursor_position(self, operation: Operation) -> None:
         """DECXCPR — the cursor position and the page it is on."""

@@ -167,11 +167,6 @@ class DisplayPort:
         """Whether the cursor blinks (xterm mode 12, DECSCUSR's odd shapes)."""
         return self.board.modes.cursor_blinking
 
-    @property
-    def cursor_blink_ms(self) -> int | None:
-        """How long each phase of the cursor's blink lasts (linux setterm 16), or None for the chrome's own."""
-        return self.board.console.cursor_blink_ms
-
     # --- what the terminal needs to decode its venue's input --- #
 
     @property

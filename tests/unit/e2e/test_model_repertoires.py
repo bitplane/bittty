@@ -119,11 +119,6 @@ def test_vte_answers_with_its_stubs():
     assert wire.data == [E + "P7!~0000" + ST, E + "P0$u" + ST, E + "[?13n"]
 
 
-def test_urxvt_reports_its_title_empty():
-    _, wire = _run(URXVT, E + "]2;secret" + BEL + E + "[21t")
-    assert wire.data == [E + "]l" + ST]
-
-
 @pytest.mark.parametrize(
     ("model", "text", "rows"),
     [

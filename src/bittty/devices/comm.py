@@ -22,7 +22,7 @@ from ..connections.serial_line import (
     SerialLine,
 )
 from ..operations import param, param_count
-from ..options import DEC_COMM_REPORTS, DEC_HOST_LINE, VT100_LINE_REPORT
+from ..options import DEC_COMM_REPORTS, DEC_HOST_LINE, URXVT_CONTROLS, VT100_LINE_REPORT
 from .base import Device
 
 if TYPE_CHECKING:
@@ -62,6 +62,10 @@ class CommDevice(Device):
             self.handlers["DSR_SESSIONS"] = lambda op: board.reply("\x1b[?83n")
         if VT100_LINE_REPORT in board.model.provides:
             self.handlers["DECREQTPARM"] = self.report_parameters
+        if URXVT_CONTROLS in board.model.provides:  # its line fixed past 19200 (command.C, CSI_78)
+            self.handlers["DECREQTPARM"] = lambda op: op.args[0] in (0, 1) and board.reply(
+                f"\x1b[{op.args[0] + 2};1;1;128;128;1;0x"
+            )
 
     def report_parameters(self, operation: Operation) -> None:
         """DECREQTPARM — the VT100's report of its line: CSI sol ; par ; nbits ; xspeed ; rspeed ;

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from .. import constants
 from ..options import (
+    URXVT_CONTROLS,
     DEC_SCREEN_LINES,
     FOOT_WINDOW,
     KITTY_POINTER_SHAPES,
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
     from .board import Board
 
 # The linux console's power-on tone and cursor blink (vt.c).
-_BELL_HZ, _BELL_MS, _CURSOR_BLINK_MS = 750, 125, 200
+_BELL_HZ, _BELL_MS = 750, 125
 
 # kitty's pointer shapes (screen.c, change_pointer_shape): the CSS names, and the X cursor names
 # it takes for them. A query answers 1 only for a CSS name.
@@ -116,7 +117,6 @@ class ConsoleDevice(Device):
         self.vesa_powerdown: int = 0  # minutes more before the monitor powers down; 0 never
         self.bell_hz: int = _BELL_HZ
         self.bell_ms: int = _BELL_MS
-        self.cursor_blink_ms: int | None = None  # None: the chrome's own rate
         self.warning_bell_volume: int = 8  # DECSWBV (0-8)
         self.margin_bell_volume: int = 0  # DECSMBV (0-8)
         self.margin_bell_columns = margin_bell_columns
@@ -288,9 +288,9 @@ class ConsoleDevice(Device):
 
     def reset(self, hard: bool = True) -> None:
         """kitty empties its pointer stacks at RIS and DECSTR; foot gives the app-id back at both. RIS
-        sets setterm's bell and cursor blink back (vt.c, reset_terminal)."""
+        sets setterm's bell back (vt.c, reset_terminal)."""
         if hard:
-            self.bell_hz, self.bell_ms, self.cursor_blink_ms = _BELL_HZ, _BELL_MS, None
+            self.bell_hz, self.bell_ms = _BELL_HZ, _BELL_MS
         for stack in self._pointers:
             stack.clear()
         self.show_pointer()
@@ -403,12 +403,14 @@ class ConsoleDevice(Device):
         elif op == 19:  # report the screen's size in characters
             width, height = self._screen_cells() or (board.width, board.height)
             board.reply(f"\x1b[9;{height};{width}t")
-        elif op == 20:  # report icon label
-            label = board.title.reported(board.title.icon_title) if board.model.reports_titles else ""
-            board.reply(f"\x1b]L{label}\x1b\\")
-        elif op == 21:  # report window title
-            label = board.title.reported(board.title.title) if board.model.reports_titles else ""
-            board.reply(f"\x1b]l{label}\x1b\\")
+        elif op in (20, 21):  # report the icon label or the window title
+            title = board.title.icon_title if op == 20 else board.title.title
+            label = board.title.reported(title) if board.model.reports_titles else ""
+            report = f"\x1b]{'Ll'[op - 20]}{label}"
+            if URXVT_CONTROLS in board.model.provides:  # ended with \234, a byte whatever the locale
+                board.host.transmit(report, b"\x9c", flush=True)
+            else:
+                board.reply(report + "\x1b\\")
         elif op == 22:  # save titles (0 both, 1 icon, 2 window) on the stack, or in slot Ps3
             board.title.push(param(params, 1, 0), param(params, 2, 0))
         elif op == 23:  # restore them from the stack, or from slot Ps3
@@ -488,7 +490,8 @@ class ConsoleDevice(Device):
 
     def handle_setterm(self, operation: Operation) -> None:
         """linux `setterm` CSI Ps ; Pn ] — the console's hardware registers, as vt.c's setterm_command
-        sets them: the timeouts top out at an hour, and a tone without its Pn goes back to the default."""
+        sets them: the timeouts top out at an hour, and a tone without its Pn goes back to the default.
+        16, the cursor's blink interval, has nowhere to go: the chrome blinks it at its own rate."""
         params = operation.args[0]
         op, arg = param(params, 0, 0), param(params, 1)
         board = self.board
@@ -513,5 +516,3 @@ class ConsoleDevice(Device):
             self.vesa_powerdown = min(arg or 0, 60)
         elif op == 15:
             board.present(ConsoleRequest("previous", 0))
-        elif op == 16:
-            self.cursor_blink_ms = arg if arg is not None and 50 <= arg <= 65535 else _CURSOR_BLINK_MS

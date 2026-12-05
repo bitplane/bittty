@@ -47,16 +47,6 @@ def test_the_screen_saver_timeouts_are_on_the_port(sequence, blank, powerdown):
     assert (board.display.blank_timeout, board.display.powerdown_timeout) == (blank, powerdown)
 
 
-@pytest.mark.parametrize(
-    ("sequence", "ms"), [("", None), ("\x1b[16;250]", 250), ("\x1b[16;10]", 200), ("\x1b[16]", 200)]
-)
-def test_the_cursor_blink_rate_is_on_the_port(sequence, ms):
-    """None leaves the chrome its own rate; out of range is linux's default, 200 ms."""
-    board, parser = _term()
-    parser.feed(sequence)
-    assert board.display.cursor_blink_ms == ms
-
-
 def test_setterm_unblank_is_a_request():
     board, parser = _term()
     recorder = Recorder()
