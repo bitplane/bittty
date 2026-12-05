@@ -58,10 +58,20 @@ VT100_LINE_REPORT = "dec.line-report"  # DECREQTPARM: the VT100's report of its 
 DEC_HOST_LINE = "dec.host-line"  # the host line's settings: DECSCS, DECSFC, DECSPP, DECSCP and DECSTRL
 XTERM_PASTE = "xterm.paste"  # pastes go with newlines as CR and disallowed controls as spaces
 DEC_UPSS = "dec.upss"  # DECAUPSS: the host assigns the user-preferred supplemental set
-XTERM_EXTRAS = "xterm.extras"  # title modes, pointer mode, XTREPORTSGR, and CSI ^ as SD
+XTERM_EXTRAS = "xterm.extras"  # title modes, pointer mode, XTREPORTSGR, and HP's memory lock
+SD_CARET = "ecma.sd-caret"  # CSI Pn ^ as SD, the final ECMA-48's fifth edition misprinted, which xterm and screen keep
 XTERM_MODIFY_KEYS = "xterm.modify-keys"  # key modifier resources beyond modifyOtherKeys, and their query
 LINUX_SETTERM = "linux.setterm"  # CSI Ps ; Pn ]: the console's hardware registers (blanking, bell tone, colours)
 SCREEN_TITLE = "screen.title"  # ESC k title ST: screen's window title, which tmux takes too
+# screen's own (ansi.c): ESC g, its visual bell; CSI 6 p and 7 p, a Siemens 97801's cursor off and on;
+# and ED above 2 as ED 0, EL modulo 3.
+SCREEN_CONTROLS = "screen.controls"
+# rxvt-unicode's own (command.C, screen.C): EL 3 as EL 0 but not while a wrap is pending, TBC 5 as
+# TBC 3, CPR from the screen's corner whatever DECOM says, and OSC 702, its version.
+URXVT_CONTROLS = "urxvt.controls"
+# The linux console's own (vt.c): CSI ? 5 n and ? 6 n answered as CSI 5 n and 6 n, and IL and DL
+# from the cursor's row to the bottom margin wherever the cursor is, keeping a line of the region.
+LINUX_CONTROLS = "linux.controls"
 KITTY_POINTER_SHAPES = "kitty.pointer-shapes"  # OSC 22 with operators: a stack of pointer shapes for each screen
 KONSOLE_CURSOR = "konsole.cursor"  # OSC 50 ; CursorShape=n: Konsole's profile change of the cursor
 KITTY_NOTIFICATIONS = "kitty.notifications"  # OSC 99: notifications in chunks, with queries and replies

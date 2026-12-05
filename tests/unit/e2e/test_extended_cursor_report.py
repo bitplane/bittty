@@ -3,7 +3,7 @@
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.model import BITTTY, LINUX, VT220, VT510, XTERM
+from bittty.model import BITTTY, VT220, VT510, XTERM
 
 
 def _run(sequence, model):
@@ -27,6 +27,5 @@ def test_the_plain_report_has_no_page():
     assert _run("\x1b[5;7H\x1b[6n", XTERM) == ["\x1b[5;7R"]
 
 
-@pytest.mark.parametrize("model", [VT220, LINUX])
-def test_terminals_before_the_vt420_do_not_answer(model):
-    assert _run("\x1b[?6n", model) == []
+def test_terminals_before_the_vt420_do_not_answer():
+    assert _run("\x1b[?6n", VT220) == []

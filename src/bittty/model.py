@@ -18,20 +18,37 @@ from .charsets import LINUX_GRAPHICS, RXVT_SPECIAL_GRAPHICS
 from .devices.modes import (
     AMBIGUOUS_WIDTH,
     CONTOUR_PALETTE_UPDATES,
+    CONTOUR_PASSIVE_MOUSE,
+    CONTOUR_SELECTION_REPORT,
     CRM,
+    CURSOR_VERY_VISIBLE,
+    DCSM,
     DEC131TM,
     DECAAM,
     DECANM,
     DECARM,
+    DECARSM,
+    DECATCBM,
+    DECATCUM,
     DECAWM,
+    DECBBSM,
     DECBKM,
     DECCANSM,
     DECCAPSLK,
     DECCKM,
     DECCOLM,
     DECCRTSM,
+    DECECM,
+    DECEDM,
     DECEKEM,
+    DECESKM,
+    DECFWM,
+    DECGEPM,
     DECHCCM,
+    DECHDPXM,
+    DECHEBM,
+    DECHEM,
+    DECHWUM,
     DECINLM,
     DECKBUM,
     DECKKDM,
@@ -39,6 +56,8 @@ from .devices.modes import (
     DECKPM,
     DECLRMM,
     DECLTM,
+    DECMCM,
+    DECNAKB,
     DECNCSM,
     DECNKM,
     DECNRCM,
@@ -47,29 +66,52 @@ from .devices.modes import (
     DECOM,
     DECOSCNM,
     DECPCCM,
+    DECPEX,
+    DECPFF,
+    DECRLCM,
     DECRLM,
+    DECRPL,
     DECSCLM,
     DECSCNM,
     DECSDM,
     DECTCEM,
     DECTEK,
+    DECTHAISCM,
     DECVCCM,
     DECXRLM,
+    DRCS_MAPPING,
     EBM,
+    ERM,
     FEAM,
     FETM,
     GATM,
     GRAPHEME_CLUSTERING,
+    GRCM,
     HEM,
     INBAND_RESIZE,
     IRM,
     KAM,
     KITTY_DECCOLM,
+    LINUX_ALT_SCREEN,
     LNM,
     MATM,
+    MINTTY_AMBIGUOUS_REPORT,
     MINTTY_APPLICATION_ESCAPE,
+    MINTTY_APPLICATION_WHEEL,
+    MINTTY_BIDI_LINE,
     MINTTY_ESCAPE_FS,
+    MINTTY_FONT_REPORT,
+    MINTTY_GRAPHICS_POSITION,
+    MINTTY_SCROLLBAR,
+    MINTTY_SCROLL_MARKERS,
+    MINTTY_SHORTCUTS,
+    MINTTY_WHEEL_REPORT,
+    ModeSpec,
     PUM,
+    RXVT_BOLD_INTENSE,
+    RXVT_MOUSE_SGR,
+    RXVT_MOUSE_URXVT,
+    RXVT_MOUSE_UTF8,
     RXVT_TOOLBAR,
     SATM,
     SIXEL_SCROLL_RIGHT,
@@ -80,15 +122,20 @@ from .devices.modes import (
     TMUX_DECCOLM,
     TSM,
     TTM,
+    URXVT_LNM,
     URXVT_MOUSE,
     VEM,
+    VTE_ALT_ESCAPE,
+    WY_52_LINE,
+    WY_ENAT,
+    WY_REPLACEMENT_COLOR,
     XTERM_ALLOW_ALT_SCREEN,
     XTERM_ALLOW_COLUMN,
+    XTERM_ALTERNATE_SCROLL,
     XTERM_ALT_ESCAPE,
-    XTERM_ALT_SCREEN_47,
     XTERM_ALT_SCREEN_1047,
     XTERM_ALT_SCREEN_1049,
-    XTERM_ALTERNATE_SCROLL,
+    XTERM_ALT_SCREEN_47,
     XTERM_BELL_RAISE,
     XTERM_BELL_URGENT,
     XTERM_BLINK_XOR,
@@ -120,14 +167,17 @@ from .devices.modes import (
     XTERM_MOUSE_X10,
     XTERM_PRIVATE_COLOR_REGISTERS,
     XTERM_PRIVATE_WIDTH,
+    XTERM_READLINE_BUTTON_1,
+    XTERM_READLINE_BUTTON_2,
+    XTERM_READLINE_BUTTON_3,
     XTERM_READLINE_NEWLINE,
     XTERM_READLINE_QUOTING,
     XTERM_REVERSE_WRAP,
     XTERM_SAVE_CURSOR_1048,
     XTERM_SCO_KEYS,
+    XTERM_SCROLLBAR,
     XTERM_SCROLL_ON_KEY,
     XTERM_SCROLL_ON_OUTPUT,
-    XTERM_SCROLLBAR,
     XTERM_SELECT_TO_CLIPBOARD,
     XTERM_SPECIAL_MODIFIERS,
     XTERM_START_BLINK,
@@ -135,7 +185,7 @@ from .devices.modes import (
     XTERM_TERMCAP_KEYS,
     XTERM_UTF8,
     XTERM_VT220_KEYS,
-    ModeSpec,
+    ZDM,
 )
 from .keyboard.keymap import (
     BITTTY_KEYMAP,
@@ -152,9 +202,9 @@ from .options import (
     DEC_COMM_REPORTS,
     DEC_DISPLAYED_EXTENT,
     DEC_EXTENDED_CPR,
-    DEC_KEY_MEMORY,
     DEC_KEYBOARD_DIALECT,
     DEC_KEYBOARD_LEDS,
+    DEC_KEY_MEMORY,
     DEC_LINE_EDITING,
     DEC_PRINTER_PORT,
     DEC_SCREEN_LINES,
@@ -163,21 +213,27 @@ from .options import (
     DEC_UPSS,
     DEC_USER_KEYS,
     EDITING,
-    KITTY_COLOURS,
-    KITTY_KEYBOARD,
     FOOT_WINDOW,
     FRESH_LINE,
+    KITTY_COLOURS,
+    KITTY_KEYBOARD,
     KITTY_NOTIFICATIONS,
+    KITTY_POINTER_SHAPES,
     KITTY_SCROLLBACK,
     KITTY_TERMINFO,
-    SYNC_UPDATE_DCS,
-    KITTY_POINTER_SHAPES,
     KITTY_TEXT_SIZING,
     KONSOLE_CURSOR,
+    LINUX_CONTROLS,
     LINUX_SETTERM,
     LOCATOR_PORT,
     NO_PRINTER,
+    Option,
+    PrinterCapabilities,
+    SCREEN_CONTROLS,
     SCREEN_TITLE,
+    SD_CARET,
+    SYNC_UPDATE_DCS,
+    URXVT_CONTROLS,
     VT100_LINE_REPORT,
     VT510_COMM_PORTS,
     VT510_PRINTER_PORT,
@@ -187,8 +243,6 @@ from .options import (
     XTERM_PASTE,
     XTERM_PRINTER_PIPE,
     XTERM_TERMCAP,
-    Option,
-    PrinterCapabilities,
 )
 from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults, vt340_palette
 from .sixel import VT340_REGISTERS, eight_bit
@@ -224,34 +278,37 @@ XTERM_MODES = XTERM_CHROME_RESOURCES | frozenset({
 })  # fmt: skip
 
 LINUX_MODES = frozenset({
-    IRM, LNM, DECCKM, DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, DECTCEM, XTERM_MOUSE_NORMAL,
+    IRM, LNM, DECCKM, DECCOLM, DECSCNM, DECOM, DECAWM, DECARM, XTERM_MOUSE_X10, DECTCEM, XTERM_MOUSE_NORMAL,
+    LINUX_ALT_SCREEN, XTERM_BRACKETED_PASTE,
 })  # fmt: skip
 
+# The alternate screens (47, 1047, 1049) only with "altscreen on", which is off by default.
 SCREEN_MODES = frozenset({
-    IRM, LNM, DECCKM, DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, DECTCEM, XTERM_ALT_SCREEN_47,
-    XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_MOUSE_SGR, XTERM_ALT_SCREEN_1047,
-    XTERM_SAVE_CURSOR_1048, XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE,
+    IRM, LNM, DECCKM, DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, DECTCEM, XTERM_MOUSE_NORMAL,
+    XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_MOUSE_SGR, XTERM_SAVE_CURSOR_1048, XTERM_BRACKETED_PASTE,
+    CURSOR_VERY_VISIBLE,
 })  # fmt: skip
 
 TMUX_MODES = frozenset({
     IRM, DECCKM, TMUX_DECCOLM, DECOM, DECAWM, XTERM_CURSOR_BLINK, DECTCEM, XTERM_ALT_SCREEN_47, XTERM_MOUSE_NORMAL,
     XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_FOCUS, XTERM_MOUSE_UTF8, XTERM_MOUSE_SGR, XTERM_ALT_SCREEN_1047,
-    XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE, SYNC_OUTPUT, CONTOUR_PALETTE_UPDATES,
+    XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE, SYNC_OUTPUT, CONTOUR_PALETTE_UPDATES, CURSOR_VERY_VISIBLE,
 })  # fmt: skip
 
 URXVT_MODES = frozenset({
-    IRM, LNM, DECCKM, DECANM, XTERM_DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, XTERM_CURSOR_BLINK, DECTCEM,
+    IRM, URXVT_LNM, DECCKM, DECANM, XTERM_DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, XTERM_CURSOR_BLINK, DECTCEM,
     XTERM_ALLOW_COLUMN, XTERM_ALT_SCREEN_47, DECNKM, DECBKM, XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY,
-    XTERM_FOCUS, XTERM_MOUSE_UTF8, XTERM_MOUSE_SGR, URXVT_MOUSE, XTERM_ALT_SCREEN_1047, XTERM_SAVE_CURSOR_1048,
+    XTERM_FOCUS, RXVT_MOUSE_UTF8, RXVT_MOUSE_SGR, RXVT_MOUSE_URXVT, XTERM_ALT_SCREEN_1047, XTERM_SAVE_CURSOR_1048,
     XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE,
 })  # fmt: skip
 
 VTE_MODES = frozenset({
     IRM, DECCKM, XTERM_DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_MOUSE_X10, DECTCEM, XTERM_ALLOW_COLUMN,
     XTERM_ALT_SCREEN_47, DECNKM, DECLRMM, XTERM_MOUSE_NORMAL, XTERM_MOUSE_BUTTON, XTERM_MOUSE_ANY, XTERM_FOCUS,
-    XTERM_MOUSE_SGR, XTERM_ALTERNATE_SCROLL, XTERM_META_ESCAPE, XTERM_ALT_SCREEN_1047, XTERM_SAVE_CURSOR_1048,
+    XTERM_MOUSE_SGR, XTERM_ALTERNATE_SCROLL, VTE_ALT_ESCAPE, XTERM_ALT_SCREEN_1047, XTERM_SAVE_CURSOR_1048,
     XTERM_ALT_SCREEN_1049, XTERM_BRACKETED_PASTE,
 })  # fmt: skip
+
 
 KITTY_MODES = frozenset({
     IRM, LNM, DECCKM, KITTY_DECCOLM, DECSCNM, DECOM, DECAWM, XTERM_CURSOR_BLINK, DECTCEM, XTERM_ALT_SCREEN_47,
@@ -287,6 +344,29 @@ UNIMPLEMENTED_ANSI_MODES = _fixed(4, GATM, SRTM, VEM, HEM, PUM, FEAM, FETM, MATM
 XTERM_READ_ONLY_RESOURCES = _fixed(2, XTERM_START_BLINK, XTERM_CJK_WIDTH, XTERM_EMOJI_WIDTH) | _fixed(
     1, XTERM_UTF8, XTERM_PRIVATE_WIDTH
 )
+
+# The modes VTE knows but the host cannot change, which DECRQM reports permanently set (3) or
+# reset (4): those of modes.py without WRITABLE, by their defaults (VTE 0.84), less the Wyse ANSI
+# modes, ?58, ?2016, ?2017 and ?8428, which bittty has no spec for.
+VTE_FIXED_MODES = _fixed(
+    3, DCSM, SRM, GRCM, DECANM, DECARM, DECKKDM, DECVCCM, DECPCCM, DECRPL, RXVT_BOLD_INTENSE, XTERM_ALLOW_ALT_SCREEN,
+) | UNIMPLEMENTED_ANSI_MODES | _fixed(
+    4, KAM, CRM, ERM, LNM, ZDM, DECSCLM, DECEDM, DECLTM, XTERM_CURSOR_BLINK, XTERM_START_BLINK, XTERM_BLINK_XOR,
+    DECEKEM, DECPFF, DECPEX, XTERM_SCROLLBAR, DECRLM, DECHEBM, DECHEM, DECTEK, XTERM_MORE_FIX, DECNRCM, DECGEPM,
+    XTERM_MARGIN_BELL, XTERM_REVERSE_WRAP, XTERM_LOGGING, DEC131TM, DECNAKB, DECHCCM, DECBKM, DECKBUM, DECXRLM,
+    DECKPM, WY_52_LINE, WY_ENAT, WY_REPLACEMENT_COLOR, DECTHAISCM, DECNCSM, DECRLCM, DECCRTSM, DECARSM, DECMCM,
+    DECAAM, DECCANSM, DECNULM, DECHDPXM, DECESKM, DECOSCNM, DECNUMLK, DECCAPSLK, DECKLHIM, DECFWM, DECHWUM,
+    DECATCUM, DECATCBM, DECBBSM, DECECM, XTERM_MOUSE_UTF8, XTERM_SCROLL_ON_OUTPUT, XTERM_SCROLL_ON_KEY,
+    XTERM_FAST_SCROLL, URXVT_MOUSE, XTERM_MOUSE_SGR_PIXELS, XTERM_EIGHT_BIT_INPUT, XTERM_SPECIAL_MODIFIERS,
+    XTERM_DELETE, XTERM_ALT_ESCAPE, XTERM_KEEP_SELECTION, XTERM_SELECT_TO_CLIPBOARD, XTERM_BELL_URGENT,
+    XTERM_BELL_RAISE, XTERM_KEEP_CLIPBOARD, XTERM_TERMCAP_KEYS, XTERM_SUN_KEYS, XTERM_HP_KEYS, XTERM_SCO_KEYS,
+    XTERM_LEGACY_KEYS, XTERM_VT220_KEYS, XTERM_READLINE_BUTTON_1, XTERM_READLINE_BUTTON_2, XTERM_READLINE_BUTTON_3,
+    XTERM_READLINE_QUOTING, XTERM_READLINE_NEWLINE, SYNC_OUTPUT, GRAPHEME_CLUSTERING, TEXT_REFLOW,
+    CONTOUR_PASSIVE_MOUSE, CONTOUR_SELECTION_REPORT, INBAND_RESIZE, MINTTY_AMBIGUOUS_REPORT, MINTTY_SCROLL_MARKERS,
+    MINTTY_APPLICATION_ESCAPE, MINTTY_ESCAPE_FS, MINTTY_GRAPHICS_POSITION, MINTTY_SCROLLBAR, MINTTY_FONT_REPORT,
+    MINTTY_SHORTCUTS, MINTTY_WHEEL_REPORT, MINTTY_APPLICATION_WHEEL, MINTTY_BIDI_LINE, SIXEL_SCROLL_RIGHT,
+    DRCS_MAPPING,
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -409,6 +489,21 @@ class Model:
     charsets: frozenset[str] | None = None
     # Sets this terminal draws its own way, by designator, in place of bittty's (charsets.CHARSETS).
     own_charsets: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    # Operations its devices handle that this terminal does nothing for (GNU screen's FF).
+    ignores: frozenset[str] = frozenset()
+    # How it ends its control strings (parser.core.STRING_RULES): as xterm, GNU screen, tmux or urxvt.
+    strings: Literal["xterm", "screen", "tmux", "urxvt"] = "xterm"
+    # False: a character from 0x80 to 0x9F does nothing, rather than being a C1 control.
+    c1_controls: bool = True
+    # The private modes DECSTR sets (True) and resets (False) after its soft reset: urxvt's.
+    soft_reset_modes: Mapping[int, bool] = field(default_factory=dict)
+    # False: XTWINOPS 20 and 21 report empty labels, never the real ones (VTE, for CVE-2003-0070).
+    reports_titles: bool = True
+    # False: DECSC keeps the position, rendition and character sets, and DECRC leaves origin mode
+    # alone and no wrap pending (vt.c's save_cur, urxvt's scr_cursor).
+    saves_cursor_modes: bool = True
+    # What ENQ answers until the user sets an answerback message.
+    answerback: str = ""
     # G0-G3 at power-on and reset, and what DECRC restores unsaved.
     power_on_g_sets: tuple[str, str, str, str] = ("B", "B", "B", "B")
     # Informational colour depth: "monochrome", "16", "256", or "truecolor".
@@ -450,8 +545,9 @@ class Model:
     bell_volumes: BellVolumes | None = None
     # None: the terminal draws its own attributes, rather than VGA text's colours and blink.
     vga_attributes: VgaAttributes | None = None
-    # xterm's boldColors: bold text takes the bright colours 8-15 for the eight of SGR 30-37.
-    bold_colors: bool = False
+    # Bright colours for intensity: xterm's boldColors, bold text in 8-15 for the eight of SGR 30-37;
+    # urxvt's intensityStyles, bold text's foreground and blinking text's background in 8-15 for 0-7.
+    bold_colors: Literal["xterm", "urxvt"] | None = None
     # The keyboard's programmable LEDs, which DECLL lights: the VT100's L1-L4, the VT102's L1.
     programmable_leds: int = 0
     # The pixels in a cell that images are laid out on when the chrome has not said: the VT340's,
@@ -511,7 +607,7 @@ XTERM = Model(
     | frozenset(
         {DEC_KEYBOARD_LEDS, DEC_USER_KEYS, XTERM_MODIFY_KEYS, XTERM_EXTRAS, DEC_DISPLAYED_EXTENT, DEC_EXTENDED_CPR}
         | {DEC_COMM_REPORTS, DEC_SCREEN_LINES}
-        | {XTERM_PASTE, XTERM_TERMCAP}
+        | {XTERM_PASTE, XTERM_TERMCAP, SD_CARET}
     ),
     modes=Repertoire(
         XTERM_MODES,
@@ -536,7 +632,7 @@ XTERM = Model(
     bell_volumes=XTERM_BELL_VOLUMES,
     upss="B",  # xterm has no user-preferred set in UTF-8 and reports ASCII (charproc.c)
     colours_from_venue=True,
-    bold_colors=True,
+    bold_colors="xterm",
 )
 
 BITTTY = Model(
@@ -575,6 +671,7 @@ BITTTY = Model(
             SYNC_UPDATE_DCS,
             FOOT_WINDOW,
             XTERM_TERMCAP,
+            SD_CARET,
         }
     ),
     modes=Repertoire(
@@ -767,7 +864,8 @@ LINUX = Model(
     color_depth="16",  # vt.c brings 256 colours and RGB down to the 8 hues and the intensity bit
     palette=VGA_PALETTE,
     keymap=LINUX_KEYMAP,
-    control_capabilities=EDITING | {LINUX_SETTERM},
+    control_capabilities=EDITING | {LINUX_SETTERM, LINUX_CONTROLS},
+    saves_cursor_modes=False,
     vga_attributes=VgaAttributes(),
     modes=Repertoire(
         LINUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
@@ -779,13 +877,16 @@ LINUX = Model(
 # pattern, with tmux=84 confirmed against a live session). Version field unverified.
 SCREEN = Model(
     name="screen",
+    strings="screen",
     da1_response="\033[?1;2c",
     da2_response="\033[>83;0;0c",
     da3_response=None,
-    modes=Repertoire(SCREEN_MODES),
+    # A tab at the margin goes to the next line first (ansi.c, ForwardTab), as xterm's mode 41 does.
+    modes=Repertoire(SCREEN_MODES, power_on=frozenset({XTERM_MORE_FIX})),
+    ignores=frozenset({"C0_FF"}),  # Special() has no case for it
     color_depth="256",
     keymap=SCREEN_KEYMAP,
-    control_capabilities=EDITING | {SCREEN_TITLE},
+    control_capabilities=EDITING | {SCREEN_TITLE, SCREEN_CONTROLS, SD_CARET, VT100_LINE_REPORT},
     colours_from_venue=True,
 )
 
@@ -794,6 +895,7 @@ SCREEN = Model(
 # DA2 type 84 = 'T'. Shares screen's keymap.
 TMUX = Model(
     name="tmux",
+    strings="tmux",
     da1_response="\033[?1;2c",
     da2_response="\033[>84;0;0c",
     da3_response=None,
@@ -812,10 +914,21 @@ URXVT = Model(
     name="rxvt-unicode",
     terminfo="rxvt-unicode-256color",
     da1_response="\033[?1;2c",
-    da2_response="\033[>85;0;0c",
+    da2_response="\033[>85;95;0c",  # 'U', and 95 for 9.5: 9.31 still says so
     da3_response=None,
     modes=Repertoire(URXVT_MODES),
     own_charsets={"0": RXVT_SPECIAL_GRAPHICS},
+    control_capabilities=EDITING | {URXVT_CONTROLS},
+    strings="urxvt",
+    c1_controls=False,  # built without --enable-8bitctrls
+    saves_cursor_modes=False,
+    bold_colors="urxvt",
+    answerback="\033[?1;2c",  # VT100_ANS
+    soft_reset_modes={
+        7: True,
+        25: True,
+        **dict.fromkeys((1, 3, 4, 5, 6, 9, 66, 1000, 1001, 1005, 1006, 1015, 1049), False),
+    },  # fmt: skip
     color_depth="256",
     keymap=URXVT_KEYMAP,
     colours_from_venue=True,
@@ -829,8 +942,9 @@ GNOME = Model(
     terminfo="xterm-256color",
     da1_response="\033[?61;1;21;22;28c",
     da2_response="\033[>61;8400;1c",
-    da3_response=None,
-    modes=Repertoire(VTE_MODES),
+    da3_response="\033P!|7E565445\033\\",  # "~VTE" in hex (vteseq.cc, DA3)
+    reports_titles=False,
+    modes=Repertoire(VTE_MODES, power_on=frozenset({XTERM_ALTERNATE_SCROLL, VTE_ALT_ESCAPE}), fixed=VTE_FIXED_MODES),
     control_capabilities=EDITING | {VTE_TERMCAP},
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,

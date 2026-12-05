@@ -19,6 +19,10 @@ from ..options import (
     FRESH_LINE,
     KITTY_SCROLLBACK,
     KITTY_TEXT_SIZING,
+    LINUX_CONTROLS,
+    SCREEN_CONTROLS,
+    SD_CARET,
+    URXVT_CONTROLS,
     XTERM_EXTRAS,
 )
 from ..present import MarkPlaced, RowsScrolledOff, ScrollbackCleared, StatusLineChanged
@@ -145,6 +149,9 @@ class Blitter(Device):
             self.handlers["IL"] = lambda op: self.insert_lines(op.args[0])
             self.handlers["DL"] = lambda op: self.delete_lines(op.args[0])
             self.handlers["DCH"] = lambda op: self.delete_characters(op.args[0])
+        if LINUX_CONTROLS in board.model.provides:
+            self.handlers["IL"] = lambda op: self.linux_scroll_lines(-op.args[0])
+            self.handlers["DL"] = lambda op: self.linux_scroll_lines(op.args[0])
         if DEC_CHARACTER_EDITING in board.model.provides:
             self.handlers["ICH"] = lambda op: self.insert_characters(op.args[0], self.board.style.ink)
             self.handlers["ECH"] = lambda op: self.erase_characters(op.args[0])
@@ -158,8 +165,14 @@ class Blitter(Device):
                     "PPB": lambda op: self.move_to_page(self.page - op.args[0]),
                 }
             )
-        if XTERM_EXTRAS in board.model.provides:
+        if SD_CARET in board.model.provides:
             self.handlers["SD_MISPRINT"] = lambda op: self.scroll(-op.args[0])
+        if SCREEN_CONTROLS in board.model.provides:
+            self.handlers["ED"] = lambda op: self.clear_screen(op.args[0] if op.args[0] <= 2 else 0)
+            self.handlers["EL"] = lambda op: self.clear_line(op.args[0] % 3)
+        if URXVT_CONTROLS in board.model.provides:
+            self.handlers["EL"] = self.urxvt_clear_line
+        if XTERM_EXTRAS in board.model.provides:
             self.handlers["HP_MEMORY_LOCK"] = lambda op: self.lock_memory(self.board.cursor.y)
             self.handlers["HP_MEMORY_UNLOCK"] = lambda op: self.lock_memory(0)
         if KITTY_TEXT_SIZING in board.model.provides:
@@ -675,6 +688,15 @@ class Blitter(Device):
         background = self.board.style.background()
         self.current_page.clear_line(self.board.cursor.y, mode, self.board.cursor.x, background)
 
+    def urxvt_clear_line(self, operation: Operation) -> None:
+        """urxvt's EL: 3 erases to the right as 0 does, but not while a wrap is pending (scr_erase_line)."""
+        mode = operation.args[0]
+        if mode == 3:
+            if self.board.cursor.wrap_pending:
+                return
+            mode = 0
+        self.clear_line(mode)
+
     def clear_rect(self, x1: int, y1: int, x2: int, y2: int, style: Style = PLAIN) -> None:
         """Clear a rectangular region."""
         self.current_page.clear_region(x1, y1, x2, y2, style)
@@ -919,6 +941,23 @@ class Blitter(Device):
             y = self.board.cursor.y
             self.current_page.take_sized(y, min(y + count, self.scroll_bottom + 1) - 1)
             self._scroll_rows(y, count)
+
+    def linux_scroll_lines(self, lines: int) -> None:
+        """The linux console's IL (lines < 0) and DL: the rows from the cursor's to the bottom margin,
+        even above the top one, scroll; a count reaching the bottom keeps one line (vt.c csi_L, csi_M
+        and con_scroll). The cursor stays in its column."""
+        cursor = self.board.cursor
+        y, bottom = cursor.y, self.scroll_bottom + 1
+        cursor.cancel_pending_wrap()
+        if y >= bottom:
+            return
+        count = min(abs(lines), self.rows - y)
+        if y + count >= bottom:
+            count = bottom - y - 1
+        if count:
+            self.current_page.scroll(
+                y, self.scroll_bottom, count if lines > 0 else -count, style=self.board.style.background()
+            )
 
     def insert_characters(self, count: int, style: Style = PLAIN) -> None:
         """ICH — insert blank characters at the cursor, pushing the rest of the line right."""

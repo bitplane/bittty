@@ -20,6 +20,7 @@ from ..options import (
     KONSOLE_CURSOR,
     LINUX_SETTERM,
     SYNC_UPDATE_DCS,
+    SCREEN_CONTROLS,
     XTERM_EXTRAS,
 )
 from ..operations import param
@@ -120,7 +121,7 @@ class ConsoleDevice(Device):
         self.margin_bell_volume: int = 0  # DECSMBV (0-8)
         self.margin_bell_columns = margin_bell_columns
         self._margin_bell_latch: tuple[int, int] | None = None
-        self._answerback: str = ""
+        self._answerback: str = board.model.answerback
         self._answerback_concealed = False
         self.handlers = {
             "C0_BEL": lambda op: self.bell(),
@@ -148,8 +149,16 @@ class ConsoleDevice(Device):
         if FOOT_WINDOW in board.model.provides:
             self.handlers["OSC_APP_ID"] = self.set_app_id
             self.handlers["OSC_FLASH"] = lambda op: board.present(WindowRequest("flash"))
+        if SCREEN_CONTROLS in board.model.provides:
+            self.handlers["VISUAL_BELL"] = lambda op: board.present(WindowRequest("flash"))
+            self.handlers["CURSOR_97801"] = self.cursor_97801
         if SYNC_UPDATE_DCS in board.model.provides:  # a mode, but the mode device cannot see the options
             self.handlers["SYNC_UPDATE_DCS"] = lambda op: board.modes.set_mode(2026, op.args[0], private=True)
+
+    def cursor_97801(self, operation: Operation) -> None:
+        """screen's CSI 6 p and 7 p, from a Siemens 97801: the cursor off and on, as DECTCEM turns it."""
+        if operation.args[0] in (6, 7):
+            self.board.modes.set_mode(25, operation.args[0] == 7, private=True)
 
     # --- bells --- #
 
@@ -277,7 +286,10 @@ class ConsoleDevice(Device):
             self.board.present(PointerShapeChanged(shape))
 
     def reset(self, hard: bool = True) -> None:
-        """kitty empties its pointer stacks at RIS and DECSTR; foot gives the app-id back at both."""
+        """kitty empties its pointer stacks at RIS and DECSTR; foot gives the app-id back at both. RIS
+        sets setterm's bell and cursor blink back (vt.c, reset_terminal)."""
+        if hard:
+            self.bell_hz, self.bell_ms, self.cursor_blink_ms = _BELL_HZ, _BELL_MS, None
         for stack in self._pointers:
             stack.clear()
         self.show_pointer()
@@ -389,9 +401,11 @@ class ConsoleDevice(Device):
             width, height = self._screen_cells() or (board.width, board.height)
             board.reply(f"\x1b[9;{height};{width}t")
         elif op == 20:  # report icon label
-            board.reply(f"\x1b]L{board.title.reported(board.title.icon_title)}\x1b\\")
+            label = board.title.reported(board.title.icon_title) if board.model.reports_titles else ""
+            board.reply(f"\x1b]L{label}\x1b\\")
         elif op == 21:  # report window title
-            board.reply(f"\x1b]l{board.title.reported(board.title.title)}\x1b\\")
+            label = board.title.reported(board.title.title) if board.model.reports_titles else ""
+            board.reply(f"\x1b]l{label}\x1b\\")
         elif op == 22:  # save titles (0 both, 1 icon, 2 window) on the stack, or in slot Ps3
             board.title.push(param(params, 1, 0), param(params, 2, 0))
         elif op == 23:  # restore them from the stack, or from slot Ps3

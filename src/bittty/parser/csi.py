@@ -131,6 +131,7 @@ CSI_CONTROLS = {
     ("", "j"): ("HPB", count),  # Horizontal Position Backward
     ("", "k"): ("VPB", count),  # Vertical Position Backward
     ("", "l"): ("RM", modes(False, False)),  # Reset Mode
+    ("", "p"): ("CURSOR_97801", ps),  # screen: a Siemens 97801's cursor off (6) and on (7)
     ("", "q"): ("DECLL", lambda params: (tuple(params) or (0,),)),  # Load LEDs
     ("", "r"): ("DECSTBM", margins),  # Set Top and Bottom Margins
     ("", "s"): ("DECSLRM", listed),  # Set Left and Right Margins; Save Cursor (SCOSC) without margin mode
@@ -236,6 +237,7 @@ CSI_REQUESTS = {
         6: ("CPR", ps),  # Cursor Position Report
     },
     ("?", "n"): {  # Device Status Report (DEC)
+        5: ("DSR_DEC_STATUS", ps),  # the linux console's operating status
         6: ("DECXCPR", ps),  # Extended Cursor Position Report
         15: ("DSR_PRINTER", ps),  # printer status
         25: ("DSR_USER_KEYS", none),  # UDK lock status

@@ -37,9 +37,25 @@ _SAVED_SGR = 10  # xterm's MAX_SAVED_SGR
 def _bold_coloured(style: Style) -> Style:
     """Bold text as xterm's boldColors writes it: colours 0-7 of SGR 30-37 as 8-15 (setExtendedFG)."""
     fg = style.fg
-    if fg is None or fg.mode != "indexed" or fg.value >= 8 or fg.by_number:
+    if not style.bold or fg is None or fg.mode != "indexed" or fg.value >= 8 or fg.by_number:
         return style
     return style.replace(fg=Color("indexed", fg.value + 8))
+
+
+def _brightened(color: Color | None) -> Color | None:
+    return Color("indexed", color.value + 8) if color and color.mode == "indexed" and color.value < 8 else color
+
+
+@lru_cache(maxsize=1024)
+def _intensity_coloured(style: Style) -> Style:
+    """urxvt's intensityStyles: a bold foreground and a blinking background of 0-7, however chosen,
+    as 8-15 (rxvt.h, fgcolor_of and bgcolor_of)."""
+    return style.replace(
+        fg=_brightened(style.fg) if style.bold else style.fg, bg=_brightened(style.bg) if style.blink else style.bg
+    )
+
+
+_BRIGHTENERS = {None: None, "xterm": _bold_coloured, "urxvt": _intensity_coloured}
 
 
 def _restored(current: Style, saved: Style, items: tuple[int, ...] | None) -> dict:
@@ -66,7 +82,7 @@ class StyleDevice(Device):
     def __init__(self, board: Board) -> None:
         self.board = board
         self.vga = board.model.vga_attributes  # the colours VGA text shows italic, underline and half-bright in
-        self._bold_colors = board.model.bold_colors
+        self._brighten = _BRIGHTENERS[board.model.bold_colors]
         self.default = Style()  # ESC[8]: the attributes SGR 0 resets to
         self.current = Style()
         self.stack: list[tuple[Style, tuple[int, ...] | None]] = []  # XTPUSHSGR: each push's style and items
@@ -94,7 +110,8 @@ class StyleDevice(Device):
         if self.vga:
             self.ink = linux_attributes.build_attr(style, self.default, self.vga)
         else:
-            self.ink = _bold_coloured(style) if self._bold_colors and style.bold else style
+            brighten = self._brighten
+            self.ink = brighten(style) if brighten and (style.bold or style.blink) else style
 
     def set_attribute_color(self, attribute: str, index: int) -> None:
         """setterm 1 and 2: VGA text's underline or half-bright colour, one of 16; the ink changes at once."""
@@ -155,7 +172,8 @@ class StyleDevice(Device):
             merged = merged.replace(fg=None, bg=None)
         # The current setter, inlined on the hot path.
         self._current = merged
-        self.ink = _bold_coloured(merged) if self._bold_colors and merged.bold else merged
+        brighten = self._brighten
+        self.ink = brighten(merged) if brighten and (merged.bold or merged.blink) else merged
 
     def set_default(self) -> None:
         """ESC [ 8 ] — make the current attributes the default (the SGR 0 target).

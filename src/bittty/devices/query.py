@@ -16,6 +16,8 @@ from ..options import (
     DEC_TERMINAL_STATE,
     DEC_UPSS,
     KITTY_TERMINFO,
+    LINUX_CONTROLS,
+    URXVT_CONTROLS,
     VTE_TERMCAP,
     XTERM_EXTRAS,
     XTERM_MODIFY_KEYS,
@@ -135,6 +137,12 @@ class QueryDevice(Device):
             "DECRQCRA": self.request_checksum,
             "XTVERSION": self.report_version,
         }
+        if LINUX_CONTROLS in board.model.provides:  # vt.c csi_DEC: the ? forms answer as the others
+            self.handlers["DSR_DEC_STATUS"] = self.report_device_status
+            self.handlers["DECXCPR"] = self.report_cursor_position
+        if URXVT_CONTROLS in board.model.provides:
+            self.handlers["CPR"] = self.report_screen_position
+            self.handlers["URXVT_VERSION"] = self.report_urxvt_version
         # XTGETTCAP, in whichever form the terminal answers it; the others never had it.
         for capability, handler in (
             (XTERM_TERMCAP, self.request_termcap),
@@ -202,6 +210,20 @@ class QueryDevice(Device):
 
     def report_cursor_position(self, operation: Operation) -> None:
         self.board.reply(f"\033[{self._cursor_report()}R")
+
+    def report_screen_position(self, operation: Operation) -> None:
+        """urxvt's CPR: the row and column on the screen, whatever DECOM says (scr_report_position)."""
+        cursor = self.board.cursor
+        self.board.reply(f"\033[{cursor.y + 1};{cursor.display_x + 1}R")
+
+    def report_urxvt_version(self, operation: Operation) -> None:
+        """OSC 702 ; ? — urxvt's name, argv[0]'s (urxvt), and its version's major and first minor
+        digit. The answer ends with the request's last character: BEL, 0x9C, or the ESC of ESC \
+        alone (command.C, get_to_st and process_xterm_seq)."""
+        if operation.args[0] == "?":
+            raw = operation.raw
+            end = raw[-1] if raw[-1] in "\x07\x9c" else "\x1b"
+            self.board.reply(f"\x1b]702;rxvt-unicode;urxvt;9;3{end}")
 
     def report_extended_cursor_position(self, operation: Operation) -> None:
         """DECXCPR — the cursor position and the page it is on."""

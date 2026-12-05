@@ -23,6 +23,7 @@ ESCAPE_OPERATION_NAMES = {
     "Z": "DA1",  # DECID — obsolete "identify", answered like primary DA
     "l": "HP_MEMORY_LOCK",  # HP: lock the lines above the cursor
     "m": "HP_MEMORY_UNLOCK",
+    "g": "VISUAL_BELL",  # GNU screen's
     # Locking shifts (ISO 2022): invoke a G-set into GL (n/o) or GR (~/}/|) persistently.
     "n": "LS2",  # G2 -> GL
     "o": "LS3",  # G3 -> GL

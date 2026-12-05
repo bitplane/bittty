@@ -19,7 +19,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from ..caps import MODE_STATES
-from ..constants import ERASE_ALL
+from ..constants import ERASE_ALL, ERASE_SAVED_LINES
 from ..keyboard.styles import KeyboardStyle
 from ..operations import Operation
 from ..present import (
@@ -455,6 +455,8 @@ SATM = ModeSpec(17, "ECMA-48", "SATM - Selected Area Transfer Mode", private=Fal
 TSM = ModeSpec(18, "ECMA-48", "TSM - Tabulation Stop Mode", private=False)
 EBM = ModeSpec(19, "ECMA-48", "EBM - Editing Boundary Mode", private=False)
 LNM = ModeSpec(20, "ECMA-48", "LNM - Line Feed/New Line Mode", "linefeed_newline_mode", private=False)
+# urxvt's: Return sends CR LF, and a line feed from the host stays one (command.C, PrivMode_LFNL).
+URXVT_LNM = ModeSpec(20, "urxvt", "LNM, for the keyboard only: Return sends CR LF", "return_newline", private=False)
 GRCM = ModeSpec(21, "ECMA-48", "GRCM - Graphic Rendition Combination Mode", private=False)
 ZDM = ModeSpec(22, "ECMA-48", "ZDM - Zero Default Mode", private=False)
 
@@ -534,6 +536,12 @@ DECTEK = ModeSpec(
 )
 XTERM_ALLOW_COLUMN = ModeSpec(40, "xterm", "Allow 80 ⇒ 132 mode", "allow_column_mode")
 # xterm's curses workaround (the more(1) fix): xterm 407 keeps and reports it, and nothing reads it.
+# GNU screen's and tmux's: reset, the cursor is very visible (terminfo's cvvis), set, normal (cnorm).
+# Each sends cvvis to the terminal outside, whose xterm entry blinks the cursor; DECRQM knows it not.
+CURSOR_VERY_VISIBLE = ModeSpec(
+    34, "screen", "Cursor very visible (reset) or normal (set)", private=False,
+    apply_fn=lambda device, on: device.set_cursor_blinking(not on), status_fn=lambda device: 0,
+)  # fmt: skip
 XTERM_MORE_FIX = ModeSpec(41, "xterm", "more(1) fix: a tab after a full line wraps first", "more_fix")
 DECNRCM = ModeSpec(42, "DEC", "DECNRCM - National Replacement Character Set Mode", "national_charset_mode")
 DECGEPM = ModeSpec(43, "VT340", "DECGEPM - Graphics Expanded Print Mode")
@@ -642,6 +650,28 @@ XTERM_SCROLL_ON_OUTPUT = _chrome_resource(1010, "rxvt", "Scroll to bottom on tty
 XTERM_SCROLL_ON_KEY = _chrome_resource(1011, "rxvt", "Scroll to bottom on key press", "scroll-on-key", False)
 XTERM_FAST_SCROLL = _chrome_resource(1014, "xterm", "Enable fastScroll resource", "fast-scroll", True)
 URXVT_MOUSE = _mouse_encoding(1015, "urxvt", "Enable urxvt Mouse Mode", MouseEncoding.URXVT)
+
+
+def _rxvt_encoding(device: ModeDevice, enabled: bool) -> None:
+    """urxvt's three encodings are bits of their own; a report is SGR if 1006 is set, else 1015's,
+    else 1005's (command.C, mouse_report)."""
+    device.board.mouse.encoding = (
+        MouseEncoding.SGR if device.rxvt_mouse_sgr
+        else MouseEncoding.URXVT if device.rxvt_mouse_urxvt
+        else MouseEncoding.UTF8 if device.rxvt_mouse_utf8
+        else MouseEncoding.LEGACY
+    )  # fmt: skip
+
+
+RXVT_MOUSE_UTF8 = ModeSpec(
+    1005, "urxvt", "UTF-8 mouse coordinates, unless 1006 or 1015", "rxvt_mouse_utf8", apply_fn=_rxvt_encoding
+)
+RXVT_MOUSE_URXVT = ModeSpec(
+    1015, "urxvt", "urxvt mouse reports, unless 1006", "rxvt_mouse_urxvt", apply_fn=_rxvt_encoding
+)
+RXVT_MOUSE_SGR = ModeSpec(
+    1006, "urxvt", "SGR mouse reports, whatever 1005 and 1015", "rxvt_mouse_sgr", apply_fn=_rxvt_encoding
+)
 XTERM_MOUSE_SGR_PIXELS = _mouse_encoding(1016, "xterm", "Enable SGR Mouse PixelMode", MouseEncoding.SGR_PIXELS)
 XTERM_UTF8 = ModeSpec(1020, "xterm", "The utf8 resource (read-only)")
 RXVT_BOLD_INTENSE = ModeSpec(1021, "rxvt", "Bold/italic implies high intensity")
@@ -660,6 +690,8 @@ XTERM_DELETE = ModeSpec(
     restore_fn=_restore_delete,
 )  # fmt: skip
 XTERM_ALT_ESCAPE = ModeSpec(1039, "xterm", "Send ESC when Alt modifies a key", "alt_sends_escape")
+# VTE's 1036 is xterm's name and Alt's escape (vte.cc: XTERM_META_SENDS_ESCAPE and VTE_ALT_MASK).
+VTE_ALT_ESCAPE = ModeSpec(1036, "VTE", "Send ESC when Alt modifies a key (xterm's Meta)", "alt_sends_escape")
 XTERM_KEEP_SELECTION = _chrome_resource(1040, "xterm", "Keep selection even if not highlighted", "keep-selection", True)
 XTERM_SELECT_TO_CLIPBOARD = _chrome_resource(1041, "xterm", "Use the CLIPBOARD selection", "select-to-clipboard", False)
 XTERM_BELL_URGENT = ModeSpec(
@@ -688,6 +720,21 @@ XTERM_SAVE_CURSOR_1048 = ModeSpec(
 XTERM_ALT_SCREEN_1049 = ModeSpec(
     1049, "xterm", "Save cursor as in DECSC and use alternate screen buffer", apply_fn=_alt_screen_and_cursor,
     status_fn=_alt_screen_status, tells=tell_mouse_capture,
+)  # fmt: skip
+
+
+def _linux_alt_screen(device: ModeDevice, enabled: bool) -> None:
+    """vt.c, enter_alt_screen: as xterm's 1049, but the screen is cleared by CSI 3 J, which empties
+    the scrollback too."""
+    entering = enabled and not device.board.blitter.in_alt_screen
+    _alt_screen_and_cursor(device, enabled)
+    if entering:
+        device.board.blitter.clear_screen(ERASE_SAVED_LINES)
+
+
+LINUX_ALT_SCREEN = ModeSpec(
+    1049, "Linux", "Save the cursor and use the alternate screen, emptying the scrollback",
+    apply_fn=_linux_alt_screen, status_fn=_alt_screen_status, tells=tell_mouse_capture,
 )  # fmt: skip
 XTERM_TERMCAP_KEYS = _keyboard_style(1050, "Set terminfo/termcap function-key mode", KeyboardStyle.TERMCAP)
 XTERM_SUN_KEYS = _keyboard_style(1051, "Set Sun function-key mode", KeyboardStyle.SUN)
@@ -819,8 +866,11 @@ class ModeDevice(Device):
 
     def _set_defaults(self) -> None:
         """Restore every mode register to its power-on value, and the non-mode keypad register."""
-        power_on = self.board.model.modes.power_on
-        for spec in MODES:
+        model = self.board.model
+        power_on = model.modes.power_on
+        # Where two specs drive one register (xterm's 1039 and VTE's 1036), the model's own goes last.
+        own = [spec for spec in MODES if spec in power_on or spec in model.settable_modes]
+        for spec in (*MODES, *own):
             if spec.attr is not None:
                 setattr(self, spec.attr, spec.default or spec in power_on)
 

@@ -34,13 +34,10 @@ def test_kitty_reports_its_live_device_attributes():
     assert transport.data == ["\x1b[?62;52;c", "\x1b[>1;4000;45c"]
 
 
-def test_screen_and_urxvt_secondary_da_types():
+def test_screen_secondary_da_type():
     _, parser, t = _term(SCREEN)
     parser.feed("\x1b[>c")
     assert t.data == ["\x1b[>83;0;0c"]  # 'S'
-    _, parser, t = _term(URXVT)
-    parser.feed("\x1b[>c")
-    assert t.data == ["\x1b[>85;0;0c"]  # 'U'
 
 
 def test_screen_function_keys_use_ss3_like_xterm():

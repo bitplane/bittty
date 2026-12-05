@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from functools import lru_cache
 from threading import RLock
 
 from ..operations import Operation, OperationSink, StringReceiver, control_name
@@ -79,9 +80,6 @@ def _compile(name_to_pat: dict[str, str]) -> re.Pattern:
     return re.compile("|".join(f"(?P<{k}>{v})" for k, v in name_to_pat.items()))
 
 
-# Ground scanner
-GROUND_RE = _compile(GROUND_PATTERNS)
-
 # CSI: only final byte or cancel. (No trail inside CSI; just wait for more.)
 # An ESC aborts the CSI and begins the next sequence; any other C0 control acts at once
 # and the CSI carries on around it (the DEC parser, as in xterm 407).
@@ -92,6 +90,58 @@ CSI_TERM_RE = re.compile(
 # STRING terminators: allow ST or BEL for all string classes, plus cancel.
 # An ESC that is not ST aborts the string, unperformed, and begins the next sequence.
 STR_TERM_RE = re.compile(r"(?P<st>(?:\x1b\\|\x9C))|(?P<bel>\x07)|(?P<cancel>[\x18\x1A])|(?P<esc>\x1b(?=[^\\]))")
+
+# How a terminal ends its control strings, by the string's kind: a terminator's group says what
+# it does. st, bel and end finish the string, which is performed; end_esc too, leaving the ESC
+# to begin the next sequence. cancel abandons it; esc too, leaving the ESC. And what is dropped
+# from the string's text, if anything.
+_ALL_STRINGS = ("osc", "dcs", "apc", "pm", "sos", "title")
+_SCREEN_ST = re.compile(r"(?P<st>\x1b\\|\x9C)")
+_TMUX_ENDS = r"(?P<end>[\x18\x1A])|(?P<st>\x1b\\)|(?P<end_esc>\x1b(?=[^\\]))"
+_TMUX_DROPPED = re.compile(r"[\x00-\x17\x19\x1C-\x1F]")
+STRING_RULES: dict[str, dict[str, tuple[re.Pattern, re.Pattern | None]]] = {
+    # xterm's, and most terminals': ST or BEL finish any string, CAN or SUB or another ESC abandon it.
+    "xterm": dict.fromkeys(_ALL_STRINGS, (STR_TERM_RE, None)),
+    # GNU screen's (ansi.c, WriteString): only ST ends a string, and an ESC before anything else is
+    # part of it, save an OSC, which any control but ^E also ends; that control is not performed.
+    # NUL is dropped, and a title (ESC k, ESC ") loses its controls (ChangeAKA).
+    "screen": {
+        **dict.fromkeys(_ALL_STRINGS, (_SCREEN_ST, re.compile("\x00"))),
+        "osc": (re.compile(r"(?P<st>\x1b\\|\x9C)|(?P<end>[\x01-\x04\x06-\x1A\x1C-\x1F])"), re.compile("\x00")),
+        "title": (_SCREEN_ST, re.compile(r"[\x00-\x1F\x7F-\x9F]")),
+    },
+    # tmux's (input.c, its state tables): leaving a string by any way performs it, so CAN, SUB and
+    # any ESC finish an OSC, an APC or a title, as BEL does an OSC; the other controls are dropped.
+    # PM and SOS are read to their end and ignored. A DCS ends only at ST, and loses its other ESCs.
+    "tmux": {
+        "osc": (re.compile(r"(?P<bel>\x07)|" + _TMUX_ENDS), re.compile(r"[\x00-\x06\x08-\x17\x19\x1C-\x1F]")),
+        "apc": (re.compile(_TMUX_ENDS), _TMUX_DROPPED),
+        "title": (re.compile(_TMUX_ENDS), _TMUX_DROPPED),
+        "pm": (re.compile(r"(?P<cancel>[\x18\x1A])|(?P<st>\x1b\\)|(?P<esc>\x1b(?=[^\\]))"), None),
+        "sos": (re.compile(r"(?P<cancel>[\x18\x1A])|(?P<st>\x1b\\)|(?P<esc>\x1b(?=[^\\]))"), None),
+        "dcs": (re.compile(r"(?P<st>\x1b\\)"), re.compile("\x1b")),
+    },
+}
+# rxvt-unicode (command.C, get_to_st): an OSC or DCS ends at BEL, ESC \ or 0x9C. Any other C0
+# control abandons it, taken with it, and so does ESC with the character after it.
+_URXVT_STRING = (
+    re.compile(r"(?P<bel>\x07)|(?P<st>\x1b\\|\x9C)|(?P<cancel>[\x00-\x06\x08-\x1A\x1C-\x1F]|\x1b[^\\])"),
+    None,
+)
+STRING_RULES["urxvt"] = STRING_RULES["xterm"] | {"osc": _URXVT_STRING, "dcs": _URXVT_STRING}
+
+
+@lru_cache(maxsize=None)
+def ground_scanner(screen_strings: bool, c1: bool) -> re.Pattern:
+    """The ground state's scanner. GNU screen's strings also begin with ESC " (a title) and ESC !
+    (a message to every display). Without C1 controls, as rxvt-unicode is built by default, a
+    character from 0x80 to 0x9F does nothing (command.C, process_nonprinting)."""
+    patterns = GROUND_PATTERNS | ({"title": r'\x1bk|\x1b[!"]'} if screen_strings else {})
+    if not c1:
+        patterns = {name: re.sub(r"\|\\x[89][0-9A-F]", "", pattern) for name, pattern in patterns.items()}
+        del patterns["c1_ctrl"]
+    return _compile(patterns)
+
 
 # VT52 mode: text, C0 controls, ESC Y row column, and ESC with one character. An ESC
 # (or ESC Y and its coordinates) cut off at the end of the buffer waits for more.
@@ -129,7 +179,7 @@ _STRING_OPERATIONS = {
     "apc": parse_apc_operation,
     "pm": lambda content, raw: Operation("PM", (content,), raw),
     "sos": lambda content, raw: Operation("SOS", (content,), raw),
-    "title": lambda content, raw: Operation("SCREEN_TITLE", (content,), raw),
+    "title": lambda content, raw: Operation("SCREEN_MESSAGE" if raw[1] == "!" else "SCREEN_TITLE", (content,), raw),
 }
 # The strings whose header may hook a function: their header's pattern, and what it hooks.
 _HOOKS = {"dcs": (DCS_HEADER, hook_dcs_operation), "osc": (OSC_HEADER, hook_osc_operation)}
@@ -177,7 +227,15 @@ class Parser:
     Uses small, state-specific scanners for speed.
     """
 
-    def __init__(self, sink: OperationSink, *, feed_lock=None, max_string_size: int = 1024 * 1024) -> None:
+    def __init__(
+        self,
+        sink: OperationSink,
+        *,
+        feed_lock=None,
+        max_string_size: int = 1024 * 1024,
+        strings: str = "xterm",
+        c1: bool = True,
+    ) -> None:
         # Bound complete OSC/DCS/APC/PM/SOS sequences, including delimiters, in characters.
         self.max_string_size = max_string_size
         self._discarding_string = False
@@ -204,6 +262,8 @@ class Parser:
         # every other token, even one that does nothing, makes the blitter forget it.
         self._printed = sink.blitter
         self.screen_titles = "SCREEN_TITLE" in self._registry  # ESC k begins a string
+        self._strings = STRING_RULES[strings]  # how its strings end (STRING_RULES)
+        self._ground = ground_scanner(strings == "screen" and self.screen_titles, c1)
         self.vt52 = False  # DECANM reset: the VT52 grammar replaces the ANSI one
         # Mode 38: the Tektronix 4014's reader, which takes the output from a position and says
         # where the VT grammar takes up again (after ESC ETX), or None once it has read it all.
@@ -251,7 +311,7 @@ class Parser:
                 continue
             if self.mode is None:
                 # ---- GROUND: scan for next token
-                for m in GROUND_RE.finditer(self.buffer, self.pos):
+                for m in self._ground.finditer(self.buffer, self.pos):
                     kind = m.lastgroup
                     end = m.end()
 
@@ -355,8 +415,9 @@ class Parser:
                     break
                 continue
 
-            # STRING modes (OSC/DCS/APC/PM/SOS) — ST or BEL terminate; CAN/SUB cancels
-            m = STR_TERM_RE.search(self.buffer, self._scan_from)
+            # STRING modes (OSC/DCS/APC/PM/SOS, screen's titles): ended as the terminal ends them
+            terminator, dropped = self._strings[self.mode]
+            m = terminator.search(self.buffer, self._scan_from)
             if not m:
                 # Only a trailing ESC can participate in a terminator in the next chunk.
                 self._scan_from = len(self.buffer) - int(self.buffer.endswith("\x1b"))
@@ -372,11 +433,14 @@ class Parser:
                 self.pos = end if m.lastgroup == "cancel" else m.start()
                 self.mode = None
                 continue
-            # include from starter to ST/BEL
-            mode, self.mode, self.pos = self.mode, None, end
+            # performed: the text from introducer to terminator, less what the terminal drops
+            mode, self.mode = self.mode, None
+            self.pos = m.start() if m.lastgroup == "end_esc" else end
             if not self._discarding_string and end - self._seq_start <= self.max_string_size:
                 content = self.buffer[self._payload_start() : m.start()]
-                self.emit(_STRING_OPERATIONS[mode](content, self.buffer[self._seq_start : end]))
+                if dropped is not None:
+                    content = dropped.sub("", content)
+                self.emit(_STRING_OPERATIONS[mode](content, self.buffer[self._seq_start : self.pos]))
             printed.last_printed_char = None
             # loop to handle next token immediately
 
@@ -400,16 +464,19 @@ class Parser:
     def _put(self) -> bool:
         """Put a hooked string's data to its receiver, and unhook it at the end; True to wait for more."""
         buffer, stream = self.buffer, self._stream
-        m = STR_TERM_RE.search(buffer, self._scan_from)
+        terminator, dropped = self._strings[self.mode]
+        m = terminator.search(buffer, self._scan_from)
         stop = m.start() if m else len(buffer) - buffer.endswith("\x1b")  # ESC may begin ST
         data = buffer[self._scan_from : stop]
+        if dropped is not None:
+            data = dropped.sub("", data)
         if m is None:
             self.pos = self._scan_from = stop
             if data:
                 stream.put(data)
             return True
         cancelled = m.lastgroup in ("cancel", "esc")
-        self.pos = m.start() if m.lastgroup == "esc" else m.end()  # an ESC begins the next sequence
+        self.pos = m.start() if m.lastgroup in ("esc", "end_esc") else m.end()  # an ESC begins the next sequence
         self.mode, self._stream = None, None
         self._printed.last_printed_char = None
         if data:

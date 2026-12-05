@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from ..options import URXVT_CONTROLS
 from ..style import Style
 from .base import Device
 from .charset import POWER_ON_CHARSETS
@@ -67,6 +68,9 @@ class CursorDevice(Device):
             "SAVE": lambda op: self.save(),
             "RESTORE": lambda op: self.restore(),
         }
+        self._saves_modes = board.model.saves_cursor_modes
+        if URXVT_CONTROLS in board.model.provides:  # TBC 5 clears every stop, as 3 does
+            self.handlers["TBC"] = lambda op: self.clear_tab_stop(3 if op.args[0] == 5 else op.args[0])
 
     def set_position(self, x: int | None, y: int | None) -> None:
         """Move cursor to an absolute, clamped terminal position."""
@@ -440,9 +444,10 @@ class CursorDevice(Device):
         """DECRC — restore this screen's saved cursor state, or the defaults if none was saved."""
         board = self.board
         saved = self.saved[board.blitter.in_alt_screen]
-        board.modes.set_mode(6, saved.origin_mode, private=True)  # first: setting DECOM homes the cursor
+        if self._saves_modes:
+            board.modes.set_mode(6, saved.origin_mode, private=True)  # first: setting DECOM homes the cursor
         self.set_position(saved.x, saved.y)
-        if saved.wrap_pending:
+        if saved.wrap_pending and self._saves_modes:
             self.arm_pending_wrap()
         board.style.current = saved.style
         board.charset.restore(saved.charsets)

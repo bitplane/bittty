@@ -120,9 +120,9 @@ class KeyboardDevice(Device):
         self._national_keys: dict[int, str] = {}  # what national mode sends for a character
         self.handlers = {
             "XTMODKEYS": lambda op: self.modify_keys.set(op.args[0]),
+            "XTDISABLEMODKEYS": lambda op: self.modify_keys.disable(param(op.args[0], 0)),
         }
         if XTERM_MODIFY_KEYS in board.model.provides:
-            self.handlers["XTDISABLEMODKEYS"] = lambda op: self.modify_keys.disable(param(op.args[0], 0))
             self.handlers["XTQMODKEYS"] = lambda op: self._report_resources(self.modify_keys, op.args[0], "m")
             self.handlers["XTFMTKEYS"] = lambda op: self.format_keys.set(op.args[0])
             self.handlers["XTQFMTKEYS"] = lambda op: self._report_resources(self.format_keys, op.args[0], "f")
@@ -518,6 +518,10 @@ class KeyboardDevice(Device):
         # negotiated modern encodings above have had first refusal.
         if mods & M.CTRL:
             char = local_text = "\x7f" if char == "?" else _x_control(char)  # xterm: Ctrl-? is DEL
+
+        modes = self.board.modes
+        if char == "\r" and (modes.linefeed_newline_mode or modes.return_newline):
+            char = "\r\n"  # LNM: Return is a new line (xterm's unparseputc)
 
         # Escape-prefix policy wins over the older eighth-bit Meta form.
         if self._legacy_escape_prefix(mods):

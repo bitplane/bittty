@@ -131,7 +131,7 @@ class Board:
         self.devices = {name: card for name, card in vars(self).items() if isinstance(card, Device)}
 
         self.registry = self._build_registry()
-        self.parser = Parser(self, feed_lock=self._output_lock)
+        self.parser = Parser(self, feed_lock=self._output_lock, strings=self.model.strings, c1=self.model.c1_controls)
 
     @property
     def width(self) -> int:
@@ -146,8 +146,11 @@ class Board:
     def _build_registry(self) -> dict:
         """Merge every device's operation handlers into one name -> handler table."""
         registry = {}
+        ignored = self.model.ignores
         for device in self.devices.values():
             for name, handler in device.handlers.items():
+                if name in ignored:
+                    continue
                 if name in registry:
                     raise ValueError(f"operation {name!r} claimed by more than one device")
                 registry[name] = handler
@@ -285,7 +288,11 @@ class Board:
         self.fonts.reset(hard=hard)
         if hard:
             self.mouse.reset()
-            self.palette.reset()
+            if self.model.vga_attributes is None:  # the VGA's palette outlives RIS (ESC ] R resets it)
+                self.palette.reset()
+        else:
+            for mode, value in self.model.soft_reset_modes.items():
+                self.modes.set_mode(mode, value, private=True)
         self.modes.reconcile_all()
 
     def set_vt52(self, on: bool) -> None:
