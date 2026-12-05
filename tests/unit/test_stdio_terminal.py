@@ -9,9 +9,12 @@ import shutil
 import sys
 import tty
 
-from bittty import MemoryConnection, TerminalCaps
+from bittty import Board, MemoryConnection, TerminalCaps
+from bittty.model import LINUX
 from bittty.parser import Parser
+from bittty.style import Color, Style
 from bittty.terminals import StdioTerminal, Terminal
+from bittty.video import render_cells
 from bittty.terminals.probe import PROBE_QUERY
 
 
@@ -391,3 +394,31 @@ def test_a_subclass_reserves_rows_and_paints_its_own_chrome(capsys):
 
     display.render_screen()
     assert "STATUS" in capsys.readouterr().out
+
+
+def _row_with(display, x: int, style: Style) -> str:
+    """The first row as the terminal paints it, with the cell at x in style."""
+    row = list(display.board.blitter.main_page.grid[0])
+    row[x] = (style, row[x][1])
+    return "\033[1H" + render_cells(row, display.width)
+
+
+def test_render_draws_the_linux_soft_cursor_without_the_host_cursor(capsys):
+    """CSI ? 17 ; 0 ; 64 c: no cursor of size, and the cell under it red. It moves with the cursor."""
+    display = StdioTerminal(Board(model=LINUX))
+    display.board.parser.feed("ab\x1b[?17;0;64c")
+    display.render_screen()
+    out = capsys.readouterr().out
+    assert "\033[?25h" not in out
+    assert _row_with(display, 2, Style(bg=Color("indexed", 1))) in out
+
+    display.board.parser.feed("\r")
+    display.render_screen()
+    assert _row_with(display, 0, Style(bg=Color("indexed", 1))) in capsys.readouterr().out
+
+
+def test_render_shows_the_host_cursor_over_a_linux_soft_cursor_of_a_size(capsys):
+    display = StdioTerminal(Board(model=LINUX))
+    display.board.parser.feed("ab\x1b[?22;0;64c")
+    display.render_screen()
+    assert capsys.readouterr().out.endswith("\033[1;3H\033[?25h")

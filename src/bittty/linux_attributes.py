@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 _NPAR = 16  # vt.c's parameter buffer: a seventeenth parameter sends the control to csi-ignore
 _SUBPARAMETER_HEADS = (38, 48, 58)  # after one of these, ':' separates (ESgetsubpars)
 _DEFAULT_FG, _DEFAULT_BG = 7, 0  # the power-on vc_def_color: written as no colour at all
+# The cursor type's bits (console_struct.h) that turn on the software cursor and qualify it.
+CUR_SW, CUR_ALWAYS_BG, CUR_INVERT_FG_BG = 0x10, 0x20, 0x40
 
 
 def _rgb_from_256(index: int) -> tuple[int, int, int]:
@@ -166,6 +168,12 @@ def build_attr(state: Style, default: Style, colors: VgaAttributes) -> Style:
         bg ^= 8
     if state.bold:
         fg ^= 8
+    return _written(fg, bg, state)
+
+
+def _written(fg: int, bg: int, state: Style) -> Style:
+    """An attribute byte's colours as a cell's Style, the blink bit being the background's top bit,
+    with what else of the state goes with the character."""
     return Style(
         fg=None if fg == _DEFAULT_FG else Color("indexed", fg),
         bg=None if bg & 7 == _DEFAULT_BG else Color("indexed", bg & 7),
@@ -174,6 +182,29 @@ def build_attr(state: Style, default: Style, colors: VgaAttributes) -> Style:
         hyperlink_id=state.hyperlink_id,
         protected=state.protected,
     )
+
+
+def _vga(color: int) -> int:
+    """A colour number from SGR's order of hue bits (red, green, blue) to VGA's (blue, green, red), or back."""
+    return (color & 0b1010) | (color & 1) << 2 | (color & 4) >> 2
+
+
+def soft_cursor(cell: Style, cursor_type: int) -> Style:
+    """vt.c add_softcursor: how the software cursor draws the cell under it, a cell as build_attr wrote it.
+
+    The cell's attribute byte is ORed with the type's third byte, then XORed with its second. Then
+    CUR_ALWAYS_BG flips the background if that left it alone, and CUR_INVERT_FG_BG the foreground's
+    hue if it is the background's. The bytes are in VGA's numbering of the hues.
+    """
+    fg = _DEFAULT_FG if cell.fg is None else cell.fg.value
+    bg = (_DEFAULT_BG if cell.bg is None else cell.bg.value) | (8 if cell.blink else 0)
+    original = _vga(fg) | _vga(bg) << 4
+    attribute = (original | cursor_type >> 16 & 0xFF) ^ (cursor_type >> 8 & 0xFF)
+    if cursor_type & CUR_ALWAYS_BG and not (original ^ attribute) & 0x70:
+        attribute ^= 0x70
+    if cursor_type & CUR_INVERT_FG_BG and attribute & 7 == attribute >> 4 & 7:
+        attribute ^= 7
+    return _written(_vga(attribute & 15), _vga(attribute >> 4), cell)
 
 
 def default_of(ink: Style) -> Style:

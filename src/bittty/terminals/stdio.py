@@ -346,7 +346,8 @@ class StdioTerminal(Terminal):
 
         The cursor is the host terminal's own: position it and show it when the child wants
         it visible (DECTCEM), and the host hollows it on unfocus by itself, exactly like a
-        real terminal. Where the palette has partners, this terminal draws it instead.
+        real terminal. Where the palette has partners, this terminal draws it instead. The linux
+        console's software cursor it draws too, as the cell under the cursor in other colours.
 
         A row is written whole and never erased after: xterm's EL at the end of a full row
         erases its last column, where the cursor waits to wrap.
@@ -364,9 +365,13 @@ class StdioTerminal(Terminal):
         if everything:
             self._palette_seen, self._inks, self._partnered = palette.generation, {}, {}
         cursor = self.port.cursor
-        drawn_cursor = cursor if self.draws_partners and cursor is not None and not offset else None
+        shaped = cursor is not None and self.port.cursor_shape is not None
+        drawn_cursor = cursor if self.draws_partners and shaped and not offset else None
         # the cursor this terminal draws is in its drawn phase always, unless it blinks
         shown = drawn_cursor and (not self.port.cursor_blinking or self.phase == 0)
+        # the linux console's software cursor, which does not blink: the cell under it in other colours
+        soft = self.port.soft_cursor if cursor is not None and not offset else None
+        marked = drawn_cursor or (cursor if soft else None)
         if offset:  # scrolled back: everything shown has moved
             for y, row in enumerate(self.view_rows()[: self.height]):
                 print(f"\033[{y + 1}H{self.paint(row)}", end="")
@@ -379,15 +384,19 @@ class StdioTerminal(Terminal):
             rows = set(range(page.height) if everything else rows) | self._repaint
             rows |= {y for y, row in enumerate(bands) if y >= len(self._bands) or row != self._bands[y]}
             self._bands = bands
-            rows |= {row for row in (self._cursor_row, drawn_cursor and drawn_cursor[1]) if row is not None}
-            self._cursor_row = drawn_cursor and drawn_cursor[1]
+            rows |= {row for row in (self._cursor_row, marked and marked[1]) if row is not None}
+            self._cursor_row = marked and marked[1]
             for y in sorted(rows):
                 if y < min(self.height, page.height):
                     cursor_x = drawn_cursor[0] if shown and drawn_cursor[1] == y else None
-                    print(f"\033[{y + 1}H{self.paint(page.grid[y], self._play(bands[y], y), cursor_x)}", end="")
+                    cells = page.grid[y]
+                    if soft and cursor[1] == y:
+                        cells = [*cells]
+                        cells[cursor[0]] = (soft, cells[cursor[0]][1])
+                    print(f"\033[{y + 1}H{self.paint(cells, self._play(bands[y], y), cursor_x)}", end="")
         self._repaint = set()
         self.draw_chrome()
-        if cursor is not None and drawn_cursor is None and cursor[1] + offset < self.height:
+        if shaped and drawn_cursor is None and cursor[1] + offset < self.height:
             print(f"\033[{cursor[1] + offset + 1};{cursor[0] + 1}H\033[?25h", end="", flush=True)
         else:
             print(end="", flush=True)

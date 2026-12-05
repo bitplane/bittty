@@ -146,6 +146,7 @@ CSI_CONTROLS = {
     ("?", "K"): ("DECSEL", ps),  # Selective Erase in Line
     ("?", "S"): ("XTSMGRAPHICS", listed),  # xterm: set or request graphics attributes
     ("?", "W"): ("DECST8C", none),  # Set a tab stop every 8 columns
+    ("?", "c"): ("LINUX_CURSOR", lambda params: tuple(param(params, i, 0) for i in range(3))),  # linux: cursor type
     ("?", "h"): ("DECSET", modes(True, True)),  # DEC Private Mode Set
     ("?", "i"): ("DECMC", ps),  # Media Copy (DEC)
     ("?", "l"): ("DECRST", modes(False, True)),  # DEC Private Mode Reset

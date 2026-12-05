@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from ..linux_attributes import CUR_SW, soft_cursor
+
 if TYPE_CHECKING:
     from ..caps import TerminalCaps
     from ..devices.board import Board
@@ -20,6 +22,7 @@ if TYPE_CHECKING:
     from ..mouse import MouseEvent
     from ..present import Notification, PresentEvent
     from ..soft_fonts import Glyph
+    from ..style import Style
     from ..tek import Lettering, Vector
     from ..video import Line, Video
 
@@ -141,10 +144,32 @@ class DisplayPort:
 
     @property
     def cursor(self) -> tuple[int, int] | None:
+        """Where the cursor is drawn, or None while nothing is: DECTCEM, or linux's size 1 without
+        its software cursor."""
         board = self.board
+        cursor = board.cursor
         if not (board.modes.cursor_visible and board.blitter.cursor_on_display):
             return None
-        return board.cursor.display_x, board.cursor.y
+        if cursor.shape is None and not cursor.cursor_type & CUR_SW:
+            return None
+        return cursor.display_x, cursor.y
+
+    @property
+    def cursor_shape(self) -> str | None:
+        """What to draw at the cursor: a block, underline or bar (DECSCUSR), or the linux console's
+        lower third, lower half or two thirds of the cell; None, nothing but the soft cursor."""
+        return self.board.cursor.shape
+
+    @property
+    def soft_cursor(self) -> Style | None:
+        """The linux console's software cursor (CSI ? 16 c): the style to draw the cell under the
+        cursor in, as well as the shape; None without one."""
+        cursor_type = self.board.cursor.cursor_type
+        position = self.cursor
+        if not cursor_type & CUR_SW or position is None:
+            return None
+        style, _ = self.page.get_cell(*position)
+        return soft_cursor(style, cursor_type)
 
     # --- the console's timings, read by the terminal (chrome) when it arms its timers --- #
 

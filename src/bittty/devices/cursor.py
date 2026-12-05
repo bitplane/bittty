@@ -5,13 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ..options import URXVT_CONTROLS
+from ..options import LINUX_CONTROLS, URXVT_CONTROLS
 from ..style import Style
 from .base import Device
 from .charset import POWER_ON_CHARSETS
 
 if TYPE_CHECKING:
     from .board import Board
+
+
+# vt.c's cursor sizes (CUR_SIZE in a cursor type) and the shapes they draw, size 1 none at all.
+# Size 0, and any not here, is cur_default's: an underline.
+_LINUX_SIZES = {1: None, 2: "underline", 3: "lower third", 4: "lower half", 5: "two thirds", 6: "block"}
+_CUR_DEFAULT = 2  # vt.c cur_default, CUR_UNDERLINE, a boot parameter
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +41,9 @@ class CursorDevice(Device):
         self.y = 0
         unsaved = SavedCursor(charsets=board.charset.power_on)
         self.saved = {False: unsaved, True: unsaved}  # per screen: alternate?
-        self.shape = "block"  # block | underline | bar (DECSCUSR)
+        # What the chrome draws: block, underline or bar (DECSCUSR), or one of linux's sizes; None, nothing.
+        self.shape: str | None = "block"
+        self.cursor_type = 0  # linux's (CSI ? c), whose low byte turns on and qualifies the software cursor
         self.tab_stops = set(range(8, board.width, 8))
         self._wrap_pending = False
         self._wrap_left = 0
@@ -69,6 +77,10 @@ class CursorDevice(Device):
             "RESTORE": lambda op: self.restore(),
         }
         self._saves_modes = board.model.saves_cursor_modes
+        self._linux_cursor = LINUX_CONTROLS in board.model.provides
+        if self._linux_cursor:
+            self.handlers["LINUX_CURSOR"] = lambda op: self.set_cursor_type(*op.args)
+            self.set_cursor_type(0)
         if URXVT_CONTROLS in board.model.provides:  # TBC 5 clears every stop, as 3 does
             self.handlers["TBC"] = lambda op: self.clear_tab_stop(3 if op.args[0] == 5 else op.args[0])
 
@@ -396,6 +408,13 @@ class CursorDevice(Device):
         self.shape = shapes.get(style, "block")
         self.board.modes.set_cursor_blinking(style in (0, 1, 3, 5))
 
+    def set_cursor_type(self, size: int, change: int = 0, set_bits: int = 0) -> None:
+        """CSI ? Ps ; Ps ; Ps c, linux's (vt.c csi_DEC): the cursor type, CUR_MAKE of the three; 0
+        is cur_default. Its size is the shape (_LINUX_SIZES), and 16 in it (CUR_SW) turns on the software
+        cursor, which draws the cell under it in other colours (linux_attributes.soft_cursor)."""
+        self.cursor_type = (size | change << 8 | set_bits << 16) & 0xFFFFFFFF if size else _CUR_DEFAULT
+        self.shape = _LINUX_SIZES.get(self.cursor_type & 15, "underline")
+
     def prepare_for_text_write(self) -> tuple[int, int]:
         """Apply delayed wrapping or clipping and return active ``[left, right)`` bounds."""
         screen = self.board.blitter
@@ -462,3 +481,5 @@ class CursorDevice(Device):
         if hard:
             self.set_position(0, 0)
             self.tab_stops = set(range(8, self.board.width, 8))
+            if self._linux_cursor:  # reset_terminal: cur_default
+                self.set_cursor_type(0)
