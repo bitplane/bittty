@@ -266,13 +266,21 @@ def common_style(styles) -> Style:
 # --- ANSI Sequence Parser --- #
 
 
+def _sgr_tokens(ansi: str) -> tuple[str, ...] | None:
+    """An SGR's parameters, after ESC [ or the one-character CSI; None if it is not an SGR."""
+    if not ansi.endswith("m"):
+        return None
+    if ansi.startswith("\x1b["):
+        return tuple(ansi[2:-1].split(";"))
+    if ansi[:1] in ("\x9b", "\udc9b"):
+        return tuple(ansi[1:-1].split(";"))
+    return None
+
+
 @lru_cache(maxsize=10000)
 def parse_sgr_sequence(ansi: str) -> Style:
-    if not ansi.startswith("\x1b[") or not ansi.endswith("m"):
-        return Style()
-
-    tokens = tuple(ansi[2:-1].split(";"))
-    return interpret(tokens)
+    tokens = _sgr_tokens(ansi)
+    return Style() if tokens is None else interpret(tokens)
 
 
 _RESET_TOKENS = ("", "0", "00")
@@ -305,9 +313,9 @@ def parse_sgr_with_reset(ansi: str) -> tuple[Style | None, bool]:
     the current attributes. A pure reset returns (None, True) so the hot path can
     skip the merge without comparing 20 Style fields.
     """
-    if not ansi.startswith("\x1b[") or not ansi.endswith("m"):
+    tokens = _sgr_tokens(ansi)
+    if tokens is None:
         return Style(), False
-    tokens = tuple(ansi[2:-1].split(";"))
     last = _last_reset_index(tokens)
     if last < 0:
         return interpret(tokens), False

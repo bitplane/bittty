@@ -179,3 +179,9 @@ def test_sgr_rapid_blink_maps_to_blink(parser, board):
     """SGR 6 (rapid blink) renders as blink."""
     parser.feed(f"{ESC}[6m")
     assert board.style.current.blink is True
+
+
+def test_an_8_bit_csi_sets_the_rendition(parser, board):
+    """CSI as the one character 0x9B (U+009B decoded) is CSI all the same: xterm 407 colours."""
+    parser.feed("\x9b1;31m")
+    assert style_to_ansi(board.style.current) == "\x1b[1;31m"

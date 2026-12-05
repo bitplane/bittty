@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .. import linux_charsets
 from ..charsets import CHARSETS, NATIONAL_SETS, SUPPLEMENTAL_SETS
 from ..operations import Operation
 from ..options import DEC_UPSS
+from ..parser.core import linux_ground_scanner
 from .base import Device
 
 if TYPE_CHECKING:
@@ -26,6 +28,9 @@ class CharsetDevice(Device):
     `soft` holds the soft sets loaded (see `devices.fonts`), by designator: one named as a set in
     ROM is used in its place.
     """
+
+    ground = None  # the parser reads controls its usual way
+    reading_bytes = False  # the host's bytes are UTF-8
 
     def __init__(self, board: Board) -> None:
         self.board = board
@@ -150,3 +155,101 @@ class CharsetDevice(Device):
         """Reset charset selections to the terminal's power-on sets."""
         self.restore(self.power_on)
         self.single_shift: int | None = None
+
+
+class LinuxCharsetDevice(Device):
+    """The linux console's character sets (bittty.linux_charsets): G0 and G1, each a map of 256,
+    the map in use, and how the console reads what comes, as vt.c keeps them.
+
+    `g_sets` holds the designators of G0 and G1 ("B" Latin-1, "0" line drawing, "U" the IBM PC's,
+    "K" the user's) and `shift` which SO and SI chose; `in_use` is the map the console reads bytes
+    through (vc_translate), G-set's or the IBM PC's that SGR 11 and 12 choose. `utf8` is vc_utf,
+    `controls_shown` vc_disp_ctrl, and `meta` vc_toggle_meta. With UTF-8 off or controls shown the
+    console reads bytes, and the parser's ground scanner (`ground`) changes with what acts.
+    """
+
+    def __init__(self, board: Board) -> None:
+        self.board = board
+        self.power_on = (0, ("B", "0"))  # reset_terminal: G0 Latin-1, G1 the console's line drawing
+        self._power_on()
+        self.handlers = {
+            "SCS_G0": lambda op: self.designate(0, op.args[0]),
+            "SCS_G1": lambda op: self.designate(1, op.args[0]),
+            "DOCS": lambda op: self.select_coding(op.args[0]),
+        }
+
+    def _power_on(self) -> None:
+        self.shift, g_sets = self.power_on
+        self.g_sets = list(g_sets)
+        self.in_use = self.g_sets[self.shift]
+        self.utf8, self.controls_shown, self.meta = True, False, False
+        self._read()
+
+    def _read(self) -> None:
+        """Take up the state: the table bytes go through, and what the parser treats as controls."""
+        self.reading_bytes = self.controls_shown or not self.utf8
+        self._table = (linux_charsets.META_TABLES if self.meta else linux_charsets.TABLES)[self.in_use]
+        if self.controls_shown:
+            controls = linux_charsets.SHOWN_CONTROLS
+        else:
+            controls = linux_charsets.BYTE_CONTROLS if self.reading_bytes else linux_charsets.UTF8_CONTROLS
+        self.ground = linux_ground_scanner(controls, "\udc9b" if self.reading_bytes else "\x9b")
+
+    def _change(self) -> None:
+        self._read()
+        self.board.parser.ground = self.ground
+
+    def translate(self, text: str) -> str:
+        """The text as the console shows it: each byte through the map in use, or the UTF-8 decoded."""
+        if self.reading_bytes:
+            return linux_charsets.shown_from_bytes(text, self._table)
+        return text if text.isascii() else linux_charsets.shown_in_utf8(text)
+
+    def designate(self, index: int, designator: str) -> None:
+        """vc_setGx: ESC ( and ESC ) with 0, B, U or K; the map in use follows its G-set's."""
+        if designator in linux_charsets.MAPS:
+            self.g_sets[index] = designator
+            if self.shift == index:
+                self.in_use = designator
+                self._change()
+
+    def locking_shift(self, gset: int, right: bool = False) -> None:
+        """SO and SI: G1 or G0, and with G1 the controls shown."""
+        self.shift = gset
+        self.in_use = self.g_sets[gset]
+        self.controls_shown = gset == 1
+        self._change()
+
+    def show_controls(self, shown: bool) -> None:
+        """CSI 3 h and l: controls shown, or acting."""
+        self.controls_shown = shown
+        self._change()
+
+    def select_font(self, number: int) -> None:
+        """SGR 10, 11 and 12: the G-set's map and controls acting; or the IBM PC's map with controls
+        shown, and with 12 each byte's top bit set."""
+        self.in_use = self.g_sets[self.shift] if number == 10 else "U"
+        self.controls_shown, self.meta = number != 10, number == 12
+        self._change()
+
+    def select_coding(self, final: str) -> None:
+        """ESC % @ turns UTF-8 off, ESC % G and ESC % 8 on."""
+        if final in ("@", "G", "8"):
+            self.utf8 = final != "@"
+            self._change()
+
+    def save(self) -> tuple:
+        """G0, G1 and which is in GL, for DECSC (save_cur)."""
+        return self.shift, tuple(self.g_sets)
+
+    def restore(self, saved: tuple) -> None:
+        """restore_cur: the G-sets back, and the map in use the G-set's; what is shown stays."""
+        self.shift, g_sets = saved
+        self.g_sets = list(g_sets)
+        self.in_use = self.g_sets[self.shift]
+        self._change()
+
+    def reset(self) -> None:
+        """RIS (reset_terminal): the power-on sets, UTF-8 on and controls acting."""
+        self._power_on()
+        self.board.parser.ground = self.ground

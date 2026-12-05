@@ -7,6 +7,7 @@ from collections.abc import Callable
 from functools import lru_cache
 from threading import RLock
 
+from ..constants import BEL, ESC
 from ..operations import Operation, OperationSink, StringReceiver, control_name
 from .apc import parse_apc_operation
 from .csi import parse_csi_operation
@@ -143,6 +144,33 @@ def ground_scanner(screen_strings: bool, c1: bool) -> re.Pattern:
     return _compile(patterns)
 
 
+def _escaped(chars: str) -> str:
+    """Characters for a regex class, each as its escape."""
+    return "".join(f"\\u{ord(char):04x}" for char in chars)
+
+
+@lru_cache(maxsize=None)
+def linux_ground_scanner(controls: str, csi: str) -> re.Pattern:
+    """The linux console's ground state (vt.c, vc_is_control), whose controls change with what it
+    reads (bittty.linux_charsets). `controls` are the C0 controls and DEL that act; the others are
+    text. `csi` begins a CSI as ESC [ does: U+009B, decoded from UTF-8, or U+DC9B, the byte 0x9B the
+    decoder could not decode, when the console reads bytes; then a U+009B is the bytes 0xC2 0x9B, a
+    character and a CSI (c2_csi). No other C1 character is a control: each is text."""
+    patterns = {name: re.sub(r"\|\\x[89][0-9A-F]", "", pattern) for name, pattern in GROUND_PATTERNS.items()}
+    del patterns["c1_ctrl"], patterns["c1_other"]
+    introducer = _escaped(csi)
+    patterns["text"] = f"[^{_escaped(controls + csi + chr(0x9B))}]+"
+    patterns["csi_seq"] = patterns["csi_seq"].replace("(?:\\x1b\\[)", f"(?:\\x1b\\[|{introducer})")
+    patterns["csi"] = patterns["csi"].replace("(?:\\x1b\\[)", f"(?:\\x1b\\[|{introducer})")
+    patterns["trail"] = patterns["trail"].replace(")\\Z", f"|{introducer})\\Z")
+    patterns["ctrl"] = f"[{_escaped(controls.replace(BEL, '').replace(ESC, ''))}]"
+    if BEL not in controls:
+        del patterns["bel"]
+    if csi != "\x9b":
+        patterns["c2_csi"] = "\\x9b"
+    return _compile(patterns)
+
+
 # VT52 mode: text, C0 controls, ESC Y row column, and ESC with one character. An ESC
 # (or ESC Y and its coordinates) cut off at the end of the buffer waits for more.
 VT52_RE = re.compile(
@@ -215,7 +243,8 @@ _TOKEN_OPERATIONS = {
     "esc_charset": parse_charset_operation,
     "esc_hash": lambda data: parse_hash_operation(data) or Operation("ESC_HASH", (data[2],), data),
     "esc_space": lambda data: Operation(*_ESC_SPACE_OPS[data[2]], data),
-    "esc_intermediate": lambda data: None,  # ESC % G (UTF-8) among them: bittty is always Unicode
+    # ESC % F designates another coding system (DOCS): ESC % G is UTF-8, ESC % @ back to ISO 2022.
+    "esc_intermediate": lambda data: Operation("DOCS", (data[2:],), data) if data[1] == "%" else None,
     "esc_esc": lambda data: None,  # the second ESC begins the sequence again
     "c1_other": lambda data: None,
 }
@@ -235,6 +264,7 @@ class Parser:
         max_string_size: int = 1024 * 1024,
         strings: str = "xterm",
         c1: bool = True,
+        ground: re.Pattern | None = None,
     ) -> None:
         # Bound complete OSC/DCS/APC/PM/SOS sequences, including delimiters, in characters.
         self.max_string_size = max_string_size
@@ -263,11 +293,44 @@ class Parser:
         self._printed = sink.blitter
         self.screen_titles = strings in ("screen", "tmux")  # ESC k begins a string
         self._strings = STRING_RULES[strings]  # how its strings end (STRING_RULES)
-        self._ground = ground_scanner(strings == "screen", c1)
-        self.vt52 = False  # DECANM reset: the VT52 grammar replaces the ANSI one
-        # Mode 38: the Tektronix 4014's reader, which takes the output from a position and says
-        # where the VT grammar takes up again (after ESC ETX), or None once it has read it all.
-        self.tek: Callable[[str, int], int | None] | None = None
+        # How the output is read: the ground scanner, VT52 or the Tektronix's. A change takes over
+        # from the next token; `_switched` says the ground scan has to stop for it.
+        self._ground = ground or ground_scanner(strings == "screen", c1)
+        self._vt52 = False
+        self._tek: Callable[[str, int], int | None] | None = None
+        self._switched = False
+
+    @property
+    def ground(self) -> re.Pattern:
+        """The ground state's scanner: what is text and what a control. The linux console's changes as
+        it reads (linux_ground_scanner)."""
+        return self._ground
+
+    @ground.setter
+    def ground(self, scanner: re.Pattern) -> None:
+        self._ground = scanner
+        self._switched = True
+
+    @property
+    def vt52(self) -> bool:
+        """DECANM reset: the VT52 grammar replaces the ANSI one."""
+        return self._vt52
+
+    @vt52.setter
+    def vt52(self, on: bool) -> None:
+        self._vt52 = on
+        self._switched = True
+
+    @property
+    def tek(self) -> Callable[[str, int], int | None] | None:
+        """Mode 38: the Tektronix 4014's reader, which takes the output from a position and says where
+        the VT grammar takes up again (after ESC ETX), or None once it has read it all."""
+        return self._tek
+
+    @tek.setter
+    def tek(self, reader: Callable[[str, int], int | None] | None) -> None:
+        self._tek = reader
+        self._switched = True
 
     # ---- internal helpers ----
     def _set_seq_bounds(self, start: int) -> None:
@@ -298,19 +361,20 @@ class Parser:
         printed = self._printed
 
         while True:
-            if self.tek is not None:
-                resume = self.tek(self.buffer, self.pos)
+            if self._tek is not None:
+                resume = self._tek(self.buffer, self.pos)
                 if resume is None:
                     self.pos = len(self.buffer)
                     break
                 self.pos = resume
                 continue
-            if self.vt52:
+            if self._vt52:
                 if self._feed_vt52():
                     break
                 continue
             if self.mode is None:
                 # ---- GROUND: scan for next token
+                self._switched = False
                 for m in self._ground.finditer(self.buffer, self.pos):
                     kind = m.lastgroup
                     end = m.end()
@@ -334,7 +398,7 @@ class Parser:
                         self.pos = end
                         entry[0](entry[1])
                         printed.last_printed_char = None
-                        if self.vt52 or self.tek:  # DECANM reset or mode 38 set: the rest is another grammar's
+                        if self._switched:  # the rest is read another way
                             break
                         continue
                     if kind == "crlf":
@@ -343,6 +407,9 @@ class Parser:
                         printed.last_printed_char = None
                         continue
 
+                    if kind == "c2_csi":  # the linux console reading bytes: U+009B is 0xC2, then a CSI
+                        print_text("\udcc2")
+                        kind = "csi"
                     if kind in PAIRED or (kind == "title" and self.screen_titles):
                         # enter a paired sequence; keep starter in buffer
                         self.mode = kind
@@ -355,10 +422,12 @@ class Parser:
                     # Standalone controls/minis
                     self.pos = end
                     self.dispatch(kind, m.group())
+                    if self._switched:
+                        break
 
                 # if we entered a mode, handle it now
                 if self.mode is None:
-                    if self.vt52 or self.tek:
+                    if self._switched:
                         continue
                     break
 
@@ -503,7 +572,7 @@ class Parser:
             elif data not in "\x0e\x0f":  # no locking shifts in VT52 mode
                 self.dispatch("bel" if data == "\x07" else "ctrl", data)
             self._printed.last_printed_char = None
-            if not self.vt52:
+            if not self._vt52:
                 return False
         self.pos = len(self.buffer)
         return True

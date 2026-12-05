@@ -154,7 +154,9 @@ class StyleDevice(Device):
 
     def _handle_linux_sgr(self, op: Operation) -> None:
         """SGR as the linux console's csi_m reads it, from the control itself."""
-        style, reset = linux_attributes.parse_sgr(op.raw)
+        style, reset, font = linux_attributes.parse_sgr(op.raw)
+        if font is not None:
+            self.board.charset.select_font(font)
         if style is not None or reset:
             self.apply_sgr(style, reset)
 

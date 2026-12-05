@@ -72,6 +72,9 @@ URXVT_CONTROLS = "urxvt.controls"
 # The linux console's own (vt.c): CSI ? 5 n and ? 6 n answered as CSI 5 n and 6 n, and IL and DL
 # from the cursor's row to the bottom margin wherever the cursor is, keeping a line of the region.
 LINUX_CONTROLS = "linux.controls"
+# The linux console's reading of characters (vt.c, consolemap.c): UTF-8 that ESC % @ turns off, G0 and G1
+# holding maps of 256 bytes that apply only when it reads bytes, and controls shown by SO, CSI 3 h and SGR 11.
+LINUX_CHARSETS = "linux.charsets"
 KITTY_POINTER_SHAPES = "kitty.pointer-shapes"  # OSC 22 with operators: a stack of pointer shapes for each screen
 KONSOLE_CURSOR = "konsole.cursor"  # OSC 50 ; CursorShape=n: Konsole's profile change of the cursor
 KITTY_NOTIFICATIONS = "kitty.notifications"  # OSC 99: notifications in chunks, with queries and replies

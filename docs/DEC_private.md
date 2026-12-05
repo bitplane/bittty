@@ -31,6 +31,7 @@ know the mode, and DECRQM answers 0.
 | 1 | ECMA-48 | GATM - Guarded Area Transfer Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
 | 2 | ECMA-48 | KAM - Keyboard Action Mode (locks the keyboard) | ✅ | off | off |  |  | off | off | off | off | off |  |  |  |  | =4 |  |
 | 3 | ECMA-48 | CRM - Control Representation Mode (show controls; DEC: Set-Up only) | X |  | =2 |  |  |  | =2 | =2 | =2 | =2 |  |  |  |  | =4 |  |
+| 3 | Linux | Display controls: C0 controls shown as characters, bytes read without UTF-8 | ✅ |  |  |  |  |  |  |  |  |  | off |  |  |  |  |  |
 | 4 | ECMA-48 | IRM - Insertion Replacement Mode | ✅ | off | off |  | off | off | off | off | off | off | off | off | off | off | off | off |
 | 5 | ECMA-48 | SRTM - Status Report Transfer Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
 | 6 | ECMA-48 | ERM - Erasure Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |

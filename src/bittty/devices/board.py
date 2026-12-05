@@ -18,14 +18,14 @@ from ..caps import TerminalCaps
 from ..connections import Connection, DisplayPort, HostPort, StreamConnection
 from ..model import DEFAULT, Model
 from ..operations import Operation, StringReceiver
-from ..options import CONTROLS
+from ..options import CONTROLS, LINUX_CHARSETS
 from ..parser import Parser
 from ..present import ChildExited, PresentEvent, ScreenChanged
 from ..pty import UnixPTY, WindowsPTY
 from ..width import WidthPolicy
 from .base import Device
 from .blitter import Blitter
-from .charset import POWER_ON_CHARSETS, CharsetDevice
+from .charset import POWER_ON_CHARSETS, CharsetDevice, LinuxCharsetDevice
 from .comm import CommDevice
 from .console import ConsoleDevice
 from .notifications import NotificationDevice
@@ -106,7 +106,7 @@ class Board:
         self.caps = TerminalCaps.unknown()  # what the real terminal can do (terminal pushes)
 
         self.blitter = Blitter(self, width, height, width_policy)  # first: it holds the page size the others read
-        self.charset = CharsetDevice(self)
+        self.charset = (LinuxCharsetDevice if LINUX_CHARSETS in self.model.provides else CharsetDevice)(self)
         self.fonts = FontDevice(self)
         self.cursor = CursorDevice(self)
         self.keyboard = KeyboardDevice(self)
@@ -132,7 +132,13 @@ class Board:
         self.devices = {name: card for name, card in vars(self).items() if isinstance(card, Device)}
 
         self.registry = self._build_registry()
-        self.parser = Parser(self, feed_lock=self._output_lock, strings=self.model.strings, c1=self.model.c1_controls)
+        self.parser = Parser(
+            self,
+            feed_lock=self._output_lock,
+            strings=self.model.strings,
+            c1=self.model.c1_controls,
+            ground=self.charset.ground,
+        )
 
     @property
     def width(self) -> int:

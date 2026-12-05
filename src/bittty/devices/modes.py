@@ -732,6 +732,12 @@ def _linux_alt_screen(device: ModeDevice, enabled: bool) -> None:
         device.board.blitter.clear_screen(ERASE_SAVED_LINES)
 
 
+LINUX_CRM = ModeSpec(
+    3, "Linux", "Display controls: C0 controls shown as characters, bytes read without UTF-8",
+    private=False,
+    apply_fn=lambda device, shown: device.board.charset.show_controls(shown),
+    status_fn=lambda device: 1 if device.board.charset.controls_shown else 2,
+)  # fmt: skip
 LINUX_ALT_SCREEN = ModeSpec(
     1049, "Linux", "Save the cursor and use the alternate screen, emptying the scrollback",
     apply_fn=_linux_alt_screen, status_fn=_alt_screen_status, tells=tell_mouse_capture,

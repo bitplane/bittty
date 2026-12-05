@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .charsets import LINUX_GRAPHICS, RXVT_SPECIAL_GRAPHICS
+from .charsets import RXVT_SPECIAL_GRAPHICS
 from .constants import VERSION
 from .devices.modes import (
     AMBIGUOUS_WIDTH,
@@ -94,6 +94,7 @@ from .devices.modes import (
     KAM,
     KITTY_DECCOLM,
     LINUX_ALT_SCREEN,
+    LINUX_CRM,
     LNM,
     MATM,
     MINTTY_AMBIGUOUS_REPORT,
@@ -247,6 +248,7 @@ from .options import (
     KITTY_TERMINFO,
     KITTY_TEXT_SIZING,
     KONSOLE_CURSOR,
+    LINUX_CHARSETS,
     LINUX_CONTROLS,
     LINUX_PALETTE,
     LINUX_SETTERM,
@@ -324,8 +326,8 @@ XTERM_MODES = XTERM_CHROME_RESOURCES | frozenset({
 })  # fmt: skip
 
 LINUX_MODES = frozenset({
-    IRM, LNM, DECCKM, DECCOLM, DECSCNM, DECOM, DECAWM, DECARM, XTERM_MOUSE_X10, DECTCEM, XTERM_MOUSE_NORMAL,
-    LINUX_ALT_SCREEN, XTERM_BRACKETED_PASTE,
+    LINUX_CRM, IRM, LNM, DECCKM, DECCOLM, DECSCNM, DECOM, DECAWM, DECARM, XTERM_MOUSE_X10, DECTCEM,
+    XTERM_MOUSE_NORMAL, LINUX_ALT_SCREEN, XTERM_BRACKETED_PASTE,
 })  # fmt: skip
 
 # The alternate screens (47, 1047, 1049) only with "altscreen on", which is off by default.
@@ -938,13 +940,11 @@ LINUX = Model(
     da1_response="\033[?6c",  # the linux console identifies as a VT102
     da2_response=None,
     da3_response=None,
-    charsets=frozenset({"B", "0", "U"}),  # vt.c, vc_setGx; K, the user's map, is not here
-    own_charsets={"0": LINUX_GRAPHICS},
-    power_on_g_sets=("B", "0", "B", "B"),  # reset_terminal: G1 draws lines, so a bare SO does
     color_depth="16",  # vt.c brings 256 colours and RGB down to the 8 hues and the intensity bit
     palette=VGA_PALETTE,
     keymap=LINUX_KEYMAP,
-    control_capabilities=EDITING | {ECMA_CURSOR, ECMA_RELATIVE, LINUX_SETTERM, LINUX_CONTROLS, LINUX_PALETTE},
+    control_capabilities=EDITING
+    | {ECMA_CURSOR, ECMA_RELATIVE, LINUX_SETTERM, LINUX_CONTROLS, LINUX_CHARSETS, LINUX_PALETTE},
     saves_cursor_modes=False,
     vga_attributes=VgaAttributes(),
     modes=Repertoire(

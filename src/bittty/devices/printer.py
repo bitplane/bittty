@@ -16,7 +16,7 @@ from ..connections.printer_config import (
 )
 from ..connections.serial_line import FlowControl
 from ..operations import Operation, param, param_count
-from ..options import VTE_CONTROLS
+from ..options import LINUX_CHARSETS, VTE_CONTROLS
 from .base import Device
 
 if TYPE_CHECKING:
@@ -63,7 +63,9 @@ class PrinterDevice(Device):
         self.print_extent = False
         self.configuration = PrinterConfiguration()
         self._byte_pending = b""
-        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        # The linux console keeps what is not UTF-8 as bytes (U+DC80 to U+DCFF), for its charsets to read.
+        errors = "surrogateescape" if LINUX_CHARSETS in board.model.provides else "replace"
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors=errors)
         self.handlers = {
             "MC": self.media_copy,
             "DECMC": self.dec_media_copy,
@@ -260,6 +262,10 @@ class PrinterDevice(Device):
             text = self._decoder.decode(data, final=False)
             if text:
                 normal_sink(text)
+            if self.board.charset.reading_bytes:  # each byte is a character: none waits for the next
+                held = self._decoder.decode(b"", final=True)
+                if held:
+                    normal_sink(held)
 
     def _feed_host_bytes(self, data: bytes, normal_sink: Callable[[str], None]) -> None:
         data = self._byte_pending + data

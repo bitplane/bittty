@@ -83,18 +83,20 @@ def _extended(parameters: list[int], i: int) -> tuple[tuple[int, int, int] | Non
 
 
 @lru_cache(maxsize=1000)
-def parse_sgr(raw: str) -> tuple[Style | None, bool]:
-    """vt.c csi_m: SGR as the linux console reads it, as (change, reset) like the board's SGR.
+def parse_sgr(raw: str) -> tuple[Style | None, bool, int | None]:
+    """vt.c csi_m: SGR as the linux console reads it, as (change, reset) like the board's SGR, and
+    the last of 10, 11 and 12, which choose the map the console reads bytes through (the charset
+    device's select_font), or None.
 
     reset means "back to the default first". Bold and half-bright are one setting, the last
-    wins; an extended colour sets it too. A control vt.c ignores is (None, False). SGR 10,
-    11 and 12 switch vt.c's translation to and from the IBM PC ROM set; that is not modelled.
+    wins; an extended colour sets it too. A control vt.c ignores is (None, False, None).
     """
     parameters = _parameters(raw)
     if parameters is None:
-        return None, False
+        return None, False, None
     change: dict = {}
     reset = False
+    font = None
     i = 0
     while i < len(parameters):
         p = parameters[i]
@@ -129,8 +131,10 @@ def parse_sgr(raw: str) -> tuple[Style | None, bool]:
             change.update(fg=Color("indexed", p - 90), bold=True, dim=False)
         elif 40 <= p <= 47 or 100 <= p <= 107:  # a background has no intensity bit
             change["bg"] = Color("indexed", p % 10)
+        elif p in (10, 11, 12):
+            font = p
         i += 1
-    return (Style(**change) if change else None), reset
+    return (Style(**change) if change else None), reset, font
 
 
 def _index(color: Color | None, default: Color | None) -> int | None:

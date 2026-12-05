@@ -21,7 +21,8 @@ from ..style import parse_sgr_with_reset
 # Prefix (private markers, then intermediates), parameters, final. A marker after a
 # parameter, or a parameter after an intermediate, does not match: the DEC parser ignores
 # such a control whole, so CSI - 1 A is nothing, not CUU -1.
-_CONTROL_SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)([<=>?]*)([^ -/<=>?]*)([ -/]*)(.)", re.DOTALL)
+# The introducer: ESC [, or the one character 0x9B (U+DC9B is that byte undecoded, as the linux console reads it).
+_CONTROL_SEQUENCE = re.compile(r"(?:\x1b\[|[\x9b\udc9b])([<=>?]*)([^ -/<=>?]*)([ -/]*)(.)", re.DOTALL)
 
 
 def parse_csi_params(data: str) -> tuple[list[int | None], str, str] | None:
