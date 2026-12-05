@@ -16,6 +16,7 @@ from ..connections.printer_config import (
 )
 from ..connections.serial_line import FlowControl
 from ..operations import Operation, param, param_count
+from ..options import VTE_CONTROLS
 from .base import Device
 
 if TYPE_CHECKING:
@@ -71,6 +72,8 @@ class PrinterDevice(Device):
             "DECSDPT": self.set_printed_data_type,
             "DECSPPCS": self.set_code_page,
         }
+        if VTE_CONTROLS in board.model.provides:  # it answers that no printer is there
+            self.handlers["DSR_PRINTER"] = lambda op: board.reply("\x1b[?13n")
 
     @property
     def capabilities(self):

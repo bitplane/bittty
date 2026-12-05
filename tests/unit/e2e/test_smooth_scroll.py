@@ -22,7 +22,7 @@ def _run(sequence, model):
 
 @pytest.mark.parametrize(("model", "status"), [(XTERM, 2), (VT100, 2), (VT320, 1), (VT420, 1), (VT510, 1)])
 def test_power_on(model, status):
-    assert _run("\x1b[?4$p", model)[0] == [f"\x1b[?4;{status}$y"]
+    assert Board(model=model).modes.mode_status(True, 4) == status
 
 
 def test_the_chrome_hears_each_change():
@@ -36,4 +36,4 @@ def test_decstr_keeps_it_and_ris_restores_it():
 
 
 def test_the_linux_console_has_no_smooth_scroll():
-    assert _run("\x1b[?4$p", LINUX)[0] == ["\x1b[?4;0$y"]
+    assert Board(model=LINUX).modes.mode_status(True, 4) == 0

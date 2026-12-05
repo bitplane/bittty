@@ -96,8 +96,8 @@ def test_the_text_screen_is_left_as_it_was():
 
 
 def test_a_terminal_without_it_has_no_mode_38():
-    board, wire, recorder = _tek("hello\x1b[?38$p", VT220)
-    assert wire.data == ["\x1b[?38;0$y"] and not recorder.of(TekModeChanged)
+    board, _, recorder = _tek("hello\x1b[?38h", VT220)
+    assert not recorder.of(TekModeChanged)
     assert board.capture_text().startswith("hello")
 
 

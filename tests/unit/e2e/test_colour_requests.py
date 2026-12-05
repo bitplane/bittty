@@ -121,11 +121,12 @@ ST = "\x1b\\"
 
 
 @pytest.mark.parametrize(
-    "query",
-    ["4;1;?", "5;0;?", "10;?", "11;?;?", "50;?", "52;c;?"],
+    ("model", "query", "ending"),
+    [(XTERM, query, None) for query in ("4;1;?", "5;0;?", "10;?", "11;?;?", "50;?")]
+    + [(BITTTY, "52;c;?", None)]  # xterm's default disallowedWindowOps refuses OSC 52
+    + [(KITTY, query, ST) for query in ("4;1;?", "10;?", "11;?;?", "52;c;?")],  # kitty ignores OSC 5 and 50
 )
-@pytest.mark.parametrize(("model", "ending"), [(XTERM, None), (KITTY, ST)])
-def test_an_osc_answer_ends_as_its_request_did(query, model, ending):
+def test_an_osc_answer_ends_as_its_request_did(model, query, ending):
     """xterm 407, rxvt-unicode and VTE answer in the request's terminator, BEL or ST; kitty
     always ends with ST (screen.c, get_prefix_and_suffix_for_escape_code)."""
     for asked in (BEL, ST):

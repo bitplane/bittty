@@ -39,7 +39,7 @@ GROUND_PATTERNS = {
     "pm": r"(?:\x1b\^|\x9E)",
     "sos": r"(?:\x1bX|\x98)",
     "csi": r"(?:\x1b\[|\x9B)",
-    # screen's ESC k title ST; a string only on a model that sets a title from it (SCREEN_TITLE).
+    # screen's ESC k title ST; a string only where strings are read as screen's or tmux's.
     "title": r"\x1bk",
     # SCS (charset designation) MUST precede generic ESC minis
     # G0-G3 94-character and G1-G3 96-character sets, with a designator of one final or
@@ -261,9 +261,9 @@ class Parser:
         # REP repeats only a graphic character printed immediately before it (xterm), so
         # every other token, even one that does nothing, makes the blitter forget it.
         self._printed = sink.blitter
-        self.screen_titles = "SCREEN_TITLE" in self._registry  # ESC k begins a string
+        self.screen_titles = strings in ("screen", "tmux")  # ESC k begins a string
         self._strings = STRING_RULES[strings]  # how its strings end (STRING_RULES)
-        self._ground = ground_scanner(strings == "screen" and self.screen_titles, c1)
+        self._ground = ground_scanner(strings == "screen", c1)
         self.vt52 = False  # DECANM reset: the VT52 grammar replaces the ANSI one
         # Mode 38: the Tektronix 4014's reader, which takes the output from a position and says
         # where the VT grammar takes up again (after ESC ETX), or None once it has read it all.

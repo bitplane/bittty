@@ -40,7 +40,9 @@ def _run(sequence, model=XTERM):
     ],
 )
 def test_title_modes(sequence, reply):
-    _, wire, _ = _run(sequence)
+    """xterm 407's, read back with XTWINOPS 20 and 21, which xterm's default disallowedWindowOps
+    refuses and bittty's own model allows."""
+    _, wire, _ = _run(sequence, BITTTY)
     assert wire.data == [reply]
 
 
@@ -124,7 +126,7 @@ def test_xttitlepos_reports_the_title_stack(sequence, reply):
     ],
 )
 def test_suns_titles(sequence, reply):
-    _, wire, _ = _run(sequence)
+    _, wire, _ = _run(sequence, BITTTY)
     assert wire.data == [reply]
 
 

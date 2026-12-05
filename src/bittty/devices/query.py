@@ -5,19 +5,26 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from .. import constants
 from ..keyboard.keys import KeyEvent
 from ..keyboard.termcap import TERMCAP_KEYS
 from ..operations import Operation, param
 from ..options import (
+    DEC_CONFORMANCE,
+    DEC_CURSOR_STYLE,
     DEC_DISPLAYED_EXTENT,
     DEC_EXTENDED_CPR,
+    DEC_PAGE_WIDTH,
+    DEC_PROTECTION,
+    DEC_RECTANGLE_ATTRIBUTES,
+    DEC_SCREEN_LINES,
     DEC_STATUS_LINE,
     DEC_TERMINAL_STATE,
     DEC_UPSS,
     KITTY_TERMINFO,
     LINUX_CONTROLS,
+    TMUX_CONTROLS,
     URXVT_CONTROLS,
+    VTE_CONTROLS,
     VTE_TERMCAP,
     XTERM_EXTRAS,
     XTERM_MODIFY_KEYS,
@@ -27,6 +34,7 @@ from ..parser import Parser
 from ..style import common_style, style_to_ansi
 from ..terminfo import TERMCAP, Entry, lookup
 from .base import Device
+from .modes import DECLRMM
 
 if TYPE_CHECKING:
     from .board import Board
@@ -124,9 +132,11 @@ class QueryDevice(Device):
             "CPR": self.report_cursor_position,
             "DSR": self.report_device_status,
             "DA1": self.report_primary_device_attributes,
+            "DECID": self.report_primary_device_attributes,
             "DA2": self.report_secondary_device_attributes,
             "DA3": self.report_tertiary_device_attributes,
             "DECRQM": self.report_mode_status,
+            "DECRQM_ANSI": self.report_mode_status,
             "DECRQSS": self.report_status_string,
             "DECRQPSR": self.report_presentation_state,
             "DECRSPS_CIR": self.restore_cursor_information,
@@ -135,8 +145,15 @@ class QueryDevice(Device):
             ),
             "DECSCL": self.set_conformance_level,
             "DECRQCRA": self.request_checksum,
-            "XTVERSION": self.report_version,
         }
+        provides = board.model.provides
+        if board.model.version is not None:
+            self.handlers["XTVERSION"] = self.report_version
+        if TMUX_CONTROLS in provides:
+            self.handlers["DECRQM"] = self.report_tmux_mode
+        if VTE_CONTROLS in provides:
+            self.handlers["DECRQCRA"] = lambda op: board.reply(f"\x1bP{param(op.args[0], 0, 0)}!~0000\x1b\\")
+            self.handlers["DECRQPSR"] = lambda op: op.args[0] in (1, 2) and board.reply("\x1bP0$u\x1b\\")
         if LINUX_CONTROLS in board.model.provides:  # vt.c csi_DEC: the ? forms answer as the others
             self.handlers["DSR_DEC_STATUS"] = self.report_device_status
             self.handlers["DECXCPR"] = self.report_cursor_position
@@ -151,20 +168,35 @@ class QueryDevice(Device):
         ):
             if capability in board.model.provides:
                 self.handlers["XTGETTCAP"] = handler
-        # DECRQSS: each setting's current parameters, answered with the request as final.
+        # DECRQSS: each setting's current parameters, answered with the request as final, for the
+        # settings of the controls the model has.
         blitter = board.blitter
         self._status_reporters = {
             "m": self._sgr_status,
             "r": lambda: f"{blitter.scroll_top + 1};{blitter.scroll_bottom + 1}",
-            "s": lambda: f"{blitter.left_margin + 1};{blitter.right_margin + 1}",
-            "t": lambda: str(self.board.height),  # DECSLPP
-            "*|": lambda: str(self.board.height),  # DECSNLS
-            "$|": lambda: str(self.board.width),  # DECSCPP
-            " q": self._cursor_style_status,
-            '"q': lambda: "1" if self.board.style.current.protected else "0",  # DECSCA
-            '"p': lambda: f"{self.board.conformance_level};{0 if self.board.c1_eightbit else 1}",
-            "*x": lambda: "2" if blitter.attr_change_extent == "rectangle" else "0",
         }
+        for has, request, reporter in (
+            (
+                DECLRMM in board.model.settable_modes,
+                "s",
+                lambda: f"{blitter.left_margin + 1};{blitter.right_margin + 1}",
+            ),
+            (24 in board.model.window_ops, "t", lambda: str(self.board.height)),  # DECSLPP
+            (DEC_SCREEN_LINES in provides, "*|", lambda: str(self.board.height)),  # DECSNLS
+            (DEC_PAGE_WIDTH in provides, "$|", lambda: str(self.board.width)),  # DECSCPP
+            (DEC_CURSOR_STYLE in provides, " q", self._cursor_style_status),
+            (DEC_PROTECTION in provides, '"q', lambda: "1" if self.board.style.current.protected else "0"),
+            (DEC_CONFORMANCE in provides, '"p', lambda: f"{board.conformance_level};{0 if board.c1_eightbit else 1}"),
+            (
+                DEC_RECTANGLE_ATTRIBUTES in provides,
+                "*x",
+                lambda: "2" if blitter.attr_change_extent == "rectangle" else "0",
+            ),
+        ):
+            if has:
+                self._status_reporters[request] = reporter
+        if TMUX_CONTROLS in provides:
+            self._status_reporters = {" q": self._cursor_style_status}
         if board.model.bell_volumes:
             self._status_reporters[" t"] = lambda: str(board.console.warning_bell_volume)  # DECSWBV
             self._status_reporters[" u"] = lambda: str(board.console.margin_bell_volume)  # DECSMBV
@@ -198,7 +230,7 @@ class QueryDevice(Device):
 
     def report_version(self, operation: Operation) -> None:
         """XTVERSION (CSI > q) — reply DCS > | name version ST."""
-        self.board.reply(f"\x1bP>|bittty({constants.VERSION})\x1b\\")
+        self.board.reply(f"\x1bP>|{self.board.model.version}\x1b\\")
 
     def _cursor_report(self) -> str:
         """The cursor's row and column, 1-based, from the margins under origin mode (xterm 407)."""
@@ -244,6 +276,11 @@ class QueryDevice(Device):
         response = self.board.model.da3_response
         if response is not None:
             self.board.reply(response)
+
+    def report_tmux_mode(self, operation: Operation) -> None:
+        """DECRQM as tmux 3.6a answers it: for five modes only, and for no others at all."""
+        if operation.args[0] in (12, 1004, 1006, 2004, 2031):
+            self.report_mode_status(operation)
 
     def report_mode_status(self, operation: Operation) -> None:
         mode, private = operation.args

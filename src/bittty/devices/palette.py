@@ -50,8 +50,6 @@ class PaletteDevice(Device):
             # xterm's special colours from 256. OSC 5 the special colours alone, 0 bold, 1 underline,
             # 2 blink, 3 reverse, 4 italic. OSC 104 resets all colours, or just those listed.
             "OSC_SET_PALETTE": lambda op: self._change_colours(op, 0, 4),
-            "OSC_DYNAMIC_COLOR": self.dynamic_colors,
-            "OSC_RESET_DYNAMIC_COLOR": lambda op: self.reset_dynamic_color(op.args[0]),
             "OSC_RESET_PALETTE": lambda op: self._reset_colours(op.args[0], 0),
             "LINUX_PALETTE_SET": self.set_linux_palette,
             "LINUX_PALETTE_RESET": lambda op: self.reset(),
@@ -62,6 +60,9 @@ class PaletteDevice(Device):
             "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
             "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_colours(op.args[0], 256),
         }
+        if board.model.dynamic_colours:
+            self.handlers["OSC_DYNAMIC_COLOR"] = self.dynamic_colors
+            self.handlers["OSC_RESET_DYNAMIC_COLOR"] = lambda op: self.reset_dynamic_color(op.args[0])
         if KITTY_COLOURS in board.model.provides:
             self.handlers["OSC_KITTY_COLOURS"] = lambda op: self.kitty_colours(op.args[0])
         if CONTOUR_PALETTE_UPDATES in board.model.settable_modes:
@@ -258,6 +259,8 @@ class PaletteDevice(Device):
         """OSC 10-19 — set, or (spec == '?') query, dynamic colour number and the ones after it."""
         first, data = operation.args
         for number, spec in zip(range(first, 20), data.split(";")):
+            if number not in self.board.model.dynamic_colours:
+                return
             role = DYNAMIC_COLORS[number]
             if spec == "?":
                 self.board.answer_osc(operation, f"{number};{format_rgb(self.colour(role))}")
@@ -268,7 +271,8 @@ class PaletteDevice(Device):
 
     def reset_dynamic_color(self, number: int) -> None:
         """OSC 110-119 — unset a dynamic colour; the text colours return to the model's."""
-        self._default(DYNAMIC_COLORS[number], None)
+        if number in self.board.model.dynamic_colours:
+            self._default(DYNAMIC_COLORS[number], None)
 
     def push_colors(self, slot: int | None = None) -> None:
         """XTPUSHCOLORS — save the whole palette (256 entries and the roles) on top of the stack,

@@ -149,15 +149,15 @@ def osc_633(data: str) -> tuple[str, tuple] | None:
     if letter == "E":
         command = _vscode_text(fields[0]) if fields else ""
         options = (("nonce", fields[1]),) if len(fields) > 1 else ()
-        return ("MARK", (Mark("command", options, command=command), False))
+        return ("VSCODE_MARK", (Mark("command", options, command=command), False))
     if letter == "P":
         name, _, value = _vscode_text(fields[0] if fields else "").partition("=")
         uri = path_uri(value) if name == "Cwd" else None
         return None if uri is None else ("OSC_CWD", (uri,))
     if letter == "SetMark":
-        return ("MARK", (Mark("bookmark", _options(fields)), False))
+        return ("VSCODE_MARK", (Mark("bookmark", _options(fields)), False))
     mark = _semantic_mark(letter, fields) if letter in ("A", "B", "C", "D") else None
-    return None if mark is None else ("MARK", (mark, False))
+    return None if mark is None else ("VSCODE_MARK", (mark, False))
 
 
 _TEXT_SIZE_KEYS = frozenset("wsndvhxycr")

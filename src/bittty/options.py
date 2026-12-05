@@ -85,6 +85,125 @@ SYNC_UPDATE_DCS = "iterm2.sync-update-dcs"  # DCS = 1 s and = 2 s: mode 2026 in 
 FOOT_WINDOW = "foot.window"  # OSC 176, the window's app-id, and OSC 555, a flash
 FRESH_LINE = "semantic-prompts.fresh-line"  # OSC 133 ; L, and A and N before their mark, begin a fresh line
 
+# Control families. Each terminal took its own pick of ECMA-48's, DEC's and xterm's controls and does
+# nothing for the rest: CONTROLS says which operations each family brings, from each terminal's source
+# or DEC's manuals. An operation in no family is one every terminal has.
+ECMA_CURSOR = "ecma.cursor"
+ECMA_RELATIVE = "ecma.relative"
+ECMA_BACKWARD = "ecma.backward"  # in no DEC terminal, nor xterm
+ECMA_TABS = "ecma.tabs"
+ECMA_TAB_CONTROL = "ecma.tab-control"  # in no DEC terminal, nor xterm
+ECMA_SCROLL = "ecma.scroll"  # on the VT340 and VT420, DEC's pan through page memory
+ECMA_SHIFT = "ecma.shift"  # on the VT340, its pan sideways
+ECMA_REPEAT = "ecma.repeat"  # in no DEC terminal
+ECMA_PROTECTION = "ecma.protection"  # the VT330 and VT340's, and xterm's
+DEC_DOUBLE_SIZE = "dec.double-size"
+DEC_SINGLE_SHIFTS = "dec.single-shifts"
+DEC_G2_G3 = "dec.g2-g3"
+DEC_GR_SHIFTS = "dec.gr-shifts"
+DEC_SOFT_RESET = "dec.soft-reset"
+DEC_CONFORMANCE = "dec.conformance"
+DEC_PROTECTION = "dec.protection"
+DEC_SELECTIVE_ERASE = "dec.selective-erase"  # without DEC_PROTECTION nothing is protected: they erase all
+DEC_ANSI_LEVELS = "dec.ansi-levels"
+DEC_MODE_REPORTS = "dec.mode-reports"
+DEC_SETTING_REPORTS = "dec.setting-reports"  # DECRQSS, for the settings of the controls the model has
+DEC_PRESENTATION_STATE = "dec.presentation-state"
+DEC_PAGE_WIDTH = "dec.page-width"
+DEC_RECTANGLES = "dec.rectangles"
+DEC_RECTANGLE_ATTRIBUTES = "dec.rectangle-attributes"
+DEC_CHECKSUM = "dec.checksum"  # xterm's default disallowedWindowOps refuses it
+DEC_COLUMNS = "dec.columns"
+DEC_TAB_EVERY_8 = "dec.tab-every-8"
+DEC_CURSOR_STYLE = "dec.cursor-style"
+XTERM_SAVE_MODES = "xterm.save-modes"
+XTERM_SGR_STACK = "xterm.sgr-stack"
+XTERM_COLOUR_STACK = "xterm.colour-stack"
+XTERM_MODIFY_OTHER_KEYS = "xterm.modify-other-keys"
+XTERM_TITLES = "xterm.titles"
+XTERM_COLOUR_TABLE = "xterm.colour-table"
+XTERM_SPECIAL_COLOURS = "xterm.special-colours"
+XTERM_POINTER_SHAPE = "xterm.pointer-shape"
+XTERM_FONT = "xterm.font"
+XTERM_CLIPBOARD = "xterm.clipboard"  # xterm's default disallowedWindowOps refuses it
+SHELL_CWD = "osc.cwd"  # Terminal.app's
+HYPERLINKS = "osc.hyperlinks"
+NOTIFICATIONS = "osc.notifications"  # iTerm2's OSC 9 and rxvt's OSC 777 ; notify
+CONEMU_PROGRESS = "conemu.progress"
+SEMANTIC_PROMPTS = "semantic-prompts.marks"  # FinalTerm's
+VSCODE_MARKS = "vscode.marks"
+LINUX_PALETTE = "linux.palette"
+# tmux's own (input.c, 3.6a): DECRQM answers only modes 12, 1004, 1006, 2004 and 2031, and DECRQSS
+# only DECSCUSR.
+TMUX_CONTROLS = "tmux.controls"
+# VTE's own (vteseq.cc, 0.84): DECRQCRA's checksum always 0000, DECRQPSR's report always an error,
+# and CSI ? 15 n answered for no printer.
+VTE_CONTROLS = "vte.controls"
+
+CONTROLS: dict[str, frozenset[str]] = {
+    ECMA_CURSOR: frozenset({"CNL", "CPL", "CHA", "HPA", "VPA"}),
+    ECMA_RELATIVE: frozenset({"HPR", "VPR"}),
+    ECMA_BACKWARD: frozenset({"HPB", "VPB"}),
+    ECMA_TABS: frozenset({"CHT", "CBT"}),
+    ECMA_TAB_CONTROL: frozenset({"CTC"}),
+    ECMA_SCROLL: frozenset({"SU", "SD"}),
+    ECMA_SHIFT: frozenset({"SL", "SR"}),
+    ECMA_REPEAT: frozenset({"REP"}),
+    ECMA_PROTECTION: frozenset({"SPA", "EPA"}),
+    DEC_DOUBLE_SIZE: frozenset({"DECDHL_TOP", "DECDHL_BOTTOM", "DECDWL", "DECSWL"}),
+    DEC_SINGLE_SHIFTS: frozenset({"SS2", "SS3"}),
+    DEC_G2_G3: frozenset({"SCS_G2", "SCS_G3", "LS2", "LS3"}),
+    DEC_GR_SHIFTS: frozenset({"LS1R", "LS2R", "LS3R"}),
+    DEC_SOFT_RESET: frozenset({"DECSTR"}),
+    DEC_CONFORMANCE: frozenset({"DECSCL", "S7C1T", "S8C1T"}),
+    DEC_PROTECTION: frozenset({"DECSCA"}),
+    DEC_SELECTIVE_ERASE: frozenset({"DECSED", "DECSEL"}),
+    DEC_ANSI_LEVELS: frozenset({"ANSI_LEVEL"}),
+    DEC_MODE_REPORTS: frozenset({"DECRQM", "DECRQM_ANSI"}),
+    DEC_SETTING_REPORTS: frozenset({"DECRQSS"}),
+    DEC_PRESENTATION_STATE: frozenset({"DECRQPSR", "DECRSPS_CIR", "DECRSPS_TABS"}),
+    DEC_PAGE_WIDTH: frozenset({"DECSCPP"}),
+    DEC_RECTANGLES: frozenset({"DECFRA", "DECERA", "DECSERA", "DECCRA"}),
+    DEC_RECTANGLE_ATTRIBUTES: frozenset({"DECCARA", "DECRARA", "DECSACE"}),
+    DEC_CHECKSUM: frozenset({"DECRQCRA"}),
+    DEC_COLUMNS: frozenset({"DECIC", "DECDC", "DECBI", "DECFI"}),
+    DEC_TAB_EVERY_8: frozenset({"DECST8C"}),
+    DEC_CURSOR_STYLE: frozenset({"DECSCUSR"}),
+    XTERM_SAVE_MODES: frozenset({"XTSAVE", "XTRESTORE"}),
+    XTERM_SGR_STACK: frozenset({"XTPUSHSGR", "XTPOPSGR"}),
+    XTERM_COLOUR_STACK: frozenset({"XTPUSHCOLORS", "XTPOPCOLORS", "XTREPORTCOLORS"}),
+    XTERM_MODIFY_OTHER_KEYS: frozenset({"XTMODKEYS", "XTDISABLEMODKEYS"}),
+    XTERM_TITLES: frozenset({"SET_ICON_AND_WINDOW_TITLE", "SET_ICON_TITLE", "SET_WINDOW_TITLE"}),
+    XTERM_COLOUR_TABLE: frozenset({"OSC_SET_PALETTE", "OSC_RESET_PALETTE"}),
+    XTERM_SPECIAL_COLOURS: frozenset({"OSC_SPECIAL_COLOR", "OSC_SPECIAL_COLOR_ENABLE", "OSC_RESET_SPECIAL_COLOR"}),
+    XTERM_POINTER_SHAPE: frozenset({"OSC_POINTER_SHAPE"}),
+    XTERM_FONT: frozenset({"OSC_FONT"}),
+    XTERM_CLIPBOARD: frozenset({"OSC_CLIPBOARD"}),
+    SHELL_CWD: frozenset({"OSC_CWD"}),
+    HYPERLINKS: frozenset({"OSC_HYPERLINK"}),
+    NOTIFICATIONS: frozenset({"OSC_NOTIFY"}),
+    CONEMU_PROGRESS: frozenset({"CONEMU_PROGRESS"}),
+    SEMANTIC_PROMPTS: frozenset({"MARK"}),
+    VSCODE_MARKS: frozenset({"VSCODE_MARK"}),
+    LINUX_PALETTE: frozenset({"LINUX_PALETTE_SET", "LINUX_PALETTE_RESET"}),
+    VTE_CONTROLS: frozenset({"DECRQCRA", "DECRQPSR"}),
+}
+
+# The DEC generations, each with its predecessor's.
+VT100_CONTROLS = frozenset({DEC_DOUBLE_SIZE})
+VT102_CONTROLS = VT100_CONTROLS | {DEC_LINE_EDITING, DEC_SINGLE_SHIFTS}
+VT220_CONTROLS = VT102_CONTROLS | {DEC_CHARACTER_EDITING, DEC_G2_G3, DEC_GR_SHIFTS, DEC_SOFT_RESET, DEC_CONFORMANCE}
+VT220_CONTROLS |= {DEC_PROTECTION, DEC_SELECTIVE_ERASE}
+VT320_CONTROLS = VT220_CONTROLS | {DEC_ANSI_LEVELS, DEC_MODE_REPORTS, DEC_SETTING_REPORTS, DEC_PRESENTATION_STATE}
+VT320_CONTROLS |= {DEC_PAGE_WIDTH}
+VT420_CONTROLS = VT320_CONTROLS | {ECMA_SCROLL, DEC_RECTANGLES, DEC_RECTANGLE_ATTRIBUTES, DEC_CHECKSUM, DEC_COLUMNS}
+VT510_CONTROLS = VT420_CONTROLS | {ECMA_CURSOR, ECMA_RELATIVE, ECMA_TABS, DEC_TAB_EVERY_8, DEC_CURSOR_STYLE}
+# xterm 407 at its default VT420 level (charproc.c's parse tables, misc.c's do_osc).
+XTERM_CONTROLS = (VT420_CONTROLS - {DEC_CHECKSUM}) | {ECMA_CURSOR, ECMA_RELATIVE, ECMA_TABS, ECMA_SHIFT}
+XTERM_CONTROLS |= {ECMA_REPEAT, ECMA_PROTECTION, DEC_CURSOR_STYLE, XTERM_SAVE_MODES, XTERM_SGR_STACK}
+XTERM_CONTROLS |= {XTERM_COLOUR_STACK, XTERM_MODIFY_OTHER_KEYS, XTERM_TITLES, XTERM_COLOUR_TABLE}
+XTERM_CONTROLS |= {XTERM_SPECIAL_COLOURS, XTERM_POINTER_SHAPE, XTERM_FONT}
+
 
 @dataclass(frozen=True)
 class Option:

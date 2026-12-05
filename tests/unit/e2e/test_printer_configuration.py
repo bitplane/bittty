@@ -183,8 +183,8 @@ def test_decnulm_is_unrecognised_outside_configurable_models():
     board = Board(model=VT220)
     host = MemoryConnection()
     board.host.attach(host)
-    board.parser.feed("\x1b[?102h\x1b[?102$p")
-    assert host.data == ["\x1b[?102;0$y"]
+    board.parser.feed("\x1b[?102h")
+    assert board.modes.mode_status(True, 102) == 0
 
 
 def test_printer_language_and_vt340_graphics_modes_are_not_vt510_configuration():

@@ -20,7 +20,7 @@ ESCAPE_OPERATION_NAMES = {
     "H": "HTS",  # Horizontal Tab Set
     "V": "SPA",  # Start of Protected Area
     "W": "EPA",  # End of Protected Area
-    "Z": "DA1",  # DECID — obsolete "identify", answered like primary DA
+    "Z": "DECID",  # obsolete "identify", answered as primary DA
     "l": "HP_MEMORY_LOCK",  # HP: lock the lines above the cursor
     "m": "HP_MEMORY_UNLOCK",
     "g": "VISUAL_BELL",  # GNU screen's

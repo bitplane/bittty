@@ -18,6 +18,7 @@ from ..caps import TerminalCaps
 from ..connections import Connection, DisplayPort, HostPort, StreamConnection
 from ..model import DEFAULT, Model
 from ..operations import Operation, StringReceiver
+from ..options import CONTROLS
 from ..parser import Parser
 from ..present import ChildExited, PresentEvent, ScreenChanged
 from ..pty import UnixPTY, WindowsPTY
@@ -146,7 +147,10 @@ class Board:
     def _build_registry(self) -> dict:
         """Merge every device's operation handlers into one name -> handler table."""
         registry = {}
-        ignored = self.model.ignores
+        model = self.model
+        # What the model does nothing for: its families' absent controls, and its own holes.
+        has = frozenset().union(*(names for family, names in CONTROLS.items() if family in model.provides))
+        ignored = model.ignores | (frozenset().union(*CONTROLS.values()) - has)
         for device in self.devices.values():
             for name, handler in device.handlers.items():
                 if name in ignored:

@@ -159,7 +159,8 @@ def test_a_working_directory_from_a_path(command, uri):
     assert recorder.of(CwdChanged) == [CwdChanged(uri)]
 
 
-def test_xterm_keeps_marks_but_makes_no_fresh_line():
+def test_xterm_has_no_marks():
+    """xterm 407's do_osc knows no 133: the mark and its fresh line are not made."""
     board, _ = _board(XTERM)
     _feed(board, "abc", osc("133;A"))
-    assert (board.cursor.x, _marks(board, 0)) == (3, ((3, Mark("prompt")),))
+    assert (board.cursor.x, _marks(board, 0)) == (3, ())

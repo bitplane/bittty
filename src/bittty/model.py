@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from .charsets import LINUX_GRAPHICS, RXVT_SPECIAL_GRAPHICS
+from .constants import VERSION
 from .devices.modes import (
     AMBIGUOUS_WIDTH,
     CONTOUR_PALETTE_UPDATES,
@@ -199,22 +200,45 @@ from .keyboard.keymap import (
     KeyMap,
 )
 from .options import (
+    CONEMU_PROGRESS,
+    DEC_CHECKSUM,
+    DEC_COLUMNS,
     DEC_COMM_REPORTS,
+    DEC_CURSOR_STYLE,
     DEC_DISPLAYED_EXTENT,
     DEC_EXTENDED_CPR,
+    DEC_G2_G3,
+    DEC_GR_SHIFTS,
+    DEC_KEY_MEMORY,
     DEC_KEYBOARD_DIALECT,
     DEC_KEYBOARD_LEDS,
-    DEC_KEY_MEMORY,
-    DEC_LINE_EDITING,
+    DEC_MODE_REPORTS,
     DEC_PRINTER_PORT,
+    DEC_RECTANGLE_ATTRIBUTES,
+    DEC_RECTANGLES,
     DEC_SCREEN_LINES,
+    DEC_SELECTIVE_ERASE,
+    DEC_SETTING_REPORTS,
+    DEC_SINGLE_SHIFTS,
+    DEC_SOFT_RESET,
     DEC_STATUS_LINE,
+    DEC_TAB_EVERY_8,
     DEC_TERMINAL_STATE,
     DEC_UPSS,
     DEC_USER_KEYS,
+    ECMA_BACKWARD,
+    ECMA_CURSOR,
+    ECMA_PROTECTION,
+    ECMA_RELATIVE,
+    ECMA_REPEAT,
+    ECMA_SCROLL,
+    ECMA_SHIFT,
+    ECMA_TAB_CONTROL,
+    ECMA_TABS,
     EDITING,
     FOOT_WINDOW,
     FRESH_LINE,
+    HYPERLINKS,
     KITTY_COLOURS,
     KITTY_KEYBOARD,
     KITTY_NOTIFICATIONS,
@@ -224,25 +248,47 @@ from .options import (
     KITTY_TEXT_SIZING,
     KONSOLE_CURSOR,
     LINUX_CONTROLS,
+    LINUX_PALETTE,
     LINUX_SETTERM,
     LOCATOR_PORT,
     NO_PRINTER,
-    Option,
-    PrinterCapabilities,
+    NOTIFICATIONS,
     SCREEN_CONTROLS,
     SCREEN_TITLE,
     SD_CARET,
+    SEMANTIC_PROMPTS,
+    SHELL_CWD,
     SYNC_UPDATE_DCS,
+    TMUX_CONTROLS,
     URXVT_CONTROLS,
+    VSCODE_MARKS,
+    VT100_CONTROLS,
     VT100_LINE_REPORT,
+    VT102_CONTROLS,
+    VT220_CONTROLS,
+    VT320_CONTROLS,
+    VT420_CONTROLS,
     VT510_COMM_PORTS,
+    VT510_CONTROLS,
     VT510_PRINTER_PORT,
+    VTE_CONTROLS,
     VTE_TERMCAP,
+    XTERM_CLIPBOARD,
+    XTERM_COLOUR_STACK,
+    XTERM_COLOUR_TABLE,
+    XTERM_CONTROLS,
     XTERM_EXTRAS,
+    XTERM_FONT,
     XTERM_MODIFY_KEYS,
     XTERM_PASTE,
+    XTERM_POINTER_SHAPE,
     XTERM_PRINTER_PIPE,
+    XTERM_SAVE_MODES,
+    XTERM_SPECIAL_COLOURS,
     XTERM_TERMCAP,
+    XTERM_TITLES,
+    Option,
+    PrinterCapabilities,
 )
 from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults, vt340_palette
 from .sixel import VT340_REGISTERS, eight_bit
@@ -475,6 +521,12 @@ class Repertoire:
     fixed: dict[ModeSpec, int] = field(default_factory=dict)
 
 
+# XTWINOPS: 1-11 change the window, 13-21 report it, 22 and 23 keep a stack of titles, and from 24
+# the lines per page (DECSLPP). 12 and 17 are no one's.
+WINDOW_OPS = frozenset({*range(1, 12), 13, 14, 15, 16, *range(18, 25)})
+DYNAMIC_COLOURS = frozenset(range(10, 20))
+
+
 @dataclass(frozen=True)
 class Model:
     """A terminal type expressed as data."""
@@ -499,6 +551,12 @@ class Model:
     soft_reset_modes: Mapping[int, bool] = field(default_factory=dict)
     # False: XTWINOPS 20 and 21 report empty labels, never the real ones (VTE, for CVE-2003-0070).
     reports_titles: bool = True
+    # XTVERSION's answer, its name and version; None: no such report.
+    version: str | None = None
+    # The XTWINOPS it acts on or answers, 24 standing for every Ps from 24 (DEC's DECSLPP).
+    window_ops: frozenset[int] = frozenset()
+    # The dynamic colours (OSC 10-19) it sets and reports, and resets (OSC 110-119).
+    dynamic_colours: frozenset[int] = frozenset()
     # False: DECSC keeps the position, rendition and character sets, and DECRC leaves origin mode
     # alone and no wrap pending (vt.c's save_cur, urxvt's scr_cursor).
     saves_cursor_modes: bool = True
@@ -603,12 +661,15 @@ XTERM = Model(
     da1_response="\033[?62;1;6;8;9;15;18;21;22;23c",
     da2_response="\033[>1;10;0c",
     options=frozenset({XTERM_PRINTER_PIPE, LOCATOR_PORT}),
-    control_capabilities=EDITING
+    control_capabilities=XTERM_CONTROLS
     | frozenset(
         {DEC_KEYBOARD_LEDS, DEC_USER_KEYS, XTERM_MODIFY_KEYS, XTERM_EXTRAS, DEC_DISPLAYED_EXTENT, DEC_EXTENDED_CPR}
         | {DEC_COMM_REPORTS, DEC_SCREEN_LINES}
         | {XTERM_PASTE, XTERM_TERMCAP, SD_CARET}
     ),
+    version="XTerm(407)",
+    window_ops=WINDOW_OPS - {20, 21},  # the default disallowedWindowOps refuses the title reports
+    dynamic_colours=DYNAMIC_COLOURS,
     modes=Repertoire(
         XTERM_MODES,
         power_on=frozenset({XTERM_EIGHT_BIT_INPUT}),
@@ -643,9 +704,21 @@ BITTTY = Model(
     da2_response=XTERM.da2_response,
     keymap=BITTTY_KEYMAP,
     options=frozenset({VT510_PRINTER_PORT, VT510_COMM_PORTS, LOCATOR_PORT}),
-    control_capabilities=EDITING
+    control_capabilities=XTERM_CONTROLS
     | frozenset(
         {
+            DEC_CHECKSUM,
+            ECMA_BACKWARD,
+            ECMA_TAB_CONTROL,
+            DEC_TAB_EVERY_8,
+            XTERM_CLIPBOARD,
+            SHELL_CWD,
+            HYPERLINKS,
+            NOTIFICATIONS,
+            CONEMU_PROGRESS,
+            SEMANTIC_PROMPTS,
+            VSCODE_MARKS,
+            LINUX_PALETTE,
             KITTY_KEYBOARD,
             DEC_KEYBOARD_LEDS,
             DEC_USER_KEYS,
@@ -683,6 +756,9 @@ BITTTY = Model(
     upss="%5",
     keyboard_types=(4, 5),
     bell_volumes=XTERM_BELL_VOLUMES,
+    version=f"bittty({VERSION})",
+    window_ops=WINDOW_OPS,
+    dynamic_colours=DYNAMIC_COLOURS,
     sixel=SixelGraphics(),
     kitty_graphics=KittyGraphics(),
     iterm2_images=Iterm2Images(),
@@ -701,7 +777,7 @@ VT100 = Model(
     charsets=frozenset({"B", "A", "0", "1", "2"}),
     color_depth="monochrome",
     keymap=VT100_KEYMAP,
-    control_capabilities=frozenset({VT100_LINE_REPORT}),  # the editing functions arrived with the VT102
+    control_capabilities=VT100_CONTROLS | {VT100_LINE_REPORT},  # the editing functions arrived with the VT102
     programmable_leds=4,
 )
 
@@ -715,7 +791,7 @@ VT102 = Model(
     color_depth="monochrome",
     keymap=VT100_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
-    control_capabilities=frozenset({DEC_LINE_EDITING, VT100_LINE_REPORT}),  # ICH and ECH came with the VT220
+    control_capabilities=VT102_CONTROLS | {VT100_LINE_REPORT},  # ICH and ECH came with the VT220
     programmable_leds=1,
 )
 
@@ -733,7 +809,7 @@ VT220 = Model(
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
-    control_capabilities=EDITING | {DEC_USER_KEYS},
+    control_capabilities=VT220_CONTROLS | {DEC_USER_KEYS},
     udk_capacity=256,
     keyboard_types=(),
     soft_fonts=VT220_FONTS,
@@ -750,7 +826,7 @@ VT320 = Model(
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
-    control_capabilities=EDITING | {DEC_USER_KEYS, DEC_STATUS_LINE, DEC_UPSS, DEC_TERMINAL_STATE},
+    control_capabilities=VT320_CONTROLS | {DEC_USER_KEYS, DEC_STATUS_LINE, DEC_UPSS, DEC_TERMINAL_STATE},
     decrqss_valid_is_one=False,
     upss="%5",
     keyboard_types=(),  # the language alone, as the VT220 reports it
@@ -771,7 +847,9 @@ VT340 = Model(
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT, LOCATOR_PORT}),
-    control_capabilities=VT320.control_capabilities,
+    # The VT330 and VT340 pan page memory with SU, SD, SL and SR, and protect with SPA and EPA too.
+    control_capabilities=VT320.control_capabilities | {ECMA_SCROLL, ECMA_SHIFT, ECMA_PROTECTION},
+    window_ops=frozenset({24}),  # DECSLPP
     decrqss_valid_is_one=False,
     upss="%5",
     keyboard_types=(),
@@ -789,7 +867,7 @@ VT420 = Model(
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
-    control_capabilities=EDITING
+    control_capabilities=VT420_CONTROLS
     | {
         DEC_USER_KEYS,
         DEC_STATUS_LINE,
@@ -801,6 +879,7 @@ VT420 = Model(
         DEC_SCREEN_LINES,
     },
     decrqss_valid_is_one=False,
+    window_ops=frozenset({24}),  # DECSLPP
     upss="%5",
     keyboard_types=(1, 1),  # LK401
     macro_space=6144,  # the VT510's figure: the VT420 guide does not give one
@@ -822,7 +901,7 @@ VT510 = Model(
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({VT510_PRINTER_PORT, VT510_COMM_PORTS}),
-    control_capabilities=EDITING
+    control_capabilities=VT510_CONTROLS
     | frozenset(
         {
             DEC_KEYBOARD_LEDS,
@@ -839,6 +918,7 @@ VT510 = Model(
         }
     ),
     decrqss_valid_is_one=False,
+    window_ops=frozenset({24}),  # DECSLPP
     status_line_type=1,  # the indicator, the Set-Up default
     page_memory=((24, 3), (25, 2), (36, 2)),  # DECSLPP; any other page size is a single page
     modes=Repertoire(
@@ -864,7 +944,7 @@ LINUX = Model(
     color_depth="16",  # vt.c brings 256 colours and RGB down to the 8 hues and the intensity bit
     palette=VGA_PALETTE,
     keymap=LINUX_KEYMAP,
-    control_capabilities=EDITING | {LINUX_SETTERM, LINUX_CONTROLS},
+    control_capabilities=EDITING | {ECMA_CURSOR, ECMA_RELATIVE, LINUX_SETTERM, LINUX_CONTROLS, LINUX_PALETTE},
     saves_cursor_modes=False,
     vga_attributes=VgaAttributes(),
     modes=Repertoire(
@@ -886,7 +966,10 @@ SCREEN = Model(
     ignores=frozenset({"C0_FF"}),  # Special() has no case for it
     color_depth="256",
     keymap=SCREEN_KEYMAP,
-    control_capabilities=EDITING | {SCREEN_TITLE, SCREEN_CONTROLS, SD_CARET, VT100_LINE_REPORT},
+    control_capabilities=EDITING
+    | {SCREEN_TITLE, SCREEN_CONTROLS, SD_CARET, VT100_LINE_REPORT, ECMA_CURSOR, ECMA_TABS, ECMA_SCROLL}
+    | {DEC_SINGLE_SHIFTS, DEC_G2_G3, DEC_GR_SHIFTS, XTERM_TITLES},
+    window_ops=frozenset({7, 8, 11, 21}),
     colours_from_venue=True,
 )
 
@@ -901,7 +984,15 @@ TMUX = Model(
     da3_response=None,
     color_depth="256",
     keymap=TMUX_KEYMAP,
-    control_capabilities=EDITING | {SCREEN_TITLE},
+    control_capabilities=EDITING
+    | {TMUX_CONTROLS, ECMA_CURSOR, ECMA_TABS, ECMA_SCROLL, ECMA_REPEAT, DEC_CURSOR_STYLE}
+    | {DEC_MODE_REPORTS, DEC_SETTING_REPORTS, XTERM_TITLES, XTERM_COLOUR_TABLE, SHELL_CWD, HYPERLINKS}
+    | {SEMANTIC_PROMPTS},
+    # 3.6a has no CHT, ESC Z, icon title or ANSI DECRQM; allow-rename is off, so ESC k names nothing.
+    ignores=frozenset({"CHT", "DECID", "SET_ICON_TITLE", "DECRQM_ANSI"}),
+    version="tmux 3.6a",
+    window_ops=frozenset({14, 15, 16, 18, 19, 22, 23}),
+    dynamic_colours=frozenset({10, 11, 12}),
     modes=Repertoire(
         TMUX_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE})
     ),  # Alt/Meta is always an ESC prefix
@@ -918,7 +1009,14 @@ URXVT = Model(
     da3_response=None,
     modes=Repertoire(URXVT_MODES),
     own_charsets={"0": RXVT_SPECIAL_GRAPHICS},
-    control_capabilities=EDITING | {URXVT_CONTROLS},
+    control_capabilities=EDITING
+    | {URXVT_CONTROLS, ECMA_CURSOR, ECMA_RELATIVE, ECMA_BACKWARD, ECMA_TABS, ECMA_TAB_CONTROL, ECMA_SCROLL}
+    | {DEC_G2_G3, DEC_SOFT_RESET, DEC_CURSOR_STYLE, DEC_MODE_REPORTS, XTERM_SAVE_MODES, XTERM_TITLES}
+    | {XTERM_COLOUR_TABLE, XTERM_FONT},
+    ignores=frozenset({"DECRQM_ANSI", "OSC_RESET_PALETTE", "OSC_RESET_DYNAMIC_COLOR"}),
+    window_ops=frozenset({*range(1, 9), 11, 13, 14, 18, 19, 20, 21, 24}),
+    dynamic_colours=frozenset({10, 11, 12, 13, 14, 17, 19}),
+    reports_titles=False,  # unless insecure
     strings="urxvt",
     c1_controls=False,  # built without --enable-8bitctrls
     saves_cursor_modes=False,
@@ -945,7 +1043,16 @@ GNOME = Model(
     da3_response="\033P!|7E565445\033\\",  # "~VTE" in hex (vteseq.cc, DA3)
     reports_titles=False,
     modes=Repertoire(VTE_MODES, power_on=frozenset({XTERM_ALTERNATE_SCROLL, VTE_ALT_ESCAPE}), fixed=VTE_FIXED_MODES),
-    control_capabilities=EDITING | {VTE_TERMCAP},
+    control_capabilities=EDITING
+    | {VTE_TERMCAP, VTE_CONTROLS, ECMA_CURSOR, ECMA_TABS, ECMA_TAB_CONTROL, ECMA_SCROLL, ECMA_SHIFT, ECMA_REPEAT}
+    | {DEC_TAB_EVERY_8, DEC_COLUMNS, DEC_CURSOR_STYLE, DEC_SOFT_RESET, DEC_SELECTIVE_ERASE, DEC_RECTANGLES}
+    | {DEC_RECTANGLE_ATTRIBUTES, DEC_MODE_REPORTS, DEC_SETTING_REPORTS, XTERM_SAVE_MODES, XTERM_TITLES}
+    | {XTERM_COLOUR_TABLE, XTERM_SPECIAL_COLOURS, SHELL_CWD, HYPERLINKS, CONEMU_PROGRESS, SEMANTIC_PROMPTS},
+    # No ESC Z nor icon title; its OSC 6 is the current file's URI, not xterm's colour switch.
+    ignores=frozenset({"DECID", "SET_ICON_TITLE", "OSC_SPECIAL_COLOR_ENABLE"}),
+    version="VTE(8400)",
+    window_ops=frozenset({1, 2, 4, 8, 11, 13, 14, 18, 19, 20, 21, 22, 23, 24}),
+    dynamic_colours=frozenset({10, 11, 12, 17, 19}),
     color_depth="truecolor",
     keymap=XTERM_KEYMAP,
     reflows=True,
@@ -965,7 +1072,16 @@ KITTY = Model(
     keymap=XTERM_KEYMAP,
     control_capabilities=EDITING
     | {KITTY_KEYBOARD, KITTY_POINTER_SHAPES, KITTY_NOTIFICATIONS, KITTY_TEXT_SIZING}
-    | {KITTY_COLOURS, KITTY_SCROLLBACK, SYNC_UPDATE_DCS, KITTY_TERMINFO},
+    | {KITTY_COLOURS, KITTY_SCROLLBACK, SYNC_UPDATE_DCS, KITTY_TERMINFO}
+    | {ECMA_CURSOR, ECMA_RELATIVE, ECMA_TABS, ECMA_SCROLL, ECMA_REPEAT, DEC_CURSOR_STYLE, DEC_SELECTIVE_ERASE}
+    | {DEC_RECTANGLE_ATTRIBUTES, DEC_MODE_REPORTS, DEC_SETTING_REPORTS, XTERM_SAVE_MODES, XTERM_COLOUR_STACK}
+    | {XTERM_TITLES, XTERM_COLOUR_TABLE, XTERM_POINTER_SHAPE, XTERM_CLIPBOARD, SHELL_CWD, HYPERLINKS}
+    | {NOTIFICATIONS, CONEMU_PROGRESS, SEMANTIC_PROMPTS},
+    # No ESC Z, icon title or DECRARA (vt-parser.c, 0.40).
+    ignores=frozenset({"DECID", "SET_ICON_TITLE", "DECRARA"}),
+    version="kitty(0.40.0)",
+    window_ops=frozenset({14, 16, 18, 22, 23}),
+    dynamic_colours=frozenset({10, 11, 12, 17, 19}),
     reflows=True,
     modes=Repertoire(
         KITTY_MODES, power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE, GRAPHEME_CLUSTERING})

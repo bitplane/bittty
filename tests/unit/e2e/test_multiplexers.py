@@ -53,8 +53,9 @@ def _title(recorder):
         (TMUX, E + "]2;abc\x18xyz", "abc", ["xyz", "", ""]),
         (TMUX, E + "]2;abc\x1axyz", "abc", ["xyz", "", ""]),
         (TMUX, E + "]2;abc" + E + "Dxyz", "abc", ["", "xyz", ""]),  # and the ESC begins the next
-        (TMUX, E + "kname\x07more" + ST + "after", "namemore", ["after", "", ""]),
-        (TMUX, E + "kname\x18after", "name", ["after", "", ""]),
+        # Its ESC k is a string too, but allow-rename is off: the name goes nowhere.
+        (TMUX, E + "kname\x07more" + ST + "after", None, ["after", "", ""]),
+        (TMUX, E + "kname\x18after", None, ["after", "", ""]),
         (TMUX, E + "!global msg" + ST + "after", None, ["lobal msgafter", "", ""]),  # no string: ESC ! g
     ],
 )
@@ -103,7 +104,8 @@ def test_mode_34_reset_makes_the_cursor_very_visible(model):
     assert recorder.of(CursorBlinkChanged) == [CursorBlinkChanged(True), CursorBlinkChanged(False)]
 
 
-def test_tmux_turns_modify_other_keys_off():
-    board, wire, _ = _run(TMUX, E + "[>4;2m" + E + "[>4n")
+def test_tmux_never_turns_modify_other_keys_on():
+    """extended-keys is off by default, and input.c then drops XTMODKEYS."""
+    board, wire, _ = _run(TMUX, E + "[>4;2m")
     board.display.input_key(KeyEvent("a", KeyModifiers.CTRL))
     assert wire.data == ["\x01"]

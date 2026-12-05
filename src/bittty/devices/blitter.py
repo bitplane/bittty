@@ -116,6 +116,7 @@ class Blitter(Device):
         self.fresh_lines = FRESH_LINE in board.model.provides
         self.handlers = {
             "MARK": lambda op: self.mark(*op.args),
+            "VSCODE_MARK": lambda op: self.mark(*op.args),
             "DECSLRM": self.apply_left_right_margins,
             "DECSCPP": lambda op: self.board.set_page_columns(op.args[0]),
             "ED": lambda op: self.clear_screen(op.args[0]),

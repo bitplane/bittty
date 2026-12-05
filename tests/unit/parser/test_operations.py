@@ -122,7 +122,7 @@ def test_parser_emits_style_and_query_operations(board):
         Operation("DA1", (0,), "\x1b[c"),
         Operation("DA2", (0,), "\x1b[>0c"),
         Operation("DECRQM", (25, True), "\x1b[?25$p"),
-        Operation("DECRQM", (4, False), "\x1b[4$p"),
+        Operation("DECRQM_ANSI", (4, False), "\x1b[4$p"),
     ]
 
 

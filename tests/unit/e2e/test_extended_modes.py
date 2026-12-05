@@ -217,30 +217,16 @@ def test_destination_caps_cannot_add_grapheme_mode_to_old_model():
     board, parser, transport = _term(VT220)
     board.set_caps(TerminalCaps(grapheme_mode="set"))
 
-    parser.feed("\x1b[?2027$p")
-
-    assert transport.data[-1] == "\x1b[?2027;0$y"
+    assert board.modes.mode_status(True, 2027) == 0  # the VT220 has no DECRQM to ask with
 
 
 def test_vt220_reports_xterm_era_modes_as_unrecognised():
-    _, parser, transport = _term(VT220)
-    parser.feed("\x1b[?18$p\x1b[?19$p")
-    assert transport.data[-2:] == ["\x1b[?18;2$y", "\x1b[?19;2$y"]
-    parser.feed("\x1b[?42$p")
-    assert transport.data[-1] == "\x1b[?42;2$y"
-    for mode in (45, 95, 1005, 1007, 1015, 1034, 1035, 1036, 1037, 1039, 1045):
-        parser.feed(f"\x1b[?{mode}$p")
-        assert transport.data[-1] == f"\x1b[?{mode};0$y"
-    parser.feed("\x1b[?5$p")
-    assert transport.data[-1] == "\x1b[?5;2$y"
-    parser.feed("\x1b[?12$p")
-    assert transport.data[-1] == "\x1b[?12;0$y"
-    parser.feed("\x1b[?1046$p")
-    assert transport.data[-1] == "\x1b[?1046;0$y"
-    parser.feed("\x1b[?2027$p")
-    assert transport.data[-1] == "\x1b[?2027;0$y"
-    parser.feed("\x1b[?8840$p")
-    assert transport.data[-1] == "\x1b[?8840;0$y"
+    """Its repertoire, which a VT220 has no DECRQM to report: 2 known and reset, 0 unknown."""
+    board, _, _ = _term(VT220)
+    known = (5, 18, 19, 42)
+    unknown = (12, 45, 95, 1005, 1007, 1015, 1034, 1035, 1036, 1037, 1039, 1045, 1046, 2027, 8840)
+    assert {board.modes.mode_status(True, mode) for mode in known} == {2}
+    assert {board.modes.mode_status(True, mode) for mode in unknown} == {0}
 
 
 def test_ambiguous_width_mode_reports_its_state():

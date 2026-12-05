@@ -36,10 +36,15 @@ def test_the_linux_blank_timeout_is_the_same_register():
     assert board.console.blank_timeout == 10
 
 
-@pytest.mark.parametrize(("model", "mode", "attr"), [(VT510, 106, "overscan"), (VT100, 9, "interlace")])
-def test_display_modes(model, mode, attr):
-    board, replies = _run(f"\x1b[?{mode}$p\x1b[?{mode}h\x1b[?{mode}$p", model)
-    assert replies == [f"\x1b[?{mode};2$y", f"\x1b[?{mode};1$y"] and getattr(board.modes, attr)
+def test_overscan():
+    board, replies = _run("\x1b[?106$p\x1b[?106h\x1b[?106$p", VT510)
+    assert replies == ["\x1b[?106;2$y", "\x1b[?106;1$y"] and board.modes.overscan
+
+
+def test_interlace():
+    """The VT100's: it has no DECRQM to ask with."""
+    board, _ = _run("\x1b[?9h", VT100)
+    assert board.modes.interlace
 
 
 def test_xterm_nine_is_still_its_mouse():

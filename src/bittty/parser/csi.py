@@ -192,7 +192,7 @@ CSI_CONTROLS = {
     ("#", "|"): ("XTREPORTSGR", listed),  # report the rendition common to a rectangle
     ("#", "}"): ("XTPOPSGR", listed),  # pop SGR attributes
     # --- $ intermediate ---
-    ("$", "p"): ("DECRQM", lambda params: (param(params, 0, 0), False)),  # Request ANSI Mode
+    ("$", "p"): ("DECRQM_ANSI", lambda params: (param(params, 0, 0), False)),  # Request ANSI Mode
     ("?$", "p"): ("DECRQM", lambda params: (param(params, 0, 0), True)),  # Request DEC Private Mode
     ("$", "r"): ("DECCARA", listed),  # Change Attributes in Rectangular Area
     ("$", "s"): ("DECSPRTT", listed),  # Select Printer Type

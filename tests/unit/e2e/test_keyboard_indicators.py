@@ -46,7 +46,7 @@ def test_a_terminal_without_leds_recognises_nothing_and_never_speaks():
     board, parser, transport, recorder = _term(model=LINUX)
     parser.feed("\x1b[1q\x1b[?108h\x1b[?108$p")
     assert "DECLL" not in board.registry
-    assert transport.data == ["\x1b[?108;0$y"]
+    assert transport.data == []
     assert _lights(recorder) == []
 
 

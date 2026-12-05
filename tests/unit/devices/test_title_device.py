@@ -32,12 +32,13 @@ def test_title_device_handles_title_operations():
     assert (title.title, title.icon_title) == ("Window", "Icon")
 
 
-@pytest.mark.parametrize("model", [SCREEN, TMUX])
-def test_screen_and_tmux_take_a_title_between_esc_k_and_st(model):
-    """screen's ESC k title ESC \\ (oh-my-zsh and byobu send it when TERM is screen or tmux)."""
+@pytest.mark.parametrize(("model", "title"), [(SCREEN, "vim"), (TMUX, "Terminal")])
+def test_screen_and_tmux_take_a_title_between_esc_k_and_st(model, title):
+    """screen's ESC k title ESC \\ (oh-my-zsh and byobu send it when TERM is screen or tmux). tmux
+    reads it too, but names nothing while allow-rename is off, as it is by default."""
     board = Board(width=20, height=5, model=model)
     board.parser.feed("\x1bkvim\x1b\\x")
-    assert board.title.title == "vim"
+    assert board.title.title == title
     assert board.blitter.current_page.get_line_text(0).rstrip() == "x"
 
 

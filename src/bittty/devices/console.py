@@ -126,12 +126,13 @@ class ConsoleDevice(Device):
         self.handlers = {
             "C0_BEL": lambda op: self.bell(),
             "C0_ENQ": lambda op: self.send_answerback(),
-            "XTWINOPS": self.handle_window_op,
             "OSC_CLIPBOARD": self.handle_clipboard,
             "OSC_CWD": self.handle_cwd,
             "OSC_POINTER_SHAPE": self.handle_pointer_shape,
             "OSC_FONT": self.handle_font,
         }
+        if board.model.window_ops:
+            self.handlers["XTWINOPS"] = self.handle_window_op
         if KITTY_POINTER_SHAPES in board.model.provides:
             self.handlers["OSC_POINTER_SHAPE"] = self.kitty_pointer_shape
         if KONSOLE_CURSOR in board.model.provides:
@@ -358,6 +359,8 @@ class ConsoleDevice(Device):
 
         op = param(params, 0, 0)
         board = self.board
+        if min(op, 24) not in board.model.window_ops:
+            return
         if op == 1:  # de-iconify
             self.window_iconified = False
             self._present_window_state()
