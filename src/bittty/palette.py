@@ -139,6 +139,7 @@ ROLES: dict[str, str | None] = {
     "italic": None,
     "cursor_text": "background",
     "link": "foreground",
+    "border": "background",  # urxvt's, round the text (OSC 708)
 }
 SPECIAL_ROLES = ("bold", "underline", "blink", "reverse", "italic")  # OSC 5 and 6's 0 to 4
 # kitty's indexed colour images (f=8, f=16): 248 to 255 are these roles, the rest the table.

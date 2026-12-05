@@ -7,8 +7,8 @@ import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from ..operations import Operation
-from ..options import KITTY_COLOURS
+from ..operations import Operation, atoi
+from ..options import KITTY_COLOURS, URXVT_CONTROLS
 from ..palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb, parse_color_spec
 from ..parser.osc import DYNAMIC_COLORS
 from .modes import CONTOUR_PALETTE_UPDATES
@@ -18,10 +18,8 @@ if TYPE_CHECKING:
     from .board import Board
 
 
-def _atoi(text: str) -> int:
-    """C's atoi: the number its text starts with, after spaces and a sign; 0 when there is none."""
-    match = re.match(r"\s*([+-]?[0-9]+)", text)
-    return int(match[1]) if match else 0
+# urxvt's colours by OSC number (rxvt.h): italic's, bold's, underline's, and the border's.
+_URXVT_COLOURS = {704: "italic", 706: "bold", 707: "underline", 708: "border"}
 
 
 class PaletteDevice(Device):
@@ -44,6 +42,14 @@ class PaletteDevice(Device):
         # so chromes can key colour-conversion caches on it and invalidate cheaply.
         self.generation = 0
         self._painted: list[RGB] | None = None  # the table images of entries were last painted from
+        self._urxvt = URXVT_CONTROLS in board.model.provides
+        # The special colours that draw text with an attribute, the first that applies. xterm's
+        # (xterm.h, MapToColorMode) draw text with no colours of its own, while enabled (OSC 6);
+        # urxvt's (screen.C, scr_refresh) text in the default foreground on any background, once set.
+        self.attribute_colours = (
+            ("bold", "italic", "underline") if self._urxvt else ("blink", "bold", "underline", "italic")
+        )
+        self.attribute_on_any_background = self._urxvt
         self.reset()
         self.handlers = {
             # OSC 4 ; n ; spec [; n ; spec ...]: set or (spec == '?') query colours, the table's and
@@ -63,6 +69,8 @@ class PaletteDevice(Device):
         if board.model.dynamic_colours:
             self.handlers["OSC_DYNAMIC_COLOR"] = self.dynamic_colors
             self.handlers["OSC_RESET_DYNAMIC_COLOR"] = lambda op: self.reset_dynamic_color(op.args[0])
+        if self._urxvt:
+            self.handlers["URXVT_COLOR"] = self.urxvt_colour
         if KITTY_COLOURS in board.model.provides:
             self.handlers["OSC_KITTY_COLOURS"] = lambda op: self.kitty_colours(op.args[0])
         if CONTOUR_PALETTE_UPDATES in board.model.settable_modes:
@@ -138,6 +146,8 @@ class PaletteDevice(Device):
         self.roles |= {"foreground": defaults.foreground, "background": defaults.background}
         self.roles |= {"cursor": defaults.cursor, "bold": defaults.bold}
         self.enabled = {role: False for role in SPECIAL_ROLES} | {"bold": defaults.bold is not None}  # OSC 6
+        if self._urxvt:  # its border is the background as it was set at start (init.C)
+            self.roles["border"] = self.colour("background")
         # XTPUSHCOLORS / XTPOPCOLORS: xterm's ten slots, how deep the stack in them is, and the deepest it has been
         self.slots: list[tuple[list[RGB], dict] | None] = [None] * 10
         self.depth = self.deepest = 0
@@ -209,7 +219,7 @@ class PaletteDevice(Device):
         read, ends them."""
         fields = operation.args[0].split(";")
         for field, spec in zip(fields[::2], fields[1::2]):
-            number = _atoi(field)  # as xterm reads it: OSC 4 ; x ; spec sets entry 0
+            number = atoi(field)  # as xterm reads it: OSC 4 ; x ; spec sets entry 0
             if not 0 <= number < self._COLOURS - first:
                 return
             if spec == "?":
@@ -235,6 +245,27 @@ class PaletteDevice(Device):
         for number in numbers:
             if number < self._COLOURS:
                 self._reset(number)
+
+    def urxvt_colour(self, operation: Operation) -> None:
+        """OSC 704, 706, 707 and 708, urxvt's italic, bold, underline and border colours
+        (process_color_seq, set_window_color). A spec sets one, which draws its text from then on
+        (attribute_colours); a number up to 15 sets it to that colour as it is now. ? asks: one
+        never set answers with the zeroed pixel, which is not opaque, so as rgba. Not done: a spec
+        urxvt cannot read marks the colour set and leaves its pixel, black if it had none."""
+        number, spec = operation.args
+        role = _URXVT_COLOURS[number]
+        if spec == "?":
+            rgb = self.colour(role)
+            self.board.answer_osc(
+                operation, f"{number};" + ("rgba:0000/0000/0000/0000" if rgb is None else format_rgb(rgb))
+            )
+            return
+        alias = re.match(r"[0-9]+", spec)
+        rgb = self.colors[int(alias[0])] if alias and int(alias[0]) <= 15 else parse_color_spec(spec)
+        if rgb is not None:
+            self.roles[role] = rgb
+            if role in self.enabled:
+                self.enabled[role] = True
 
     def special_color_enable(self, operation: Operation) -> None:
         """OSC 6 — which ; value pairs, each enabling (not 0) or disabling a special colour.

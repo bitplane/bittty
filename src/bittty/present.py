@@ -123,9 +123,11 @@ class PointerShapeChanged:
 
 @dataclass(frozen=True)
 class FontChanged:
-    """The font was set (OSC 50)."""
+    """A font was set (OSC 50): the text's, or urxvt's for bold, italic or bold italic text (OSC 711
+    to 713). style is normal, bold, italic or bold italic."""
 
     font: str
+    style: str = "normal"
 
 
 @dataclass(frozen=True)
@@ -346,6 +348,14 @@ class ScrollbackCleared:
 
 
 @dataclass(frozen=True)
+class ViewScrollRequest:
+    """The child asked for the view to move rows down over the saved lines, negative back into
+    them (urxvt's OSC 720 and 721)."""
+
+    rows: int
+
+
+@dataclass(frozen=True)
 class ChildExited:
     """The host side ended: the child exited (returncode), or the line dropped (None)."""
 
@@ -356,6 +366,7 @@ PresentEvent = (
     ScreenChanged
     | RowsScrolledOff
     | ScrollbackCleared
+    | ViewScrollRequest
     | ChildExited
     | Bell
     | TitleChanged

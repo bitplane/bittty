@@ -59,26 +59,21 @@ def reduce_cells(cells: Sequence[Cell], depth: str) -> list[Cell]:
     return [(reduce_style(style, depth), char) for style, char in cells]
 
 
-# xterm's special colours draw text that has no colours of its own, the first that applies
-# (xterm.h, MapToColorMode): blink's, bold's, underline's, then italic's.
-_ATTRIBUTE_COLOURS = ("blink", "bold", "underline", "italic")
-
-
 def in_palette(
     style: Style, palette: PaletteDevice, partnered: bool = False, reverse_screen: bool = False, blinks: bool = False
 ) -> Style:
     """A style with its colours as the palette draws them, in RGB.
 
     Text with no colours of its own is drawn in the roles: the foreground, or an attribute's
-    special colour where it is enabled, on the background, which a reversed screen (DECSCNM)
-    swaps. `partnered` draws each entry's partner (see `PaletteDevice.partners`), for
+    special colour where it is enabled (PaletteDevice.attribute_colours), on the background, which
+    a reversed screen (DECSCNM) swaps. `partnered` draws each entry's partner (see `PaletteDevice.partners`), for
     blinking text's other phase and the cursor. `blinks` says the chrome blinks the text
     itself, so the venue must not. Not yet done: xterm's reverse colour (OSC 5 ; 3, colorRV),
     which it draws as reversed text's background.
     """
     fg, bg = palette.resolve(style.fg, partnered), palette.resolve(style.bg, partnered)
-    if fg is None and bg is None:
-        for role in _ATTRIBUTE_COLOURS:
+    if fg is None and (bg is None or palette.attribute_on_any_background):
+        for role in palette.attribute_colours:
             if (
                 getattr(style, role)
                 and palette.enabled[role]

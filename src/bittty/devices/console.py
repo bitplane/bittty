@@ -24,7 +24,7 @@ from ..options import (
     SCREEN_CONTROLS,
     XTERM_EXTRAS,
 )
-from ..operations import param
+from ..operations import Operation, atoi, param
 from ..present import (
     AppIdChanged,
     Bell,
@@ -33,6 +33,8 @@ from ..present import (
     CwdChanged,
     FontChanged,
     PointerShapeChanged,
+    ScrollbackCleared,
+    ViewScrollRequest,
     WindowRequest,
     WindowStateChanged,
     XPropertyChanged,
@@ -41,7 +43,6 @@ from .base import Device
 from .modes import tell_crt
 
 if TYPE_CHECKING:
-    from ..operations import Operation
     from .board import Board
 
 # The linux console's power-on tone and cursor blink (vt.c).
@@ -89,6 +90,7 @@ _POINTERS = {name: name for name in _CSS_POINTERS} | {
 _POINTER_SETTINGS = {"__default__": "text", "__grabbed__": "default"}
 _POINTER_STACK = 16  # kitty keeps 16 shapes for each screen, dropping the oldest
 
+_URXVT_FONTS = ("normal", "bold", "italic", "bold italic")  # OSC 710 to 713
 # Konsole's OSC 50 cursor shapes (Enum::CursorShapeEnum): block, I-beam, underline; as DECSCUSR's blinking style.
 _KONSOLE_CURSORS = {"0": 1, "1": 5, "2": 3}
 
@@ -137,6 +139,10 @@ class ConsoleDevice(Device):
             self.handlers["OSC_POINTER_SHAPE"] = self.kitty_pointer_shape
         if KONSOLE_CURSOR in board.model.provides:
             self.handlers["OSC_FONT"] = self.konsole_profile
+        if URXVT_CONTROLS in board.model.provides:  # OSC 50 is its 710
+            self.handlers["OSC_FONT"] = lambda op: self.urxvt_font(Operation("URXVT_FONT", (50, *op.args), op.raw))
+            self.handlers["URXVT_FONT"] = self.urxvt_font
+            self.handlers["URXVT_VIEW"] = self.urxvt_view
         self.volumes = board.model.bell_volumes
         if self.volumes:
             self.handlers["DECSWBV"] = lambda op: self.set_bell_volume("warning_bell_volume", op.args[0])
@@ -336,6 +342,29 @@ class ConsoleDevice(Device):
         else:
             self.font = data
             self.board.present(FontChanged(data))
+
+    def urxvt_font(self, operation: Operation) -> None:
+        """OSC 710 to 713, urxvt's fonts (URxvt_font): the text's, then bold, italic and bold italic
+        text's. ? asks, and is answered with the number asked by and no name: only with its insecure
+        option, off by default, would it say."""
+        number, data = operation.args
+        if data == "?":
+            self.board.answer_osc(operation, f"{number};")
+            return
+        style = _URXVT_FONTS[max(number - 710, 0)]
+        if style == "normal":
+            self.font = data
+        self.board.present(FontChanged(data, style))
+
+    def urxvt_view(self, operation: Operation) -> None:
+        """OSC 720 ; n and 721 ; n, urxvt's: the view n lines up into the saved lines, or down; a
+        number of none (atoi's 0) erases the saved lines (scr_page, scr_erase_savelines)."""
+        number, data = operation.args
+        lines = atoi(data)
+        if lines:
+            self.board.present(ViewScrollRequest(-lines if number == 720 else lines))
+        elif self.board.display.keeps_scrollback:
+            self.board.present(ScrollbackCleared())
 
     def handle_clipboard(self, operation: Operation) -> None:
         """OSC 52 — set the clipboard, or answer a query with its current contents."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -41,6 +42,13 @@ def param(params, index=0, default=None):
 def param_count(params, index=0):
     """A count or selector parameter: missing, empty or zero means one (xterm)."""
     return param(params, index) or 1
+
+
+def atoi(text: str) -> int:
+    """C's atoi, as terminals read a number from a string's text: the number it starts with, after
+    spaces and a sign; 0 when there is none."""
+    match = re.match(r"\s*([+-]?[0-9]+)", text)
+    return int(match[1]) if match else 0
 
 
 class OperationSink(Protocol):

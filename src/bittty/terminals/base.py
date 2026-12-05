@@ -33,6 +33,7 @@ from ..present import (
     CwdChanged,
     TermpropChanged,
     UserVarChanged,
+    ViewScrollRequest,
     FontChanged,
     GraphemeClusteringChanged,
     AppIdChanged,
@@ -187,6 +188,10 @@ class Terminal:
         self.scrollback.clear()
         self.view_top, self._seen_page = None, None
 
+    def on_view_scroll(self, rows: int) -> None:
+        """The child moves the view: this terminal's own, over its scrollback."""
+        self.scroll_view(rows)
+
     def on_child_exited(self, returncode: int | None) -> None: ...
     def on_bell(self) -> None: ...
     def on_title(self, title: str, icon_title: str) -> None: ...
@@ -204,7 +209,7 @@ class Terminal:
         """A shell marked a cell; video keeps the mark (Video.marks), so this is for acting at once."""
 
     def on_pointer(self, shape: str) -> None: ...
-    def on_font(self, font: str) -> None: ...
+    def on_font(self, font: str, style: str) -> None: ...
     def on_cwd(self, cwd: str) -> None: ...
     def on_user_var(self, name: str, value: str) -> None: ...
     def on_termprop(self, name: str, value: str | int | tuple[int, int, int] | None) -> None: ...
@@ -236,6 +241,7 @@ _DISPATCH = {
     ScreenChanged: lambda d, e: d.on_screen_changed(),
     RowsScrolledOff: lambda d, e: d.on_rows_scrolled_off(e.lines),
     ScrollbackCleared: lambda d, e: d.on_scrollback_cleared(),
+    ViewScrollRequest: lambda d, e: d.on_view_scroll(e.rows),
     ChildExited: lambda d, e: d.on_child_exited(e.returncode),
     Bell: lambda d, e: d.on_bell(),
     TitleChanged: lambda d, e: d.on_title(e.title, e.icon_title),
@@ -246,7 +252,7 @@ _DISPATCH = {
     FileReceived: lambda d, e: d.on_file(e.name, e.data),
     MarkPlaced: lambda d, e: d.on_mark(e.mark, e.row, e.column),
     PointerShapeChanged: lambda d, e: d.on_pointer(e.shape),
-    FontChanged: lambda d, e: d.on_font(e.font),
+    FontChanged: lambda d, e: d.on_font(e.font, e.style),
     CwdChanged: lambda d, e: d.on_cwd(e.cwd),
     UserVarChanged: lambda d, e: d.on_user_var(e.name, e.value),
     TermpropChanged: lambda d, e: d.on_termprop(e.name, e.value),

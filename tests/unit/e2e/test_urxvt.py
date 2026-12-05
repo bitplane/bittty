@@ -4,8 +4,12 @@ import pytest
 
 from bittty import Board, KeyEvent, MemoryConnection, MouseButton, MouseEvent
 from bittty.model import URXVT, XTERM
-from bittty.present import TitleChanged
+from bittty.palette import format_rgb
+from bittty.present import FontChanged, ScrollbackCleared, TitleChanged, ViewScrollRequest
 from bittty.style import Color, Style
+from bittty.terminals import Terminal
+from bittty.terminals.colors import in_palette
+from bittty.terminals.scrollback import MemoryScrollback
 from tests.unit.helpers import Recorder
 
 E = "\x1b"
@@ -186,3 +190,130 @@ def test_sgr_is_process_sgr_modes(sgr, style):
 def test_osc_702_ends_with_an_8_bit_st_as_a_byte():
     _, wire, _ = _run(E + "]702;?\x9c")
     assert wire.data == [b"\x1b]702;rxvt-unicode;urxvt;9;3\x9c"]
+
+
+# --- OSC 704, 706, 707 and 708: the italic, bold, underline and border colours --- #
+
+
+def test_an_unset_colour_answers_nothing_opaque():
+    """process_color_seq: the pixel of a colour never set is the zeroed one, and an Xft colour not
+    opaque answers as rgba."""
+    _, wire, _ = _run(E + "]706;?\x07")
+    assert wire.data == [E + "]706;rgba:0000/0000/0000/0000\x07"]
+
+
+def test_a_colour_set_answers_as_rgb_ending_as_asked():
+    _, wire, _ = _run(E + "]706;#ff8000\x07" + E + "]706;?" + E + "\\")
+    assert wire.data == [E + "]706;rgb:ffff/8080/0000" + E]
+
+
+def test_the_border_is_the_background_until_set():
+    board, wire, _ = _run(E + "]708;?\x07")
+    background = board.palette.colour("background")
+    assert wire.data == [E + f"]708;{format_rgb(background)}\x07"]
+
+
+def test_a_number_up_to_15_is_that_colour_as_it_is_now():
+    """set_window_color: 0-7 and 8-15 alias the colour's own setting, which a later OSC 4 leaves be."""
+    board, wire, _ = _run(E + "]704;9\x07")
+    nine = board.palette.colors[9]
+    board.feed_host_data((E + "]4;9;#010203\x07" + E + "]704;?\x07").encode())
+    assert wire.data == [E + f"]704;{format_rgb(nine)}\x07"]
+
+
+def test_an_empty_colour_changes_nothing():
+    _, wire, _ = _run(E + "]707;#ffffff\x07" + E + "]707;\x07" + E + "]707;?\x07")
+    assert wire.data == [E + "]707;rgb:ffff/ffff/ffff\x07"]
+
+
+@pytest.mark.parametrize(
+    ("sgr", "colour"),
+    [
+        ("1", "bold"),
+        ("1;44", "bold"),  # whatever the background: only the foreground has to be the default
+        ("1;3", "bold"),  # bold's first, then italic's, then underline's
+        ("3;4", "italic"),
+        ("4", "underline"),
+        ("5", None),  # no colour for blink
+        ("1;31", None),  # a foreground of its own
+    ],
+)
+def test_text_with_the_default_foreground_is_drawn_in_its_attributes_colour(sgr, colour):
+    """scr_refresh: once set, a colour draws bold, italic or underlined text whose foreground is
+    the default; xterm's needs OSC 6, and no background of its own either."""
+    colours = {"bold": (1, 0, 0), "italic": (0, 1, 0), "underline": (0, 0, 1)}
+    board, _, _ = _run("".join(f"{E}]{n};#{bytes(colours[role]).hex()}\x07" for n, role in _ROLES.items()))
+    style = _ink(board, E + f"[{sgr}m")
+    drawn = in_palette(style, board.palette).fg
+    expected = colours[colour] if colour else in_palette(Style(fg=style.fg), board.palette).fg.value
+    assert drawn == Color("rgb", expected)
+
+
+_ROLES = {706: "bold", 704: "italic", 707: "underline"}
+
+
+def test_an_attribute_without_its_colour_is_drawn_as_the_next_that_has_one():
+    board, _, _ = _run(E + "]707;#0000ff\x07")
+    assert in_palette(_ink(board, E + "[3;4m"), board.palette).fg == Color("rgb", (0, 0, 255))
+
+
+# --- OSC 710 to 713: the fonts, OSC 50 being 710 --- #
+
+
+@pytest.mark.parametrize(
+    ("number", "style"), [(50, "normal"), (710, "normal"), (711, "bold"), (712, "italic"), (713, "bold italic")]
+)
+def test_each_font_is_set_and_its_name_kept_secret(number, style):
+    """URxvt_font: a query answers the name only with insecure on; empty, with the number asked by."""
+    _, wire, recorder = _run(E + f"]{number};xft:Mono\x07" + E + f"]{number};?\x07")
+    assert recorder.of(FontChanged) == [FontChanged("xft:Mono", style)]
+    assert wire.data == [E + f"]{number};\x07"]
+
+
+# --- OSC 720 and 721: the view up and down, and 0 erasing the saved lines --- #
+
+
+@pytest.mark.parametrize(
+    ("command", "rows"),
+    [("720;5", -5), ("721;3", 3), ("720; -2", 2), ("721;4x", 4)],  # atoi's
+)
+def test_the_view_moves(command, rows):
+    _, _, recorder = _run(E + f"]{command}\x07")
+    assert recorder.of(ViewScrollRequest) == [ViewScrollRequest(rows)]
+
+
+@pytest.mark.parametrize("command", ["720;0", "721;", "720;x"])
+def test_no_lines_erase_the_saved_lines(command):
+    board = Board(width=20, height=6, model=URXVT)
+    board.host.attach(MemoryConnection())
+    recorder = Recorder(keeps_scrollback=True)
+    board.display.attach(recorder)
+    board.feed_host_data((E + f"]{command}\x07").encode())
+    assert recorder.of(ScrollbackCleared) == [ScrollbackCleared()]
+    assert recorder.of(ViewScrollRequest) == []
+
+
+def test_a_terminal_moves_its_view_back_into_history():
+    board = Board(width=10, height=3, model=URXVT)
+    board.host.attach(MemoryConnection())
+    terminal = Terminal(board, MemoryScrollback())
+    terminal.attach()
+    board.feed_host_data(b"1\r\n2\r\n3\r\n4\r\n5\r\n6" + (E + "]720;2\x07").encode())
+    assert terminal.view_offset() == 2
+    board.feed_host_data((E + "]721;1\x07").encode())
+    assert terminal.view_offset() == 1
+
+
+def test_osc_4_answers_end_as_urxvts_do():
+    _, wire, _ = _run(E + "]4;1;?" + E + "\\")
+    assert wire.data[0].endswith("0000" + E)
+
+
+def test_xterm_has_none_of_them():
+    _, wire, recorder = _run(E + "]706;?\x07" + E + "]711;?\x07" + E + "]720;5\x07", model=XTERM)
+    assert wire.data == [] and recorder.of(ViewScrollRequest) == [] and recorder.of(FontChanged) == []
+
+
+def test_erasing_the_saved_lines_leaves_a_wrap_pending():
+    board, _, _ = _run("x" * 20 + E + "]720;0\x07" + "y")
+    assert (_row(board, 0), _row(board, 1)) == ("x" * 20, "y")

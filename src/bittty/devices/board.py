@@ -18,7 +18,7 @@ from ..caps import TerminalCaps
 from ..connections import Connection, DisplayPort, HostPort, StreamConnection
 from ..model import DEFAULT, Model
 from ..operations import Operation, StringReceiver
-from ..options import CONTROLS, LINUX_CHARSETS
+from ..options import CONTROLS, LINUX_CHARSETS, URXVT_CONTROLS
 from ..parser import Parser
 from ..present import ChildExited, PresentEvent, ScreenChanged
 from ..pty import UnixPTY, WindowsPTY
@@ -216,7 +216,12 @@ class Board:
 
     def answer_osc(self, request: Operation, body: str) -> None:
         """Answer an OSC request with OSC body, ended with BEL if the request was and the model
-        answers so, else with ST."""
+        answers so, else with ST. urxvt ends it with the request's last character, the ESC alone of
+        an ESC \\ (get_to_st), and \\234 as a byte whatever the locale."""
+        if URXVT_CONTROLS in self.model.provides:
+            end = {constants.BEL: constants.BEL, "\x9c": b"\x9c"}.get(request.raw[-1], constants.ESC)
+            self.host.transmit(f"\x1b]{body}", end, flush=True)
+            return
         bel = self.model.osc_answer_ends_as_asked and request.raw.endswith(constants.BEL)
         self.reply(f"\x1b]{body}" + (constants.BEL if bel else _ST))
 

@@ -220,6 +220,10 @@ OSC_COMMANDS = {
     555: ("OSC_FLASH", text),  # foot: flash the window
     666: ("VTE_TERMPROP", text),  # name=value ; name! ; name ; prefix. ; name? — VTE's termprops
     702: ("URXVT_VERSION", text),  # ? — urxvt's name and version
+    # urxvt's: the italic, bold, underline and border colours; the fonts, 710 being OSC 50; the view
+    **{number: ("URXVT_COLOR", _numbered(number)) for number in (704, 706, 707, 708)},
+    **{number: ("URXVT_FONT", _numbered(number)) for number in (710, 711, 712, 713)},
+    **{number: ("URXVT_VIEW", _numbered(number)) for number in (720, 721)},
     104: ("OSC_RESET_PALETTE", text),  # [n ; ...] — reset the listed palette entries, or all
     105: ("OSC_RESET_SPECIAL_COLOR", text),
     106: ("OSC_SPECIAL_COLOR_ENABLE", text),  # xterm's other number for OSC 6
