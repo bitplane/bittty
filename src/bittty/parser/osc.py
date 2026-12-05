@@ -69,11 +69,8 @@ def osc_9(data: str) -> tuple[str, tuple] | None:
     if conemu is None:
         return ("OSC_NOTIFY", (data, ""))
     command, rest = conemu[1], data[conemu.end() :]
-    if command == "4":
-        fields = rest.split(";")
-        if not all(field.isascii() and field.isdigit() for field in fields):
-            return None  # kitty: a malformed progress report is ignored
-        return ("CONEMU_PROGRESS", tuple(map(int, fields)))
+    if command == "4":  # its fields as sent, which terminals read differently
+        return ("CONEMU_PROGRESS", tuple(rest.split(";")) if conemu[0].endswith(";") else ())
     if command == "9":
         uri = path_uri(rest)
         return None if uri is None else ("OSC_CWD", (uri,))
@@ -221,6 +218,7 @@ OSC_COMMANDS = {
     99: ("OSC_KITTY_NOTIFY", text),  # metadata ; payload: kitty's notifications
     176: ("OSC_APP_ID", text),  # foot: the window's Wayland app-id
     555: ("OSC_FLASH", text),  # foot: flash the window
+    666: ("VTE_TERMPROP", text),  # name=value ; name! ; name ; prefix. ; name? — VTE's termprops
     702: ("URXVT_VERSION", text),  # ? — urxvt's name and version
     104: ("OSC_RESET_PALETTE", text),  # [n ; ...] — reset the listed palette entries, or all
     105: ("OSC_RESET_SPECIAL_COLOR", text),

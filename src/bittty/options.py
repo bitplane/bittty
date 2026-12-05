@@ -143,6 +143,9 @@ TMUX_CONTROLS = "tmux.controls"
 # VTE's own (vteseq.cc, 0.84): DECRQCRA's checksum always 0000, DECRQPSR's report always an error,
 # and CSI ? 15 n answered for no printer.
 VTE_CONTROLS = "vte.controls"
+# VTE's termprops (OSC 666, termpropsregistry.cc): properties of the terminal a program sets, resets
+# and signals, its OSC 9 ; 4 progress among them.
+VTE_TERMPROPS = "vte.termprops"
 
 CONTROLS: dict[str, frozenset[str]] = {
     ECMA_CURSOR: frozenset({"CNL", "CPL", "CHA", "HPA", "VPA"}),
@@ -191,6 +194,7 @@ CONTROLS: dict[str, frozenset[str]] = {
     VSCODE_MARKS: frozenset({"VSCODE_MARK"}),
     LINUX_PALETTE: frozenset({"LINUX_PALETTE_SET", "LINUX_PALETTE_RESET"}),
     VTE_CONTROLS: frozenset({"DECRQCRA", "DECRQPSR"}),
+    VTE_TERMPROPS: frozenset({"VTE_TERMPROP"}),
 }
 
 # The DEC generations, each with its predecessor's.

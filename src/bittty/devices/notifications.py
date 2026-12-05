@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from ..base64_stream import Base64Stream
-from ..options import KITTY_NOTIFICATIONS
+from ..options import KITTY_NOTIFICATIONS, VTE_TERMPROPS
 from ..present import Notification, NotificationClosed, ProgressChanged
 from .base import Device
 
@@ -125,8 +125,9 @@ class NotificationDevice(Device):
         self.progress = ("none", 0)
         self.handlers = {
             "OSC_NOTIFY": lambda op: self.show(Notification(*op.args)),
-            "CONEMU_PROGRESS": lambda op: self.update_progress(*op.args[:2]),
         }
+        if VTE_TERMPROPS not in board.model.provides:  # VTE's progress is two of its termprops
+            self.handlers["CONEMU_PROGRESS"] = lambda op: self.conemu_progress(*op.args)
         if KITTY_NOTIFICATIONS in board.model.provides:
             self.handlers["OSC_KITTY_NOTIFY"] = self.kitty
 
@@ -266,6 +267,11 @@ class NotificationDevice(Device):
         self.board.reply(f"\x1b]99;{text}{_ST}")
 
     # --- ConEmu's progress --- #
+
+    def conemu_progress(self, *fields: str) -> None:
+        """OSC 9 ; 4 ; state ; percent: kitty ignores one whose fields are not all numbers."""
+        if fields and all(field.isascii() and field.isdigit() for field in fields):
+            self.update_progress(*map(int, fields[:2]))
 
     def update_progress(self, state: int, percent: int = -1) -> None:
         """OSC 9 ; 4 ; state ; percent, as kitty's progress.py keeps it: error and indeterminate

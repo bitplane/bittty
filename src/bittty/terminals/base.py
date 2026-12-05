@@ -31,6 +31,7 @@ from ..present import (
     CursorBlinkChanged,
     CursorVisibilityChanged,
     CwdChanged,
+    TermpropChanged,
     UserVarChanged,
     FontChanged,
     GraphemeClusteringChanged,
@@ -206,6 +207,7 @@ class Terminal:
     def on_font(self, font: str) -> None: ...
     def on_cwd(self, cwd: str) -> None: ...
     def on_user_var(self, name: str, value: str) -> None: ...
+    def on_termprop(self, name: str, value: str | int | tuple[int, int, int] | None) -> None: ...
     def on_x_property(self, name: str, value: str | None) -> None: ...
     def on_window_request(self, kind: str) -> None: ...
     def on_keyboard_lock(self, locked: bool) -> None: ...
@@ -247,6 +249,7 @@ _DISPATCH = {
     FontChanged: lambda d, e: d.on_font(e.font),
     CwdChanged: lambda d, e: d.on_cwd(e.cwd),
     UserVarChanged: lambda d, e: d.on_user_var(e.name, e.value),
+    TermpropChanged: lambda d, e: d.on_termprop(e.name, e.value),
     XPropertyChanged: lambda d, e: d.on_x_property(e.name, e.value),
     WindowRequest: lambda d, e: d.on_window_request(e.kind),
     KeyboardLockChanged: lambda d, e: d.on_keyboard_lock(e.locked),

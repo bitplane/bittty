@@ -79,8 +79,9 @@ class NotificationClosed:
 class ProgressChanged:
     """A task's progress (ConEmu's OSC 9 ; 4), for a tab or taskbar to show.
 
-    state is none (no task), normal, error, indeterminate or paused; percent is 0 to 100. kitty
-    clears a progress not updated for a minute, or five seconds after reaching 100: a chrome may too.
+    state is none (no task), normal, error, indeterminate or paused; percent is 0 to 100, except
+    from VTE's OSC 9 ; 4, which does not bound it. kitty clears a progress not updated for a minute,
+    or five seconds after reaching 100: a chrome may too.
     """
 
     state: str
@@ -134,6 +135,16 @@ class XPropertyChanged:
 
     name: str
     value: str | None
+
+
+@dataclass(frozen=True)
+class TermpropChanged:
+    """One of VTE's termprops (OSC 666) changed: a property of the terminal the child sets for the
+    chrome, such as the container it runs in or a colour for its tab's icon. value is a str, an int
+    or an RGB triple by the property, and None once reset (bittty.devices.termprops)."""
+
+    name: str
+    value: str | int | tuple[int, int, int] | None
 
 
 @dataclass(frozen=True)
@@ -358,6 +369,7 @@ PresentEvent = (
     | FontChanged
     | CwdChanged
     | UserVarChanged
+    | TermpropChanged
     | XPropertyChanged
     | WindowRequest
     | KeyboardLockChanged

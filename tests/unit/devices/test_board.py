@@ -20,7 +20,8 @@ def test_board_exposes_device_slots():
     assert board.devices["notifications"] is board.notifications
     assert board.devices["fonts"] is board.fonts
     assert board.devices["tek"] is board.tek
-    assert len(board.devices) == 21
+    assert board.devices["termprops"] is board.termprops
+    assert len(board.devices) == 22
 
 
 def test_parser_attaches_to_a_board():
