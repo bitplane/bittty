@@ -3,8 +3,8 @@
 import pytest
 
 from bittty import Board, MemoryConnection, TerminalCaps
-from bittty.model import VT340, XTERM
-from bittty.palette import ROLES, XTERM_16, format_rgb, parse_color_spec
+from bittty.model import GNOME, KITTY, TMUX, URXVT, VT340, XTERM
+from bittty.palette import ROLES, XTERM_16, format_rgb
 from bittty.parser.osc import DYNAMIC_COLORS
 from bittty.style import Color
 
@@ -16,12 +16,26 @@ def _terminal(**kwargs):
     return board, board.parser, transport
 
 
-def test_parse_color_spec_forms():
-    assert parse_color_spec("rgb:ffff/0000/8080") == (255, 0, 128)
-    assert parse_color_spec("rgb:ff/00/80") == (255, 0, 128)
-    assert parse_color_spec("#ff0080") == (255, 0, 128)
-    assert parse_color_spec("#f08") == (255, 0, 136)
-    assert parse_color_spec("teal") is None  # named colours are not supported
+@pytest.mark.parametrize(
+    ("model", "answer"),
+    [
+        (XTERM, "rgb:a0a0/b0b0/c0c0"),  # XParseColor: the digits are the top bits
+        (URXVT, "rgb:a0a0/b0b0/c0c0"),
+        (GNOME, "rgb:aaaa/bbbb/cccc"),  # Pango: the digits repeated
+        (KITTY, "rgb:aaaa/bbbb/cccc"),
+        (TMUX, "rgb:0101/0202/0303"),  # tmux reads #rrggbb only, so the colour is as it was
+    ],
+)
+def test_each_terminal_reads_a_colour_its_own_way(model, answer):
+    board, parser, transport = _terminal(model=model)
+    parser.feed("\x1b]10;#010203\x07\x1b]10;#abc\x07\x1b]10;?\x07")
+    assert transport.data[-1].startswith("\x1b]10;" + answer)
+
+
+def test_osc_4_takes_a_name():
+    board, parser, _ = _terminal()
+    parser.feed("\x1b]4;1;Dark Slate Gray\x07")
+    assert board.palette.colors[1] == (0x2F, 0x4F, 0x4F)
 
 
 def test_resolve_uses_the_palette():

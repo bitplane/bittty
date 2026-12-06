@@ -226,6 +226,25 @@ def test_an_empty_colour_changes_nothing():
     assert wire.data == [E + "]707;rgb:ffff/ffff/ffff\x07"]
 
 
+@pytest.mark.parametrize("osc", ["704", "10", "4;1"])
+def test_a_colour_it_cannot_read_is_pink(osc):
+    """rxvt_color::set: what XParseColor cannot read is pink, for every colour set_window_color sets."""
+    _, wire, _ = _run(E + f"]{osc};nosuch\x07" + E + f"]{osc};?\x07")
+    assert wire.data == [E + f"]{osc};rgb:ffff/6969/b4b4\x07"]
+
+
+def test_a_number_up_to_15_is_that_colour_in_osc_4_and_10_too():
+    board, wire, _ = _run(E + "]4;1;12\x07" + E + "]10;3\x07" + E + "]4;1;?\x07" + E + "]10;?\x07")
+    twelve, three = board.palette.colors[12], board.palette.colors[3]
+    assert wire.data == [E + f"]4;1;{format_rgb(twelve)}\x07", E + f"]10;{format_rgb(three)}\x07"]
+
+
+def test_osc_4_passes_an_empty_colour_by():
+    """XTerm_Color: set_window_color ignores an empty spec, and the pairs go on, where xterm's end."""
+    board, _, _ = _run(E + "]4;1;;2;#010203\x07")
+    assert board.palette.colors[2] == (1, 2, 3)
+
+
 @pytest.mark.parametrize(
     ("sgr", "colour"),
     [

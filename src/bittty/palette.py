@@ -74,40 +74,6 @@ def build_256(base16: tuple[RGB, ...]) -> list[RGB]:
     return colors
 
 
-def _scale(hexstr: str) -> int | None:
-    """Scale a 1-4 digit hex channel to 8 bits (X11 semantics)."""
-    n = len(hexstr)
-    if n == 0 or n > 4:
-        return None
-    try:
-        value = int(hexstr, 16)
-    except ValueError:
-        return None
-    return round(value * 255 / ((1 << (4 * n)) - 1))
-
-
-def parse_color_spec(spec: str) -> RGB | None:
-    """Parse an X11 colour spec: ``rgb:R/G/B`` or ``#RGB``/``#RRGGBB``/... ."""
-    spec = spec.strip()
-    if spec.startswith("rgb:"):
-        parts = spec[4:].split("/")
-    elif spec.startswith("#"):
-        body = spec[1:]
-        if len(body) == 0 or len(body) % 3 != 0:
-            return None
-        n = len(body) // 3
-        parts = [body[0:n], body[n : 2 * n], body[2 * n : 3 * n]]
-    else:
-        return None
-
-    if len(parts) != 3:
-        return None
-    channels = [_scale(p) for p in parts]
-    if any(c is None for c in channels):
-        return None
-    return (channels[0], channels[1], channels[2])
-
-
 def format_rgb(rgb: RGB) -> str:
     """Format an RGB triple as an X11 ``rgb:rrrr/gggg/bbbb`` reply string."""
     return "rgb:" + "/".join(f"{(c << 8) | c:04x}" for c in rgb)

@@ -49,9 +49,10 @@ def test_the_venues_colours_are_asked_for_and_read():
 
 
 def test_colour_replies_are_read_as_x11_scales_them():
-    """X11's rgb: scales each channel by its digits, so a is aa, and 00ff is not 00 but nearer 01."""
+    """X11's rgb: scales each channel by its digits to 16 bits, of which a screen of 8 shows the top
+    8: a is aa, and 00ff is 00."""
     caps = parse_probe_replies("\x1b]4;1;rgb:a/0/f\x07\x1b]4;2;rgb:abc/00ff/fff\x07\x1b[?62;c", {})
-    assert caps.colours == ((1, (0xAA, 0, 0xFF)), (2, (0xAB, 1, 0xFF)))
+    assert caps.colours == ((1, (0xAA, 0, 0xFF)), (2, (0xAB, 0, 0xFF)))
 
 
 def test_parse_probe_replies_empty_is_env_only():

@@ -88,13 +88,16 @@ def test_properties(commands, events):
         ("hsl(0, 0%, 25%)", (64, 64, 64)),
         ("#1234", (0x11, 0x22, 0x33)),  # CSS's #rgba
         ("rgb:f/8/0", (255, 136, 0)),
+        ("teal", (0, 128, 128)),  # rgb.txt's names, VTE's color-names.hh
+        ("Alice Blue", (240, 248, 255)),
+        ("gray", (190, 190, 190)),
     ],
 )
 def test_the_icon_colour(spec, rgb):
     assert _props(f"666;vte.icon.color={spec}") == [TermpropChanged("vte.icon.color", rgb)]
 
 
-@pytest.mark.parametrize("spec", ["#ab", "rgb:f/80/0", "rgb(1,2)", "rgb(1,2,3,4)", "rgbx(1,2,3)"])
+@pytest.mark.parametrize("spec", ["#ab", "rgb:f/80/0", "rgb(1,2)", "rgb(1,2,3,4)", "rgbx(1,2,3)", "nosuch", "teal "])
 def test_an_icon_colour_that_cannot_be_read_resets_it(spec):
     assert _props("666;vte.icon.color=#fff", f"666;vte.icon.color={spec}")[-1] == TermpropChanged(
         "vte.icon.color", None

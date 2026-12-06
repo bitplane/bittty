@@ -560,6 +560,9 @@ class Model:
     window_ops: frozenset[int] = frozenset()
     # The dynamic colours (OSC 10-19) it sets and reports, and resets (OSC 110-119).
     dynamic_colours: frozenset[int] = frozenset()
+    # How it reads a colour spec (colour_specs.READERS): with Xlib's XParseColor as xterm does, or
+    # its own way.
+    colour_specs: Literal["xlib", "urxvt", "vte", "kitty", "tmux"] = "xlib"
     # False: DECSC keeps the position, rendition and character sets, and DECRC leaves origin mode
     # alone and no wrap pending (vt.c's save_cur, urxvt's scr_cursor).
     saves_cursor_modes: bool = True
@@ -979,6 +982,7 @@ SCREEN = Model(
 # DA2 type 84 = 'T'. Shares screen's keymap.
 TMUX = Model(
     name="tmux",
+    colour_specs="tmux",
     strings="tmux",
     da1_response="\033[?1;2c",
     da2_response="\033[>84;0;0c",
@@ -1004,6 +1008,7 @@ TMUX = Model(
 # DA2 type 85 = 'U' (S/T/U pattern). Version field unverified.
 URXVT = Model(
     name="rxvt-unicode",
+    colour_specs="urxvt",
     terminfo="rxvt-unicode-256color",
     da1_response="\033[?1;2c",
     da2_response="\033[>85;95;0c",  # 'U', and 95 for 9.5: 9.31 still says so
@@ -1038,6 +1043,7 @@ URXVT = Model(
 # VTE version in the firmware field (8400). Truecolour, xterm-family keymap.
 GNOME = Model(
     name="gnome",
+    colour_specs="vte",
     terminfo="xterm-256color",
     da1_response="\033[?61;1;21;22;28c",
     da2_response="\033[>61;8400;1c",
@@ -1066,6 +1072,7 @@ GNOME = Model(
 # protocol handled by the keyboard device.
 KITTY = Model(
     name="kitty",
+    colour_specs="kitty",
     terminfo="xterm-kitty",
     da1_response="\033[?62;52;c",
     da2_response="\033[>1;4000;45c",

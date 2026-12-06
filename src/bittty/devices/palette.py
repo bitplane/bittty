@@ -7,9 +7,10 @@ import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from ..colour_specs import READERS
 from ..operations import Operation, atoi
 from ..options import KITTY_COLOURS, URXVT_CONTROLS
-from ..palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb, parse_color_spec
+from ..palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb
 from ..parser.osc import DYNAMIC_COLORS
 from .modes import CONTOUR_PALETTE_UPDATES
 from .base import Device
@@ -43,6 +44,7 @@ class PaletteDevice(Device):
         self.generation = 0
         self._painted: list[RGB] | None = None  # the table images of entries were last painted from
         self._urxvt = URXVT_CONTROLS in board.model.provides
+        self._spec = READERS[board.model.colour_specs]
         # The special colours that draw text with an attribute, the first that applies. xterm's
         # (xterm.h, MapToColorMode) draw text with no colours of its own, while enabled (OSC 6);
         # urxvt's (screen.C, scr_refresh) text in the default foreground on any background, once set.
@@ -213,10 +215,17 @@ class PaletteDevice(Device):
         elif SPECIAL_ROLES[number - 256] == "bold" and self._defaults.bold is not None:
             self.roles["bold"] = self._defaults.bold
 
+    def _read(self, spec: str) -> RGB | None:
+        """A colour spec, as the model reads it (colour_specs). urxvt's set_window_color first takes
+        one that begins with a number up to 15 as that colour of the table, as it is now."""
+        if self._urxvt and (alias := re.match(r"[0-9]+", spec)) and int(alias[0]) <= 15:
+            return self.colors[int(alias[0])]
+        return self._spec(spec)
+
     def _change_colours(self, operation: Operation, first: int, opcode: int) -> None:
         """OSC 4 (first 0) and OSC 5 (first 256): number ; spec pairs, each setting the colour, or
         with ? asking for it. As xterm 407 does, the first number out of range, or spec it cannot
-        read, ends them."""
+        read, ends them; urxvt reads every spec as some colour, and passes an empty one by."""
         fields = operation.args[0].split(";")
         for field, spec in zip(fields[::2], fields[1::2]):
             number = atoi(field)  # as xterm reads it: OSC 4 ; x ; spec sets entry 0
@@ -225,10 +234,11 @@ class PaletteDevice(Device):
             if spec == "?":
                 self.board.answer_osc(operation, f"{opcode};{number};{format_rgb(self._get(number + first))}")
                 continue
-            rgb = parse_color_spec(spec)
-            if rgb is None:
+            rgb = self._read(spec)
+            if rgb is not None:
+                self._set(number + first, rgb)
+            elif not self._urxvt:
                 return
-            self._set(number + first, rgb)
 
     def _reset_colours(self, data: str, first: int) -> None:
         """OSC 104 (first 0) and OSC 105 (first 256): the listed colours back to the model's, or with
@@ -250,8 +260,7 @@ class PaletteDevice(Device):
         """OSC 704, 706, 707 and 708, urxvt's italic, bold, underline and border colours
         (process_color_seq, set_window_color). A spec sets one, which draws its text from then on
         (attribute_colours); a number up to 15 sets it to that colour as it is now. ? asks: one
-        never set answers with the zeroed pixel, which is not opaque, so as rgba. Not done: a spec
-        urxvt cannot read marks the colour set and leaves its pixel, black if it had none."""
+        never set answers with the zeroed pixel, which is not opaque, so as rgba."""
         number, spec = operation.args
         role = _URXVT_COLOURS[number]
         if spec == "?":
@@ -260,8 +269,7 @@ class PaletteDevice(Device):
                 operation, f"{number};" + ("rgba:0000/0000/0000/0000" if rgb is None else format_rgb(rgb))
             )
             return
-        alias = re.match(r"[0-9]+", spec)
-        rgb = self.colors[int(alias[0])] if alias and int(alias[0]) <= 15 else parse_color_spec(spec)
+        rgb = self._read(spec)
         if rgb is not None:
             self.roles[role] = rgb
             if role in self.enabled:
@@ -296,7 +304,7 @@ class PaletteDevice(Device):
             if spec == "?":
                 self.board.answer_osc(operation, f"{number};{format_rgb(self.colour(role))}")
                 continue
-            rgb = parse_color_spec(spec)
+            rgb = self._read(spec)
             if rgb is not None:
                 self.roles[role] = rgb
 
@@ -366,7 +374,7 @@ class PaletteDevice(Device):
             elif not equals:
                 self._default(role, number)
             elif value:
-                rgb = parse_color_spec(value.partition("@")[0])
+                rgb = self._spec(value.partition("@")[0])
                 if rgb is not None:
                     self._set_slot(role if role is not None else number, rgb)
             elif role is None or ROLES[role] is not None:

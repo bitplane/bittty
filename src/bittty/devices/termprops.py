@@ -17,17 +17,17 @@ preexec the output, and postexec, whose value is the exit status, the end. poste
 told once, it is unset. Progress is ProgressChanged, and the rest TermpropChanged.
 
 Not here: vte.cwd, vte.cwf and xterm.title, VTE's copies of OSC 7, OSC 6 and the title, which only
-reset and query reach; vte.icon.image, which a sixel image of ID 65535 sets; the vte.ext names,
-which an embedder installs; and the X11 colour names vte.icon.color takes.
+reset and query reach; vte.icon.image, which a sixel image of ID 65535 sets; and the vte.ext
+names, which an embedder installs.
 """
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from ..colour_specs import vte_parse_any
 from ..constants import BEL
 from ..marks import Mark
 from ..options import VTE_TERMPROPS
@@ -71,91 +71,6 @@ def _in_range(low: int, high: int, signed: bool = False) -> Callable[[str], int 
     return parse
 
 
-# --- colours: vte::color::parse_any, CSS's forms and then X11's --- #
-
-_HEX = re.compile(r"#([0-9a-fA-F]+)")
-_X11_RGB = re.compile(r"rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)")
-_FLOAT = r" *([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?) *"
-_CHANNEL = _FLOAT + "(%?) *"
-_CSS_FUNCTION = re.compile(rf"(rgba?|hsla?) *\({_CHANNEL},{_CHANNEL},{_CHANNEL}(?:,{_FLOAT})?\) *")
-
-
-def _from_bits(value: int, bits: int, alpha: bool) -> tuple[float, float, float]:
-    """color.hh from_bits: channels of bits each, the last alpha's if alpha, each widened to 16
-    bits by repeating its own, as fractions."""
-    if alpha:
-        value >>= bits
-    channels = []
-    for shift in (2 * bits, bits, 0):
-        channel, width = (value >> shift & (1 << bits) - 1) << 16 - bits, bits
-        while width < 16:
-            channel |= channel >> width
-            width <<= 1
-        channels.append(channel / 0xFFFF)
-    return tuple(channels)
-
-
-def _from_hex(digits: str, sizes: dict[int, tuple[int, bool]]) -> tuple[float, float, float] | None:
-    size = sizes.get(len(digits))
-    return None if size is None else _from_bits(int(digits, 16), *size)
-
-
-def _hsl(hue: float, saturation: float, lightness: float) -> tuple[float, float, float] | None:
-    """rgba_from_hsla, gtk's."""
-    if saturation == 0:
-        return (lightness, lightness, lightness)
-    m2 = lightness * (1 + saturation) if lightness <= 0.5 else lightness + saturation - lightness * saturation
-    m1 = 2 * lightness - m2
-    if hue < -240 or hue > 360:
-        hue = math.fmod(hue, 360)
-
-    def channel(h: float) -> float:
-        h = (h + 360) % 360 if not 0 <= h <= 360 else h
-        if h < 60:
-            return m1 + (m2 - m1) * h / 60
-        if h < 180:
-            return m2
-        if h < 240:
-            return m1 + (m2 - m1) * (240 - h) / 60
-        return m1
-
-    return (channel(hue + 120), channel(hue), channel(hue - 120))
-
-
-def _css_function(match: re.Match) -> tuple[float, float, float] | None:
-    """gtk's rgb(), rgba(), hsl() and hsla(): numbers, or percentages; alpha only in the a forms."""
-    name, *fields = match.groups()
-    if (fields[6] is not None) != name.endswith("a"):
-        return None
-    hsl = name.startswith("hsl")
-    values = []
-    for i in range(3):
-        number, percent = float(fields[2 * i]), fields[2 * i + 1]
-        if percent:
-            values.append(min(max(number / 100, 0.0), 1.0))
-        elif hsl and i == 0:
-            values.append(min(max(math.fmod(number, 360) % 360 / 360, 0.0), 1.0))
-        else:
-            values.append(min(max(number / (100 if hsl else 255), 0.0), 1.0))
-    return _hsl(values[0] * 360, values[1], values[2]) if hsl else tuple(values)
-
-
-def _color(text: str) -> tuple[int, int, int] | None:
-    """An RGB termprop: CSS's #rgb, #rgba, #rrggbb, #rrggbbaa and functions; then X11's #rrrgggbbb,
-    #rrrrggggbbbb and rgb:r/g/b, each channel as many digits. Alpha is dropped."""
-    channels = None
-    if hexadecimal := _HEX.fullmatch(text):
-        sizes = {3: (4, False), 4: (4, True), 6: (8, False), 8: (8, True), 9: (12, False), 12: (16, False)}
-        channels = _from_hex(hexadecimal[1], sizes)
-    elif function := _CSS_FUNCTION.fullmatch(text):
-        channels = _css_function(function)
-    elif (x11 := _X11_RGB.fullmatch(text)) and len(text) in (9, 12, 15, 18):
-        bits = (len(text) - 6) // 3 * 4  # by the length alone: rgb:f/80/0 is none, rgb:f/fff/ff mangled
-        red, green, blue = (int(part, 16) for part in x11.groups())
-        channels = _from_bits(red << 2 * bits | green << bits | blue, bits, False)
-    return None if channels is None else tuple(round(channel * 255) for channel in channels)
-
-
 # The registry: name -> how its value is read (None: it has none, and is signalled), in VTE's
 # order, which is the order changes are told in. Those OSC 666 cannot set are left out.
 _REGISTRY: dict[str, Callable[[str], object] | None] = {
@@ -167,7 +82,7 @@ _REGISTRY: dict[str, Callable[[str], object] | None] = {
     "vte.shell.postexec": lambda text: _integer(text, signed=False),
     "vte.progress.hint": _in_range(0, 4, signed=True),
     "vte.progress.value": _in_range(0, 100),
-    "vte.icon.color": _color,
+    "vte.icon.color": vte_parse_any,
 }
 _EPHEMERAL = frozenset({"vte.shell.postexec"})
 # The shell's signals as marks, in the order a prompt sees them: the last command ends, then the prompt.

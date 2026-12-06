@@ -20,7 +20,7 @@ import time
 from dataclasses import replace
 
 from ..caps import MODE_STATES, TerminalCaps
-from ..palette import parse_color_spec
+from ..colour_specs import parse_color_spec
 
 # The replies to the startup queries, which are consumed wherever they arrive: here during
 # the handshake, and in the stdio terminal's input after it (a late or repeated answer).
