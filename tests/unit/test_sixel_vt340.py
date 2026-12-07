@@ -7,7 +7,7 @@ from bittty.sixel import VT340_REGISTERS, Vt340SixelDecoder
 
 HOLE = (0, 0, 0, 0)
 BLACK = (0, 0, 0, 255)
-GREY = (204, 204, 204, 255)  # entry 15, where an image starts
+GREY = (202, 202, 202, 255)  # entry 15, where an image starts
 RED = (255, 0, 0, 255)
 
 
@@ -107,11 +107,11 @@ def test_the_sixteenth_number_takes_entry_0_and_then_they_run_out():
 @pytest.mark.parametrize(
     ("colour", "rgba"),
     [
-        ("#5;3;10;20;30", (51, 204, 204, 255)),  # no such colour space: only the number is taken
+        ("#5;3;10;20;30", (51, 202, 202, 255)),  # no such colour space: only the number is taken
         ("#5;2;200;0;0", RED),  # percentages stop at 100
         ("#5;1;480;50;100", RED),  # and hues go round
         ("#", BLACK),  # no number is 0, the background's entry
-        ("#261", (51, 204, 204, 255)),  # numbers go to 255, then round: 261 is 5
+        ("#261", (51, 202, 202, 255)),  # numbers go to 255, then round: 261 is 5
     ],
 )
 def test_colours_are_forgiven(colour, rgba):

@@ -40,6 +40,14 @@ def test_the_report_of_a_restored_map_is_the_real_vt340s(request_, report):
     assert wire.data == [f"\x1bP2$s{report}\x1b\\"]
 
 
+@pytest.mark.parametrize(("request_", "report"), [("\x1b[2;2$u", REAL_RGB), ("\x1b[2;1$u", REAL_HLS)])
+def test_the_map_at_power_on_is_the_real_vt340s(request_, report):
+    """Not the manual's (EK-VT3XX-GP table 2-3, xterm's): a factory-reset VT340 reports each colour a
+    point or so lower, its text's grey 46% and not 53%."""
+    _, wire = _run(request_)
+    assert wire.data == [f"\x1bP2$s{report}\x1b\\"]
+
+
 def test_a_map_restored_in_hls_reports_in_rgb():
     _, wire = _run(_restore("1;1;0;49;59"), "\x1b[2;2$u")
     assert wire.data[0].startswith("\x1bP2$s0;2;0;0;0/1;2;20;20;78/")  # xterm's hls2rgb, as the decoder's

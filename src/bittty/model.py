@@ -295,7 +295,7 @@ from .options import (
     PrinterCapabilities,
 )
 from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults, vt340_palette
-from .sixel import VT340_REGISTERS, eight_bit
+from .sixel import VT340_REGISTERS, XTERM_REGISTERS, eight_bit
 
 # xterm resources the chrome carries out.
 XTERM_CHROME_RESOURCES = frozenset({
@@ -444,7 +444,7 @@ class SixelGraphics:
 
     rules: Literal["xterm", "vt340"] = "xterm"
     registers: int = 1024  # xterm's numColorRegisters, and the most XTSMGRAPHICS sets
-    palette: tuple[tuple[int, int, int], ...] = VT340_REGISTERS
+    palette: tuple[tuple[int, int, int], ...] = XTERM_REGISTERS
     max_size: tuple[int, int] = (1000, 1000)  # xterm's maxGraphicSize
 
 
@@ -862,7 +862,7 @@ VT340 = Model(
     upss="%5",
     keyboard_types=(),
     modes=Repertoire(VT320_MODES | {DECSDM}, power_on=frozenset({DECSCLM}), fixed=_fixed(4, HEM) | SET_UP_CRM),
-    sixel=SixelGraphics(rules="vt340", registers=16),
+    sixel=SixelGraphics(rules="vt340", registers=16, palette=VT340_REGISTERS),
     page_memory=((24, 6), (36, 4), (72, 2)),  # a single session (TP ch. 6); 144 lines are one page
     soft_fonts=VT340_FONTS,
 )

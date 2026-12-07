@@ -114,7 +114,7 @@ def test_nothing_is_drawn_from_below_the_bottom_margin():
     board, wire = _board()
     board.feed_host_data(("\x1b[3;8r\x1b[10;1H" + six("#1;2;100;0;0~", "0;1")).encode())
     assert _placements(board) == [] and _report(board, wire) == "\x1b[10;1R"
-    assert board.graphics.registers[1] == (20, 20, 80)  # and nothing else is done either
+    assert board.graphics.registers[1] == (20, 20, 79)  # and nothing else is done either
 
 
 def test_what_scrolls_past_the_top_margin_is_cut_from_the_image():
@@ -129,7 +129,7 @@ def test_the_colour_map_is_the_terminals_until_a_reset():
     board.feed_host_data((six("#7;2;100;0;0~", "0;1") + six("#1~", "0;1")).encode())
     assert _placements(board)[-1][1].image.rgba[:4] == bytes((255, 0, 0, 255))  # entry 1, as the first left it
     board.feed_host_data(("\x1bc" + six("#1~", "0;1")).encode())
-    assert _placements(board)[-1][1].image.rgba[:4] == bytes((51, 51, 204, 255))
+    assert _placements(board)[-1][1].image.rgba[:4] == bytes((51, 51, 202, 255))
 
 
 def test_a_new_colour_repaints_the_images_already_drawn():
@@ -157,8 +157,8 @@ def test_text_is_in_the_colour_maps_entries():
     """hackerb9: text is entry 7 on entry 0, bold text is 15, and the cursor is drawn in 7."""
     board, _ = _board()
     palette = board.palette
-    assert (palette.foreground, palette.background, palette.cursor) == ((135, 135, 135), (0, 0, 0), (135, 135, 135))
-    assert (palette.colour("bold"), palette.enabled["bold"]) == ((204, 204, 204), True)
+    assert (palette.foreground, palette.background, palette.cursor) == ((117, 117, 117), (0, 0, 0), (117, 117, 117))
+    assert (palette.colour("bold"), palette.enabled["bold"]) == ((202, 202, 202), True)
     assert palette.colors[:16] == eight_bit(VT340_REGISTERS)
 
 
@@ -170,7 +170,7 @@ def test_blinking_text_shows_each_entrys_partner():
     def blinked():
         return tuple(board.palette.colour(role, partnered=True) for role in ("foreground", "background", "bold"))
 
-    assert blinked() == ((0, 0, 0), (135, 135, 135), (66, 66, 66))
+    assert blinked() == ((0, 0, 0), (117, 117, 117), (66, 66, 66))
     board.feed_host_data(six("".join(f"#{n};2;{n * 5};0;0" for n in range(16)), "0;1").encode())
     assert blinked() == ((191, 0, 0), (76, 0, 0), (89, 0, 0))
 
@@ -182,7 +182,7 @@ def test_the_cursor_shows_each_pixels_partner():
     board.feed_host_data(six("#5;2;100;0;0~", "0;1").encode())
     [(_, placement, _)] = _placements(board)
     under_cursor = placement.image.repaint(board.palette.table(partnered=True))
-    assert under_cursor.rgba[:4] == bytes((204, 204, 51, 255))
+    assert under_cursor.rgba[:4] == bytes((202, 202, 51, 255))
     assert board.palette.table()[1] == board.palette.table(partnered=True)[6] == (255, 0, 0)
 
 
@@ -202,7 +202,7 @@ def test_an_image_that_takes_the_texts_entries_recolours_the_text():
     assert (palette.foreground, palette.background, palette.cursor) == ((76, 0, 0), (191, 0, 0), (76, 0, 0))
     assert palette.colour("bold") == (179, 0, 0)
     board.feed_host_data(b"\x1bc")
-    assert (palette.foreground, palette.background) == ((135, 135, 135), (0, 0, 0))
+    assert (palette.foreground, palette.background) == ((117, 117, 117), (0, 0, 0))
 
 
 @pytest.mark.parametrize(("mode", "status"), [(80, 2), (1070, 0), (8452, 0)])

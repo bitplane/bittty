@@ -23,8 +23,9 @@ from collections.abc import Callable, Sequence
 from .image import Image
 from .palette import RGB
 
-# The VT340's power-on colour registers, in percent (xterm graphics.c init_color_registers).
-VT340_REGISTERS = (
+# xterm's power-on colour registers, in percent (graphics.c init_color_registers): the VT340's
+# default colour map as DEC's manual lists it (EK-VT3XX-GP table 2-3).
+XTERM_REGISTERS = (
     (0, 0, 0),
     (20, 20, 80),  # blue
     (80, 13, 13),  # red
@@ -41,6 +42,27 @@ VT340_REGISTERS = (
     (33, 60, 60),
     (60, 60, 33),
     (80, 80, 80),  # grey 75%
+)
+
+# A real VT340's, as a factory-reset VT340+ reports them (hackerb9's vt340test, colormap.md): each
+# a point or so below the manual's, and the text's grey 46%, not 53%. A later firmware's, perhaps.
+VT340_REGISTERS = (
+    (0, 0, 0),
+    (20, 20, 79),  # blue
+    (79, 13, 13),  # red
+    (20, 79, 20),  # green
+    (79, 20, 79),  # magenta
+    (20, 79, 79),  # cyan
+    (79, 79, 20),  # yellow
+    (46, 46, 46),  # grey 50%: the text
+    (26, 26, 26),  # grey 25%
+    (33, 33, 59),
+    (59, 26, 26),
+    (33, 59, 33),
+    (59, 33, 59),
+    (33, 59, 59),
+    (59, 59, 33),
+    (79, 79, 79),  # grey 75%: bold text
 )
 
 _HOLE = 0xFFFF  # no register: the pixel shows what is behind the image

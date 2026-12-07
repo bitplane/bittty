@@ -49,7 +49,7 @@ def _rgb(colour):
 def test_text_without_colours_is_drawn_in_the_roles():
     palette = Board(width=10, height=3, model=VT340).palette
     style = in_palette(Style(), palette)
-    assert (style.fg, style.bg) == (_rgb((135, 135, 135)), _rgb((0, 0, 0)))
+    assert (style.fg, style.bg) == (_rgb((117, 117, 117)), _rgb((0, 0, 0)))
 
 
 def test_indexed_colours_are_the_tables():
@@ -61,9 +61,9 @@ def test_indexed_colours_are_the_tables():
 @pytest.mark.parametrize(
     ("attributes", "colour"),
     [
-        ({"bold": True}, (204, 204, 204)),  # bold's colour
+        ({"bold": True}, (202, 202, 202)),  # bold's colour
         ({"bold": True, "blink": True}, (0, 0, 0)),  # blink's goes first (xterm's MapToColorMode)
-        ({"underline": True}, (135, 135, 135)),  # not enabled
+        ({"underline": True}, (117, 117, 117)),  # not enabled
     ],
 )
 def test_attributes_with_colours_of_their_own_draw_text_without_colours_in_them(attributes, colour):
@@ -78,13 +78,13 @@ def test_reverse_swaps_and_a_reversed_screen_swaps_the_defaults():
     palette = Board(width=10, height=3, model=VT340).palette
     assert in_palette(Style(reverse=True), palette).fg == _rgb((0, 0, 0))
     assert in_palette(Style(), palette, reverse_screen=True).fg == _rgb((0, 0, 0))
-    assert in_palette(Style(reverse=True), palette, reverse_screen=True).fg == _rgb((135, 135, 135))
+    assert in_palette(Style(reverse=True), palette, reverse_screen=True).fg == _rgb((117, 117, 117))
 
 
 def test_partnered_draws_each_entrys_partner():
     palette = Board(width=10, height=3, model=VT340).palette
     style = in_palette(Style(bold=True), palette, partnered=True)
-    assert (style.fg, style.bg) == (_rgb((66, 66, 66)), _rgb((135, 135, 135)))
+    assert (style.fg, style.bg) == (_rgb((66, 66, 66)), _rgb((117, 117, 117)))
 
 
 def test_blinking_drawn_by_the_chrome_is_not_left_to_the_venue():
@@ -107,7 +107,7 @@ def test_on_a_truecolor_venue_the_board_is_drawn_in_its_palettes_colours(capsys)
     terminal = _terminal(VT340)
     terminal.board.feed_host_data(b"X")
     style, char = _cell(_shown(capsys, terminal), 0)
-    assert (char, style.fg, style.bg) == ("X", _rgb((135, 135, 135)), _rgb((0, 0, 0)))
+    assert (char, style.fg, style.bg) == ("X", _rgb((117, 117, 117)), _rgb((0, 0, 0)))
 
 
 def test_without_truecolor_colours_are_left_to_the_venue(capsys):
@@ -131,9 +131,9 @@ def test_a_vt340_blinks_its_text_through_the_partners(capsys):
     terminal = _terminal(VT340)
     terminal.board.feed_host_data(b"\x1b[5mX\x1b[25m\x1b[3;1H")
     venue = _shown(capsys, terminal, now=0.0)
-    assert _cell(venue)[0].fg == _rgb((135, 135, 135)) and not _cell(venue)[0].blink
+    assert _cell(venue)[0].fg == _rgb((117, 117, 117)) and not _cell(venue)[0].blink
     venue = _shown(capsys, terminal, venue, now=terminal.blink_ms / 1000)
-    assert (_cell(venue)[0].fg, _cell(venue)[0].bg) == (_rgb((0, 0, 0)), _rgb((135, 135, 135)))
+    assert (_cell(venue)[0].fg, _cell(venue)[0].bg) == (_rgb((0, 0, 0)), _rgb((117, 117, 117)))
 
 
 def test_an_xterm_leaves_blinking_to_the_venue(capsys):
@@ -147,7 +147,7 @@ def test_a_vt340_draws_its_cursor_in_the_partners(capsys):
     terminal.board.feed_host_data(b"\x1b[2;3H")
     venue = _shown(capsys, terminal)
     assert venue.modes.cursor_visible is False  # the venue's own cursor is hidden
-    assert (_cell(venue, 2, 1)[0].fg, _cell(venue, 2, 1)[0].bg) == (_rgb((0, 0, 0)), _rgb((135, 135, 135)))
+    assert (_cell(venue, 2, 1)[0].fg, _cell(venue, 2, 1)[0].bg) == (_rgb((0, 0, 0)), _rgb((117, 117, 117)))
     terminal.board.feed_host_data(b"\x1b[3;1H")  # it moves: the cell it left is drawn as it is
     venue = _shown(capsys, terminal, venue)
     assert _cell(venue, 2, 1)[0].bg == _rgb((0, 0, 0))
@@ -164,7 +164,7 @@ def test_a_vt340_cursor_over_an_image_shows_its_pixels_partners(capsys):
     """Red, entry 1, under the cursor shows as entry 6's yellow (hackerb9, cursorblink.sh)."""
     terminal = _terminal(VT340)
     terminal.board.feed_host_data(b"\x1bP0;1q#5;2;100;0;0!10~-!10~-!10~-!10~\x1b\\\x1b[1;1H")
-    assert _cell(_shown(capsys, terminal))[0].bg == _rgb((204, 204, 51))
+    assert _cell(_shown(capsys, terminal))[0].bg == _rgb((202, 202, 51))
 
 
 def test_a_change_of_the_venues_theme_is_the_boards(capsys):

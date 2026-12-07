@@ -202,4 +202,4 @@ def test_a_model_whose_colours_are_settings_takes_the_venues():
 def test_a_model_whose_colours_are_hardware_keeps_its_own():
     board, _, _ = _terminal(model=VT340)
     board.set_caps(TerminalCaps(colours=(("foreground", (4, 5, 6)),)))
-    assert board.palette.foreground == (135, 135, 135)
+    assert board.palette.foreground == (117, 117, 117)
