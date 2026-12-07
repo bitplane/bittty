@@ -362,12 +362,22 @@ class ChildExited:
     returncode: int | None
 
 
+@dataclass(frozen=True)
+class Fault:
+    """Handling the child's output raised: a bug in the board, or in a hook of the terminal (chrome),
+    never the child's doing. The board reads on past the sequence that failed, and the session
+    goes on; the terminal chooses whether to show it, or to end the session itself."""
+
+    error: Exception
+
+
 PresentEvent = (
     ScreenChanged
     | RowsScrolledOff
     | ScrollbackCleared
     | ViewScrollRequest
     | ChildExited
+    | Fault
     | Bell
     | TitleChanged
     | Notification

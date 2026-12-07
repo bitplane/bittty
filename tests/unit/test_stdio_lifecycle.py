@@ -153,6 +153,43 @@ def test_input_loop_stops_on_stdin_eof():
         os.close(read_fd)
 
 
+class FaultyKeys(StdioTerminal):
+    """A chrome that fails on the first key it is given, as one with a bug would."""
+
+    def __init__(self):
+        super().__init__()
+        self.keys = []
+
+    def handle_input(self, data):
+        self.keys.append(data)
+        if len(self.keys) == 1:
+            raise RuntimeError(data)
+
+
+def test_input_loop_reads_on_after_a_key_fails():
+    """A key that fails is the chrome's bug: the keyboard stays live, as a terminal's would."""
+    read_fd, write_fd = os.pipe()
+    old_stdin = sys.stdin
+    sys.stdin = os.fdopen(read_fd, "rb", buffering=0, closefd=False)
+    try:
+        term = FaultyKeys()
+
+        async def type_two_keys():
+            loop = asyncio.create_task(term.input_loop())
+            os.write(write_fd, b"a")
+            while len(term.keys) < 1:
+                await asyncio.sleep(0.01)
+            os.write(write_fd, b"b")
+            os.close(write_fd)
+            await loop
+
+        asyncio.run(asyncio.wait_for(type_two_keys(), timeout=5))
+        assert term.keys[:2] == [b"a", b"b"]  # then the end of input flushes
+    finally:
+        sys.stdin = old_stdin
+        os.close(read_fd)
+
+
 def test_real_input_loop_decodes_fragmented_keys_and_utf8(capsys):
     import tty
 

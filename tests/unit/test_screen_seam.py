@@ -13,8 +13,16 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.connections import Screen
-from bittty.model import VT510
-from bittty.present import ChildExited, RowsScrolledOff, ScreenChanged, ScrollbackCleared
+from bittty.model import VT510, XTERM
+from bittty.present import (
+    ChildExited,
+    Fault,
+    RowsScrolledOff,
+    ScreenChanged,
+    ScrollbackCleared,
+    TekModeChanged,
+    TitleChanged,
+)
 from bittty.terminals import StdioTerminal, Terminal
 from tests.unit.helpers import Recorder
 
@@ -257,6 +265,43 @@ async def test_stopping_the_child_is_not_an_exit():
     await asyncio.sleep(0.05)
     os.close(write)
     assert recorder.of(ChildExited) == []
+
+
+# --- a fault in the board --- #
+
+
+class Faulty(Recorder):
+    """A chrome whose hook for one kind of event fails, as one with a bug would."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+
+    def present(self, event):
+        super().present(event)
+        if isinstance(event, self.kind):
+            raise RuntimeError(self.kind.__name__)
+
+
+@pytest.mark.parametrize(
+    ("received", "kind", "faults"),
+    [
+        (b"\x1b]2;t\x07after", TitleChanged, 1),
+        (b"\x1b[?38hxy\x1b\x03after", TekModeChanged, 2),  # into the 4014's grammar, and out of it
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_fault_is_presented_and_the_rest_of_the_output_read_on(received, kind, faults):
+    """The terminal (chrome) judges a fault; the child's session goes on."""
+    board = Board(width=10, height=2, model=XTERM)
+    chrome = Faulty(kind)
+    board.display.attach(chrome)
+    board.connect(MemoryConnection(receive=[received]))
+    await _until(lambda: board.capture_text() == "after")
+    assert [str(event.error) for event in chrome.of(Fault)] == [kind.__name__] * faults
+    assert chrome.of(ChildExited) == []
+    assert board.host.connected
+    board.stop_process()
 
 
 # --- a terminal given a board --- #

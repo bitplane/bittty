@@ -322,13 +322,13 @@ class Parser:
         self._switched = True
 
     @property
-    def tek(self) -> Callable[[str, int], int | None] | None:
-        """Mode 38: the Tektronix 4014's reader, which takes the output from a position and says where
-        the VT grammar takes up again (after ESC ETX), or None once it has read it all."""
+    def tek(self) -> Callable[[Parser], bool] | None:
+        """Mode 38: the Tektronix 4014's reader. It reads the buffer from pos, moving pos past each
+        character before acting on it, and says whether the VT grammar takes up again (after ESC ETX)."""
         return self._tek
 
     @tek.setter
-    def tek(self, reader: Callable[[str, int], int | None] | None) -> None:
+    def tek(self, reader: Callable[[Parser], bool] | None) -> None:
         self._tek = reader
         self._switched = True
 
@@ -362,11 +362,8 @@ class Parser:
 
         while True:
             if self._tek is not None:
-                resume = self._tek(self.buffer, self.pos)
-                if resume is None:
-                    self.pos = len(self.buffer)
+                if not self._tek(self):
                     break
-                self.pos = resume
                 continue
             if self._vt52:
                 if self._feed_vt52():

@@ -22,6 +22,7 @@ from ..tek import HEIGHT, SIZES, SOLID, WIDTH, Lettering, Vector
 from .base import Device
 
 if TYPE_CHECKING:
+    from ..parser import Parser
     from .board import Board
 
 # The parse states, each one of xterm's tables.
@@ -108,13 +109,15 @@ class TekDevice(Device):
     def _tell(self) -> None:
         self.board.present(TekModeChanged(self.active, self.gin))
 
-    def feed(self, text: str, pos: int) -> int | None:
-        """Read the child's output from pos: where the VT grammar takes up again after ESC ETX, or
-        None once it is all read."""
-        for index in range(pos, len(text)):
-            if self._read(text[index]):
-                return index + 1
-        return None
+    def feed(self, parser: Parser) -> bool:
+        """Read the child's output from the parser's pos: True when ESC ETX hands the rest back to the
+        VT grammar. Each character is used up before it is read, so one that fails is lost alone."""
+        text = parser.buffer
+        while parser.pos < len(text):
+            parser.pos += 1
+            if self._read(text[parser.pos - 1]):
+                return True
+        return False
 
     # --- the grammar --- #
 

@@ -11,6 +11,7 @@ import logging
 import re
 import subprocess
 import sys
+from functools import partial
 from threading import RLock
 
 from .. import constants
@@ -20,7 +21,7 @@ from ..model import DEFAULT, Model
 from ..operations import Operation, StringReceiver
 from ..options import CONTROLS, LINUX_CHARSETS, URXVT_CONTROLS
 from ..parser import Parser
-from ..present import ChildExited, PresentEvent, ScreenChanged
+from ..present import ChildExited, Fault, PresentEvent, ScreenChanged
 from ..pty import UnixPTY, WindowsPTY
 from ..width import WidthPolicy
 from .base import Device
@@ -419,9 +420,27 @@ class Board:
 
         start_process plugs in a PTY with a child on it; anything else that
         implements Connection (a socket, a replayed recording) plugs in here.
-        The cable ending is presented as ChildExited.
+        The cable ending is presented as ChildExited, and a fault in reading it as Fault.
         """
-        self.host.connect(connection, self.feed_host_data, on_idle=self._host_idle, on_closed=self._hang_up)
+        self.host.connect(connection, self._receive, on_idle=self._host_idle, on_closed=self._hang_up)
+
+    def _receive(self, data: bytes) -> None:
+        """What the cable brings in. A fault is the terminal's (chrome's) to judge, not the end of
+        the session: the parser has used up the sequence that failed, and reads on from after it."""
+        feed = partial(self.feed_host_data, data)
+        while True:
+            try:
+                return feed()
+            except Exception as error:
+                logger.exception("Fault reading the child's output")
+                self.present(Fault(error))
+                feed = self._read_on
+
+    def _read_on(self) -> None:
+        """Read what the parser holds after a fault."""
+        with self._output_lock:
+            self.parser.feed("")
+        self.present(ScreenChanged())
 
     def stop_process(self) -> None:
         """Stop the child process and clean up."""

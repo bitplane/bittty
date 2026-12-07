@@ -23,6 +23,7 @@ from ..present import (
     AmbiguousWidthChanged,
     Bell,
     ChildExited,
+    Fault,
     ChromeResourcesChanged,
     ClipboardChanged,
     FileReceived,
@@ -193,6 +194,7 @@ class Terminal:
         self.scroll_view(rows)
 
     def on_child_exited(self, returncode: int | None) -> None: ...
+    def on_fault(self, error: Exception) -> None: ...
     def on_bell(self) -> None: ...
     def on_title(self, title: str, icon_title: str) -> None: ...
     def on_notify(self, notification: Notification) -> None:
@@ -243,6 +245,7 @@ _DISPATCH = {
     ScrollbackCleared: lambda d, e: d.on_scrollback_cleared(),
     ViewScrollRequest: lambda d, e: d.on_view_scroll(e.rows),
     ChildExited: lambda d, e: d.on_child_exited(e.returncode),
+    Fault: lambda d, e: d.on_fault(e.error),
     Bell: lambda d, e: d.on_bell(),
     TitleChanged: lambda d, e: d.on_title(e.title, e.icon_title),
     Notification: lambda d, e: d.on_notify(e),

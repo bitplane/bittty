@@ -755,20 +755,19 @@ class StdioTerminal(Terminal):
                 return None
 
         while self.running:
+            data = read_input()
+            if data == "":
+                self.finish_input()
+                self.running = False
+                break
             try:
-                data = read_input()
-                if data == "":
-                    self.finish_input()
-                    self.running = False
-                    break
                 if data:
                     self.handle_input(data)
                 else:
                     self.flush_pending_input()
-                await asyncio.sleep(0.01)
-            except Exception:
-                logger.exception("Error in input loop")
-                break
+            except Exception:  # a bug, but the keyboard stays live
+                logger.exception("Fault handling input")
+            await asyncio.sleep(0.01)
 
     async def start_host(self) -> None:
         """Give the board a child, unless it was handed over already on a host line."""
