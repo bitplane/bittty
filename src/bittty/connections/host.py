@@ -81,6 +81,9 @@ class HostPort:
         self.on_idle: Callable[[], bool] | None = None
         self.on_closed: Callable[[], None] | None = None
         self._reader_task: asyncio.Task | None = None  # pumping self.connection, when there is one
+        # The current pump's token, made before its task: an eager task factory (Textual's) runs the
+        # pump inside create_task, before _reader_task is set, so the pump can't know itself by that.
+        self._pump_token: object | None = None
         self.line: SerialLine | None = None  # the host line's settings, on a terminal that has them
         self.tap: LineTap = _NoTap()
 
@@ -122,25 +125,25 @@ class HostPort:
         if self.on_connected is not None:
             self.on_connected()
         if self._reader_task is None or self._reader_task.done():
-            self._reader_task = asyncio.create_task(self._pump(connection))
+            self._pump_token = token = object()
+            self._reader_task = asyncio.create_task(self._pump(connection, token))
 
     def disconnect(self) -> None:
         """Stop the receive pump and unplug the connection."""
         if self._reader_task is not None:
             self._reader_task.cancel()
-        self._reader_task = None
+        self._reader_task = self._pump_token = None
         self.connection = None
 
-    async def _pump(self, connection: Connection) -> None:
+    async def _pump(self, connection: Connection, token: object) -> None:
         """Receive loop: drain the connection into on_data until it closes."""
-        task = asyncio.current_task()
-        while self._reader_task is task and self.connection is connection and not connection.closed:
+        while self._pump_token is token and self.connection is connection and not connection.closed:
             try:
                 # A big buffer so a flooding child drains in few wakeups
                 # instead of blocking on the PTY.
                 data = await connection.read_bytes_async(65536)
                 # A cable may finish its pending read even after cancellation.
-                if self._reader_task is not task or self.connection is not connection:
+                if self._pump_token is not token or self.connection is not connection:
                     break
 
                 if not data:
@@ -159,17 +162,17 @@ class HostPort:
                 break
             except OSError as e:
                 logger.info(f"Host connection read error: {e}")
-                if self._reader_task is task and self.connection is connection and self.on_closed is not None:
+                if self._pump_token is token and self.connection is connection and self.on_closed is not None:
                     self.on_closed()
                 break
             except Exception:
                 logger.exception("Error reading from host connection")
-                if self._reader_task is task and self.connection is connection and self.on_closed is not None:
+                if self._pump_token is token and self.connection is connection and self.on_closed is not None:
                     self.on_closed()
                 break
         else:
             # The cable reported itself closed (end of a stream, a dropped socket).
-            if self._reader_task is task and self.connection is connection and self.on_closed is not None:
+            if self._pump_token is token and self.connection is connection and self.on_closed is not None:
                 self.on_closed()
 
     @property

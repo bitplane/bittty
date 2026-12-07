@@ -139,3 +139,20 @@ async def test_board_reconnect_starts_reader_for_new_cable():
     board.stop_process()
     assert first.done()
     assert board.capture_text() == "new cable"
+
+
+@pytest.mark.skipif(not hasattr(asyncio, "eager_task_factory"), reason="eager tasks are Python 3.12's")
+@pytest.mark.asyncio
+async def test_the_reader_pumps_when_tasks_start_eagerly():
+    """Textual starts tasks eagerly: the pump runs inside connect(), before the port has stored it."""
+    loop = asyncio.get_running_loop()
+    loop.set_task_factory(asyncio.eager_task_factory)
+    try:
+        board = Board()
+        board.connect(MemoryConnection([b"eager"]))
+        for _ in range(10):
+            await asyncio.sleep(0)
+        board.stop_process()
+    finally:
+        loop.set_task_factory(None)
+    assert board.capture_text() == "eager"
