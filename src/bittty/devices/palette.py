@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from ..colour_specs import READERS
 from ..operations import Operation, atoi
-from ..options import KITTY_COLOURS, URXVT_CONTROLS
+from ..options import KITTY_COLOURS, URXVT_CONTROLS, VTE_TERMPROPS, XTERM_SPECIAL_COLOURS
 from ..palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb
 from ..parser.osc import DYNAMIC_COLORS
 from .modes import CONTOUR_PALETTE_UPDATES
@@ -19,8 +19,39 @@ if TYPE_CHECKING:
     from .board import Board
 
 
-# urxvt's colours by OSC number (rxvt.h): italic's, bold's, underline's, and the border's.
-_URXVT_COLOURS = {704: "italic", 706: "bold", 707: "underline", 708: "border"}
+# urxvt's colours by OSC number (rxvt.h): the text's by its old numbers (Rxvt_restoreFG and BG),
+# italic's, bold's, underline's, and the border's.
+_URXVT_COLOURS = {39: "foreground", 49: "background", 704: "italic", 706: "bold", 707: "underline", 708: "border"}
+
+
+def _vte_number(field: str) -> int | None:
+    """StringTokeniser::number: decimal digits, to 65535."""
+    return int(field) if field.isascii() and field.isdigit() and int(field) <= 0xFFFF else None
+
+
+def _kitty_number(field: str) -> int | None:
+    """Python's int(), as kitty's parse_color_set reads it."""
+    try:
+        return int(field)
+    except ValueError:
+        return None
+
+
+def _tmux_number(field: str) -> int | None:
+    """strtol, which input_osc_4 needs to end at the ;: none at all is 0."""
+    return 0 if not field else int(field) if re.fullmatch(r"\s*[+-]?[0-9]+", field) else None
+
+
+# How each terminal goes through OSC 4's number ; spec pairs (by Model.colour_specs): how it reads the
+# number (None: not one), whether a number it has no colour for ends them or is passed by, whether a
+# spec it cannot read does, and whether an odd number of fields is nothing at all.
+_PAIRS = {
+    "xlib": (atoi, True, True, False),  # xterm's misc.c, ChangeAnsiColorRequest
+    "urxvt": (atoi, True, False, False),  # command.C, XTerm_Color; it reads every spec but an empty one
+    "vte": (_vte_number, False, False, False),  # vteseq.cc, set_color
+    "kitty": (_kitty_number, False, False, True),  # window.py, parse_color_set
+    "tmux": (_tmux_number, True, False, False),  # input.c, input_osc_4
+}
 
 
 class PaletteDevice(Device):
@@ -45,6 +76,9 @@ class PaletteDevice(Device):
         self._painted: list[RGB] | None = None  # the table images of entries were last painted from
         self._urxvt = URXVT_CONTROLS in board.model.provides
         self._spec = READERS[board.model.colour_specs]
+        self._pairs = _PAIRS[board.model.colour_specs]
+        # The colours OSC 4 numbers: the table's, then xterm's special colours where it has them.
+        self._numbered = 256 + len(SPECIAL_ROLES) * (XTERM_SPECIAL_COLOURS in board.model.provides)
         # The special colours that draw text with an attribute, the first that applies. xterm's
         # (xterm.h, MapToColorMode) draw text with no colours of its own, while enabled (OSC 6);
         # urxvt's (screen.C, scr_refresh) text in the default foreground on any background, once set.
@@ -65,9 +99,10 @@ class PaletteDevice(Device):
             "XTPOPCOLORS": lambda op: [self.pop_colors(slot) for slot in op.args[0] or (None,)],
             "XTREPORTCOLORS": lambda op: self.board.reply(f"\x1b[?{self.depth};{self.deepest}#Q"),
             "OSC_SPECIAL_COLOR": lambda op: self._change_colours(op, 256, 5),
-            "OSC_SPECIAL_COLOR_ENABLE": self.special_color_enable,
             "OSC_RESET_SPECIAL_COLOR": lambda op: self._reset_colours(op.args[0], 256),
         }
+        if VTE_TERMPROPS not in board.model.provides:  # VTE's OSC 6 is the current file (termprops)
+            self.handlers["OSC_SPECIAL_COLOR_ENABLE"] = lambda op: self.special_color_enable(op.args[1])
         if board.model.dynamic_colours:
             self.handlers["OSC_DYNAMIC_COLOR"] = self.dynamic_colors
             self.handlers["OSC_RESET_DYNAMIC_COLOR"] = lambda op: self.reset_dynamic_color(op.args[0])
@@ -224,20 +259,26 @@ class PaletteDevice(Device):
 
     def _change_colours(self, operation: Operation, first: int, opcode: int) -> None:
         """OSC 4 (first 0) and OSC 5 (first 256): number ; spec pairs, each setting the colour, or
-        with ? asking for it. As xterm 407 does, the first number out of range, or spec it cannot
-        read, ends them; urxvt reads every spec as some colour, and passes an empty one by."""
+        with ? asking for it. A number it has no colour for, or a spec it cannot read, ends them or is
+        passed by as the terminal does (_PAIRS): xterm 407 ends them at either, and reads OSC 4 ; x as
+        entry 0."""
+        number_of, bad_number_ends, bad_spec_ends, pairs_only = self._pairs
         fields = operation.args[0].split(";")
+        if pairs_only and len(fields) % 2:
+            return
         for field, spec in zip(fields[::2], fields[1::2]):
-            number = atoi(field)  # as xterm reads it: OSC 4 ; x ; spec sets entry 0
-            if not 0 <= number < self._COLOURS - first:
-                return
+            number = number_of(field)
+            if number is None or not 0 <= number < self._numbered - first:
+                if bad_number_ends:
+                    return
+                continue
             if spec == "?":
                 self.board.answer_osc(operation, f"{opcode};{number};{format_rgb(self._get(number + first))}")
                 continue
             rgb = self._read(spec)
             if rgb is not None:
                 self._set(number + first, rgb)
-            elif not self._urxvt:
+            elif bad_spec_ends:
                 return
 
     def _reset_colours(self, data: str, first: int) -> None:
@@ -257,10 +298,11 @@ class PaletteDevice(Device):
                 self._reset(number)
 
     def urxvt_colour(self, operation: Operation) -> None:
-        """OSC 704, 706, 707 and 708, urxvt's italic, bold, underline and border colours
-        (process_color_seq, set_window_color). A spec sets one, which draws its text from then on
-        (attribute_colours); a number up to 15 sets it to that colour as it is now. ? asks: one
-        never set answers with the zeroed pixel, which is not opaque, so as rgba."""
+        """OSC 39 and 49, urxvt's old numbers for OSC 10 and 11, and 704, 706, 707 and 708, its
+        italic, bold, underline and border colours (process_color_seq, set_window_color). A spec sets
+        one, which draws its text from then on (attribute_colours); a number up to 15 sets it to that
+        colour as it is now. ? asks: one never set answers with the zeroed pixel, which is not opaque,
+        so as rgba."""
         number, spec = operation.args
         role = _URXVT_COLOURS[number]
         if spec == "?":
@@ -275,13 +317,13 @@ class PaletteDevice(Device):
             if role in self.enabled:
                 self.enabled[role] = True
 
-    def special_color_enable(self, operation: Operation) -> None:
-        """OSC 6 — which ; value pairs, each enabling (not 0) or disabling a special colour.
+    def special_color_enable(self, data: str) -> None:
+        """OSC 6 and OSC 106 — which ; value pairs, each enabling (not 0) or disabling a special colour.
 
         As xterm 407's misc.c reads them: an empty field is 0, and the first that is not a
         number, or an empty last field, ends them (so iTerm2's OSC 6 ; 1 ; bg ; ... does nothing).
         """
-        fields = operation.args[0].split(";")
+        fields = data.split(";")
         numbers = []
         for n, field in enumerate(fields):
             if field.isascii() and field.isdigit():

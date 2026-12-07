@@ -10,7 +10,7 @@ import pytest
 from bittty import Board, MemoryConnection
 from bittty.marks import Mark
 from bittty.model import GNOME, XTERM
-from bittty.present import MarkPlaced, ProgressChanged, TermpropChanged
+from bittty.present import CwdChanged, MarkPlaced, ProgressChanged, TermpropChanged, TitleChanged
 from tests.unit.helpers import Recorder
 
 ST = "\x1b\\"
@@ -211,3 +211,96 @@ def test_progress(commands, progress):
 
 def test_bel_ends_no_progress():
     assert _progress("9;4;1;50", end="\x07") == []
+
+
+# --- vte.cwd, vte.cwf and xterm.title: OSC 7, OSC 6 and the title, which OSC 666 resets --- #
+
+
+@pytest.mark.parametrize(
+    ("uri", "read"),
+    # as GLib 2.84's g_uri_parse read them, with G_URI_FLAGS_ENCODED
+    [
+        ("file:///tmp", True),
+        ("FILE:///tmp", True),
+        ("file://host/tmp", True),
+        ("file:tmp", True),
+        ("file:///a b", True),
+        ("file://a@b@c/x", True),  # the user ends at the first @
+        ("file://h:00065535/x", True),
+        ("file://host:/x", True),
+        ("file://[fe80::1%25eth0]/x", True),
+        ("file://[::1]:5/x", True),
+        ("http://host/", False),
+        ("/tmp", False),
+        ("file:///a%zzb", False),
+        ("file:///x%2", False),
+        ("file://host:65536/x", False),
+        ("file://h:1:2/x", False),  # the port begins at the first :
+        ("file://h:+1/x", False),
+        ("file://[::1/x", False),
+        ("file://[1.2.3.4]/x", False),
+        ("file://[::1]x/x", False),
+        ("file://[fe80::1%eth0]/x", False),
+    ],
+)
+def test_osc_7_takes_a_file_uri(uri, read):
+    board, _, _ = _board()
+    _osc(board, "7;" + uri)
+    assert board.console.cwd == (uri if read else "")
+
+
+@pytest.mark.parametrize(
+    ("commands", "told"),
+    [
+        (["7;file:///tmp"], ["file:///tmp"]),
+        (["7;file:///tmp", "7;file:///tmp"], ["file:///tmp"]),  # unchanged
+        (["7;file:///tmp", "7;"], ["file:///tmp", ""]),
+        (["7;file:///tmp", "7"], ["file:///tmp", ""]),
+        (["7;file:///tmp", "7;http://x/"], ["file:///tmp", ""]),
+        (["7;http://x/", "7;http://x/"], ["", ""]),  # a URI it cannot take resets, told each time
+        (["7;"], []),
+        (["7;file:///tmp", "666;vte.cwd"], ["file:///tmp", ""]),
+        (["7;file:///tmp", "666;vte."], ["file:///tmp", ""]),
+        (["7;file:///tmp", "666;vte.cwd=file:///"], ["file:///tmp"]),  # not settable by OSC 666
+        (["7;file:///tmp", "666;vte.cwd!"], ["file:///tmp"]),
+    ],
+)
+def test_the_working_directory(commands, told):
+    board, _, recorder = _board()
+    _osc(board, *commands)
+    assert recorder.of(CwdChanged) == [CwdChanged(cwd) for cwd in told]
+
+
+@pytest.mark.parametrize(
+    ("commands", "events"),
+    [
+        (["6;file:///a.txt"], [("vte.cwf", "file:///a.txt")]),
+        (["6;file:///a.txt", "6;"], [("vte.cwf", "file:///a.txt"), ("vte.cwf", None)]),
+        (["6;file:///a.txt", "666;vte.cwf"], [("vte.cwf", "file:///a.txt"), ("vte.cwf", None)]),
+        (["106;file:///a.txt"], []),
+        (["666;vte.cwf=file:///a.txt"], []),
+    ],
+)
+def test_osc_6_is_the_current_file(commands, events):
+    assert _props(*commands) == [TermpropChanged(*event) for event in events]
+
+
+@pytest.mark.parametrize("reset", ["\x1b]666;xterm.title\x1b\\", "\x1b]666;xterm.\x1b\\", "\x1bc", "\x1b[!p"])
+def test_the_title_is_reset(reset):
+    board, _, recorder = _board()
+    _osc(board, "2;mine")
+    board.feed_host_data(reset.encode())
+    assert board.title.title == "Terminal" and recorder.of(TitleChanged)[-1].title == "Terminal"
+
+
+def test_ris_and_decstr_reset_the_working_directory_and_file():
+    board, _, recorder = _board()
+    _osc(board, "7;file:///tmp", "6;file:///a.txt")
+    board.feed_host_data(b"\x1b[!p")
+    assert board.console.cwd == "" and recorder.of(TermpropChanged)[-1] == TermpropChanged("vte.cwf", None)
+
+
+def test_xterms_osc_6_is_its_colour_switch():
+    board, _, recorder = _board(XTERM)
+    _osc(board, "6;1;1")
+    assert board.palette.enabled["underline"] and not recorder.of(TermpropChanged)

@@ -99,3 +99,30 @@ def test_other_terminals_have_no_cursor_types():
     assert board.display.cursor_shape == "block"
     assert board.display.cursor == (0, 0)
     assert board.display.soft_cursor is None
+
+
+# --- gpm's mouse pointer: CSI ? Ps ; Ps m, the mask complement_pos XORs the cell's screen word with --- #
+
+
+@pytest.mark.parametrize(
+    ("data", "char", "style"),
+    [
+        ("", "A", Style(fg=_indexed(0), bg=_indexed(7))),  # 0x7700: 07 is 70, the hues inverted
+        (E + "[?1m", "A", Style(fg=_indexed(3))),  # 07 ^ 01 is 06, VGA's brown, SGR's 3
+        (E + "[?119;1m", "@", Style(fg=_indexed(0), bg=_indexed(7))),  # the glyph's place, 41 ^ 01
+        (E + "[?0;1m", "A", Style(fg=_indexed(0), bg=_indexed(7))),  # a first of 0: the power-on mask
+        (E + "[?m", "A", Style(fg=_indexed(0), bg=_indexed(7))),
+        (E + "[?1m" + E + "c", "A", Style(fg=_indexed(0), bg=_indexed(7))),  # RIS
+    ],
+)
+def test_the_pointer_xors_the_screen_word(data, char, style):
+    board = _board(data + "A")
+    assert board.display.pointer(0, 0) == (char, style)
+
+
+def test_a_character_past_the_fonts_256_keeps_its_glyph():
+    assert _board(E + "[?119;1m" + "€").display.pointer(0, 0) == ("€", Style(fg=_indexed(0), bg=_indexed(7)))
+
+
+def test_other_terminals_leave_the_pointer_to_the_chrome():
+    assert _board("A", model=XTERM).display.pointer(0, 0) is None

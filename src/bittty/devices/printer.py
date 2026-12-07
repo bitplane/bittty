@@ -16,7 +16,7 @@ from ..connections.printer_config import (
 )
 from ..connections.serial_line import FlowControl
 from ..operations import Operation, param, param_count
-from ..options import LINUX_CHARSETS, VTE_CONTROLS
+from ..options import LINUX_CHARSETS, URXVT_CONTROLS, VTE_CONTROLS
 from .base import Device
 
 if TYPE_CHECKING:
@@ -48,6 +48,14 @@ def _partial_suffix_length(data, patterns) -> int:
     return 0
 
 
+def _byte_as_latin1(error: UnicodeDecodeError) -> tuple[str, int]:
+    """urxvt's next_char: a byte mbrtowc cannot read is the character of its value, Latin-1's."""
+    return chr(error.object[error.start]), error.start + 1
+
+
+codecs.register_error("urxvt", _byte_as_latin1)
+
+
 class PrinterDevice(Device):
     """Own printer modes and the byte-oriented auxiliary port."""
 
@@ -63,9 +71,16 @@ class PrinterDevice(Device):
         self.print_extent = False
         self.configuration = PrinterConfiguration()
         self._byte_pending = b""
-        # The linux console keeps what is not UTF-8 as bytes (U+DC80 to U+DCFF), for its charsets to read.
-        errors = "surrogateescape" if LINUX_CHARSETS in board.model.provides else "replace"
-        self._decoder = codecs.getincrementaldecoder("utf-8")(errors=errors)
+        # What is not UTF-8: the linux console keeps it as bytes (U+DC80 to U+DCFF), for its charsets to
+        # read; urxvt reads each byte as Latin-1's character.
+        self._errors = (
+            "surrogateescape"
+            if LINUX_CHARSETS in board.model.provides
+            else "urxvt"
+            if URXVT_CONTROLS in board.model.provides
+            else "replace"
+        )
+        self.decode_as("utf-8")
         self.handlers = {
             "MC": self.media_copy,
             "DECMC": self.dec_media_copy,
@@ -76,6 +91,10 @@ class PrinterDevice(Device):
         }
         if VTE_CONTROLS in board.model.provides:  # it answers that no printer is there
             self.handlers["DSR_PRINTER"] = lambda op: board.reply("\x1b[?13n")
+
+    def decode_as(self, encoding: str) -> None:
+        """Read the child's bytes in encoding from now on (urxvt's OSC 701)."""
+        self._decoder = codecs.getincrementaldecoder(encoding)(errors=self._errors)
 
     @property
     def capabilities(self):

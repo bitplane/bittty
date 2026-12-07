@@ -29,6 +29,7 @@ _CP437 = "\0☺☻♥♦♣♠•◘○◙♂♀♪♫☼▶◀↕‼¶§▬↨�
 _CP437 += bytes(range(0x80, 0x100)).decode("cp437")
 # The font's places, the IBM PC's; the first is blank.
 FONT = " " + _CP437[1:]
+PLACES = {char: place for place, char in enumerate(_CP437)}  # the place of each of the first 256
 
 # consolemap.c's maps, by the designator vc_setGx takes for each: each byte's code.
 MAPS: dict[str, tuple[int, ...]] = {

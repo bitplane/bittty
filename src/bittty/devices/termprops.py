@@ -16,13 +16,19 @@ shell's signals, which vte.sh sends from its prompt, are marks (bittty.marks): p
 preexec the output, and postexec, whose value is the exit status, the end. postexec is ephemeral:
 told once, it is unset. Progress is ProgressChanged, and the rest TermpropChanged.
 
-Not here: vte.cwd, vte.cwf and xterm.title, VTE's copies of OSC 7, OSC 6 and the title, which only
-reset and query reach; vte.icon.image, which a sixel image of ID 65535 sets; and the vte.ext
-names, which an embedder installs.
+vte.cwd, vte.cwf and xterm.title are what OSC 7, OSC 6 and the window title set, which OSC 666 can
+reset and query but not set. OSC 7 and 6 take a file: URI that GLib's g_uri_parse reads; anything
+else, or nothing, resets them. The working directory is told as CwdChanged and the title as
+TitleChanged.
+
+Not here: vte.icon.image, which only a sixel image of ID 65535 sets, and VTE draws none until its
+embedder turns sixel on (enable-sixel, off by default); and the vte.ext names, which an embedder
+installs, each of a type to read its value by.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -71,9 +77,51 @@ def _in_range(low: int, high: int, signed: bool = False) -> Callable[[str], int 
     return parse
 
 
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+_BAD_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
+def _ip_literal(address: str) -> bool:
+    """parse_ip_literal: what is between [ and ], an IPv6 address and any zone after a %25."""
+    address, percent, zone = address.partition("%")
+    if percent and not (zone.startswith("25") and len(zone) > 2):
+        return False
+    try:
+        ipaddress.IPv6Address(address)
+    except ValueError:
+        return False
+    return True
+
+
+def _file_uri(text: str) -> bool:
+    """Whether g_uri_parse, with G_URI_FLAGS_ENCODED, reads text as a URI whose scheme is file: its
+    %-escapes, and an authority's host and port, are checked; nothing else is."""
+    scheme = _SCHEME.match(text)
+    if scheme is None or scheme[0].lower() != "file:" or _BAD_ESCAPE.search(text):
+        return False
+    rest = text[scheme.end() :]
+    if not rest.startswith("//"):
+        return True
+    authority = re.match(r"[^/?#]*", rest[2:])[0]
+    user, at, host = authority.partition("@")
+    host = host if at else user
+    if host.startswith("["):
+        address, bracket, port = host[1:].partition("]")
+        if not (bracket and _ip_literal(address) and port[:1] in ("", ":")):
+            return False
+        port = port[1:]
+    else:
+        port = host.partition(":")[2]
+    return not port or port.isascii() and port.isdigit() and int(port) <= 0xFFFF
+
+
 # The registry: name -> how its value is read (None: it has none, and is signalled), in VTE's
-# order, which is the order changes are told in. Those OSC 666 cannot set are left out.
+# order, which is the order changes are told in. vte.cwd, vte.cwf and xterm.title are read by OSC 7,
+# OSC 6 and the title controls, not OSC 666.
 _REGISTRY: dict[str, Callable[[str], object] | None] = {
+    "vte.cwd": None,
+    "vte.cwf": None,
+    "xterm.title": None,
     "vte.container.name": _string,
     "vte.container.runtime": _string,
     "vte.container.uid": lambda text: _integer(text, signed=False),
@@ -84,6 +132,8 @@ _REGISTRY: dict[str, Callable[[str], object] | None] = {
     "vte.progress.value": _in_range(0, 100),
     "vte.icon.color": vte_parse_any,
 }
+_NO_OSC = frozenset({"vte.cwd", "vte.cwf", "xterm.title"})
+_SIGNALS = frozenset(name for name, parse in _REGISTRY.items() if parse is None) - _NO_OSC
 _EPHEMERAL = frozenset({"vte.shell.postexec"})
 # The shell's signals as marks, in the order a prompt sees them: the last command ends, then the prompt.
 _MARKS = {"vte.shell.postexec": "end", "vte.shell.precmd": "prompt", "vte.shell.preexec": "output"}
@@ -108,7 +158,12 @@ class TermpropDevice(Device):
         self.progress = ("none", 0)  # as last told
         self.handlers = {}
         if VTE_TERMPROPS in board.model.provides:
-            self.handlers = {"VTE_TERMPROP": self.termprop, "CONEMU_PROGRESS": self.conemu_progress}
+            self.handlers = {
+                "VTE_TERMPROP": self.termprop,
+                "CONEMU_PROGRESS": self.conemu_progress,
+                "OSC_CWD": lambda op: self.uri("vte.cwd", op.args[0]),
+                "OSC_SPECIAL_COLOR_ENABLE": lambda op: op.args[0] == 6 and self.uri("vte.cwf", op.args[1]),
+            }
 
     def termprop(self, operation: Operation) -> None:
         """OSC 666 ; termprop ; termprop ...: each set, signalled, reset or queried in turn."""
@@ -142,7 +197,7 @@ class TermpropDevice(Device):
                 self._reset(name)
             else:
                 self._set(name, parsed)
-        elif operator == "!" and known and parse is None and not value:
+        elif operator == "!" and name in _SIGNALS and not value:
             self.dirty.add(name)
         return operator == "?" and not value
 
@@ -152,8 +207,23 @@ class TermpropDevice(Device):
             self.dirty.add(name)
 
     def _reset(self, name: str) -> None:
-        if self.values.pop(name, None) is not None:
+        if name == "xterm.title":  # the title device keeps it
+            self.board.title.untitle()
+        elif self.values.pop(name, None) is not None:
             self.dirty.add(name)
+
+    def uri(self, name: str, text: str) -> None:
+        """OSC 7 and VTE's OSC 6 (set_termprop_uri): a file: URI sets the working directory or the
+        current file; any other text, or none, resets it."""
+        if not text:
+            self._reset(name)
+        elif self.values.get(name) != text:
+            if _file_uri(text):
+                self.values[name] = text
+            else:
+                self.values.pop(name, None)
+            self.dirty.add(name)
+        self._tell()
 
     def conemu_progress(self, operation: Operation) -> None:
         """OSC 9 ; 4 ; state ; percent, as conemu_extension sets the progress termprops: BEL ends
@@ -176,7 +246,7 @@ class TermpropDevice(Device):
         """RIS and DECSTR reset every termprop, and take back a signal not yet told."""
         for name in _REGISTRY:
             self._reset(name)
-        self.dirty -= {name for name, parse in _REGISTRY.items() if parse is None}
+        self.dirty -= _SIGNALS
         self._tell()
 
     def _tell(self) -> None:
@@ -186,8 +256,10 @@ class TermpropDevice(Device):
             if name in self.dirty:
                 status = self.values.get(name)
                 board.blitter.mark(Mark(kind, status=None if status is None else str(status)))
+        if "vte.cwd" in self.dirty:
+            board.console.set_cwd(self.values.get("vte.cwd") or "")
         for name in _REGISTRY:
-            if name in self.dirty and name not in _MARKS and name not in _PROGRESS:
+            if name in self.dirty and name not in _MARKS and name not in _PROGRESS and name != "vte.cwd":
                 board.present(TermpropChanged(name, self.values.get(name)))
         value = self.values.get("vte.progress.value")
         state = "none" if value is None else _HINTS[self.values.get("vte.progress.hint", 1)]

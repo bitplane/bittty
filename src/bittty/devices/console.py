@@ -22,6 +22,7 @@ from ..options import (
     LINUX_SETTERM,
     SYNC_UPDATE_DCS,
     SCREEN_CONTROLS,
+    VTE_TERMPROPS,
     XTERM_EXTRAS,
 )
 from ..operations import Operation, atoi, param
@@ -91,6 +92,22 @@ _POINTER_SETTINGS = {"__default__": "text", "__grabbed__": "default"}
 _POINTER_STACK = 16  # kitty keeps 16 shapes for each screen, dropping the oldest
 
 _URXVT_FONTS = ("normal", "bold", "italic", "bold italic")  # OSC 710 to 713
+
+
+def _codeset(locale: str) -> str:
+    """The codec a locale's characters are read in, as glibc's setlocale and nl_langinfo(CODESET)
+    give it urxvt, every locale taken to be installed: the codeset its name gives after the dot, or C's
+    (ASCII) for one it cannot be or that names none. An empty name is the locale it started in, UTF-8."""
+    if not locale:
+        return "utf-8"
+    codeset = locale.partition(".")[2].partition("@")[0]
+    try:
+        b"a".decode(codeset or "ascii", "ignore")  # LookupError too for a codec that is not a text encoding
+    except LookupError:
+        return "ascii"
+    return codeset or "ascii"
+
+
 # Konsole's OSC 50 cursor shapes (Enum::CursorShapeEnum): block, I-beam, underline; as DECSCUSR's blinking style.
 _KONSOLE_CURSORS = {"0": 1, "1": 5, "2": 3}
 
@@ -129,10 +146,11 @@ class ConsoleDevice(Device):
             "C0_BEL": lambda op: self.bell(),
             "C0_ENQ": lambda op: self.send_answerback(),
             "OSC_CLIPBOARD": self.handle_clipboard,
-            "OSC_CWD": self.handle_cwd,
             "OSC_POINTER_SHAPE": self.handle_pointer_shape,
             "OSC_FONT": self.handle_font,
         }
+        if VTE_TERMPROPS not in board.model.provides:  # VTE's is a termprop
+            self.handlers["OSC_CWD"] = lambda op: self.set_cwd(op.args[0])
         if board.model.window_ops:
             self.handlers["XTWINOPS"] = self.handle_window_op
         if KITTY_POINTER_SHAPES in board.model.provides:
@@ -143,6 +161,8 @@ class ConsoleDevice(Device):
             self.handlers["OSC_FONT"] = lambda op: self.urxvt_font(Operation("URXVT_FONT", (50, *op.args), op.raw))
             self.handlers["URXVT_FONT"] = self.urxvt_font
             self.handlers["URXVT_VIEW"] = self.urxvt_view
+            self.handlers["URXVT_LOCALE"] = self.urxvt_locale
+            self.handlers["URXVT_CELL_INFO"] = self.urxvt_cell_info
         self.volumes = board.model.bell_volumes
         if self.volumes:
             self.handlers["DECSWBV"] = lambda op: self.set_bell_volume("warning_bell_volume", op.args[0])
@@ -245,10 +265,10 @@ class ConsoleDevice(Device):
 
     # --- OSC desktop settings --- #
 
-    def handle_cwd(self, operation: Operation) -> None:
-        """OSC 7 — record the reported working directory."""
-        self.cwd = operation.args[0]
-        self.board.present(CwdChanged(self.cwd))
+    def set_cwd(self, uri: str) -> None:
+        """OSC 7 — the working directory the shell reports; VTE's goes through its termprops."""
+        self.cwd = uri
+        self.board.present(CwdChanged(uri))
 
     def handle_pointer_shape(self, operation: Operation) -> None:
         """OSC 22 — the requested mouse-pointer shape."""
@@ -365,6 +385,25 @@ class ConsoleDevice(Device):
             self.board.present(ViewScrollRequest(-lines if number == 720 else lines))
         elif self.board.display.keeps_scrollback:
             self.board.present(ScrollbackCleared())
+
+    def urxvt_locale(self, operation: Operation) -> None:
+        """OSC 701 ; locale, urxvt's: the child's characters are read in its codeset from then on
+        (set_locale, next_char). ? asks, and is answered with no name, as urxvt does without its
+        insecure option. Not done: the rest of a read the OSC came in, which bittty has read in the
+        old locale before it parses; the keys, which urxvt sends in the locale too; and IUTF8, which it
+        sets on the tty for a UTF-8 one."""
+        data = operation.args[0]
+        if data == "?":
+            self.board.answer_osc(operation, "701;")
+        else:
+            self.board.printer.decode_as(_codeset(data))
+
+    def urxvt_cell_info(self, operation: Operation) -> None:
+        """OSC 776 ; ?, urxvt's: the cell's width and height in pixels and its baseline, the font's
+        ascent (URxvt_cellinfo), as the chrome has said them (TerminalCaps), else 0, as CSI 16 t."""
+        if operation.args[0] == "?":
+            width, height = self.board.caps.cell_px or (0, 0)
+            self.board.answer_osc(operation, f"776;{width};{height};{self.board.caps.cell_baseline or 0}")
 
     def handle_clipboard(self, operation: Operation) -> None:
         """OSC 52 — set the clipboard, or answer a query with its current contents."""

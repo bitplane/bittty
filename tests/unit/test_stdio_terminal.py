@@ -422,3 +422,34 @@ def test_render_shows_the_host_cursor_over_a_linux_soft_cursor_of_a_size(capsys)
     display.board.parser.feed("ab\x1b[?22;0;64c")
     display.render_screen()
     assert capsys.readouterr().out.endswith("\033[1;3H\033[?25h")
+
+
+def test_render_gives_the_host_cursor_the_childs_shape(capsys):
+    """DECSCUSR is passed on, blink and all, and only when it changes."""
+    display = StdioTerminal()
+    display.render_screen()
+    assert capsys.readouterr().out.endswith("\033[2 q\033[1;1H\033[?25h")  # a steady block
+    display.render_screen()
+    assert "\033[2 q" not in capsys.readouterr().out
+    display.board.parser.feed("\x1b[5 q")
+    display.render_screen()
+    assert capsys.readouterr().out.endswith("\033[5 q\033[1;1H\033[?25h")  # a blinking bar
+    display.board.parser.feed("\x1b[?12l")
+    display.render_screen()
+    assert capsys.readouterr().out.endswith("\033[6 q\033[1;1H\033[?25h")  # mode 12 stops it blinking
+
+
+def test_render_gives_the_host_the_nearest_shape_to_a_linux_cursor(capsys):
+    display = StdioTerminal(Board(model=LINUX))
+    display.board.parser.feed("\x1b[?3c")  # a lower third
+    display.render_screen()
+    assert capsys.readouterr().out.endswith("\033[4 q\033[1;1H\033[?25h")
+
+
+def test_restore_terminal_gives_back_the_hosts_own_cursor(capsys):
+    display = StdioTerminal()
+    display.restore_terminal()
+    assert "\033[0 q" not in capsys.readouterr().out  # never shaped
+    display.render_screen()
+    display.restore_terminal()
+    assert "\033[0 q\033[?1004l" in capsys.readouterr().out

@@ -2,7 +2,7 @@
 
 import pytest
 
-from bittty import Board, KeyEvent, MemoryConnection, MouseButton, MouseEvent
+from bittty import Board, KeyEvent, MemoryConnection, MouseButton, MouseEvent, TerminalCaps
 from bittty.model import URXVT, XTERM
 from bittty.palette import format_rgb
 from bittty.present import FontChanged, ScrollbackCleared, TitleChanged, ViewScrollRequest
@@ -243,6 +243,66 @@ def test_osc_4_passes_an_empty_colour_by():
     """XTerm_Color: set_window_color ignores an empty spec, and the pairs go on, where xterm's end."""
     board, _, _ = _run(E + "]4;1;;2;#010203\x07")
     assert board.palette.colors[2] == (1, 2, 3)
+
+
+def test_osc_4_has_no_special_colours():
+    """XTerm_Color: 0 to 255 (maxTermCOLOR), and the first number past them ends the pairs."""
+    board, _, _ = _run(E + "]4;256;#010203;1;#010203\x07")
+    assert board.palette.roles["bold"] is None and board.palette.colors[1] != (1, 2, 3)
+
+
+@pytest.mark.parametrize(("osc", "role"), [("39", "foreground"), ("49", "background")])
+def test_osc_39_and_49_are_the_text_colours(osc, role):
+    """Rxvt_restoreFG and Rxvt_restoreBG: process_color_seq on the text's colours, answered by their number."""
+    board, wire, _ = _run(E + f"]{osc};#010203\x07" + E + f"]{osc};?\x07")
+    assert board.palette.colour(role) == (1, 2, 3)
+    assert wire.data == [E + f"]{osc};rgb:0101/0202/0303\x07"]
+
+
+# --- OSC 776, the cell; OSC 701, the locale --- #
+
+
+def test_osc_776_answers_the_cell_and_its_baseline():
+    board, wire, _ = _run("")
+    board.caps = TerminalCaps(cell_px=(9, 18), cell_baseline=14)
+    board.feed_host_data((E + "]776;?" + E + "\\" + E + "]776;x\x07").encode())
+    assert wire.data == [E + "]776;9;18;14" + E]
+
+
+def test_osc_776_answers_0_for_what_the_chrome_has_not_said():
+    _, wire, _ = _run(E + "]776;?\x07")
+    assert wire.data == [E + "]776;0;0;0\x07"]
+
+
+def test_osc_701_is_answered_with_no_locale():
+    """Without its insecure option urxvt answers with an empty name."""
+    _, wire, _ = _run(E + "]701;?\x07")
+    assert wire.data == [E + "]701;\x07"]
+
+
+def test_a_byte_that_is_not_utf8_is_latin1():
+    """next_char: what mbrtowc cannot read is the byte's own character, not U+FFFD."""
+    board, _, _ = _run("")
+    board.feed_host_data(b"\xe9\xc3\xa9\xe2\x82x")
+    assert _row(board) == "\xe9\xe9\xe2x"  # U+0082 is a C1 control, which it drops
+
+
+@pytest.mark.parametrize(
+    ("locale", "data", "text"),
+    [
+        ("en_US.ISO-8859-1", b"\xe9\xc3\xa9", "\xe9\xc3\xa9"),
+        ("ja_JP.eucJP", b"\xa4\xa2", "\u3042"),
+        ("C", b"\xe9\xc3\xa9", "\xe9\xc3\xa9"),  # ASCII: each byte past it as Latin-1
+        ("en_US", b"\xe9\xc3\xa9", "\xe9\xc3\xa9"),  # no codeset named: C's, here
+        ("xx_XX.NOSUCH", b"\xe9\xc3\xa9", "\xe9\xc3\xa9"),  # no such locale: C
+        ("C.UTF-8", b"\xe9\xc3\xa9", "\xe9\xe9"),
+        ("", b"\xc3\xa9", "\xe9"),  # the locale it started in
+    ],
+)
+def test_osc_701_reads_the_characters_in_the_locale(locale, data, text):
+    board, _, _ = _run(E + "]701;en_US.ISO-8859-1\x07" + E + f"]701;{locale}\x07")
+    board.feed_host_data(data)
+    assert _row(board) == text
 
 
 @pytest.mark.parametrize(

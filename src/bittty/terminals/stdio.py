@@ -52,6 +52,10 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+# DECSCUSR's steady shapes, each one less blinking. The linux console's own are the nearest the venue
+# has: its lower third an underline, its lower half and two thirds a block.
+_DECSCUSR = {"block": 2, "underline": 4, "bar": 6, "lower third": 4, "lower half": 2, "two thirds": 2}
+
 # Host mouse-tracking enable strings (always paired with SGR 1006 so the reports
 # we intercept are in the SGR form handle_sgr_mouse_sequence parses).
 _HOST_MOUSE_ENABLE = {
@@ -136,6 +140,7 @@ class StdioTerminal(Terminal):
         self._repaint: set[int] = set()  # rows to paint though unchanged: blinking, or the cursor's
         self._palette_seen: int | None = None  # the palette's generation last drawn in
         self._cursor_row: int | None = None  # the row the cursor was last drawn on, by this terminal
+        self._host_cursor: int | None = None  # the DECSCUSR the venue's own cursor was last given
         self._inks: dict = {}  # in_palette's styles, for this generation
         self._partnered: dict[Placement, Placement] = {}  # images in their partners' colours, for the cursor
         self.clock = 0.0  # the loop's clock at the last tick
@@ -295,8 +300,10 @@ class StdioTerminal(Terminal):
         if HAS_UNIX_TERMIOS and self.old_termios:
             termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, self.old_termios)
         # 0q: DECLL has no save/restore analogue, so extinguish the LEDs rather
-        # than leak the child's indications onto the outer terminal.
-        print("\033[?1004l\033[?25h\033[2J\033[H\033[?5;12;2004;2031r\033[0q", end="", flush=True)
+        # than leak the child's indications onto the outer terminal. Nor has DECSCUSR: 0 is
+        # the venue's own cursor (xterm's blinking block, whose blinking ?12 then restores).
+        shape = "" if self._host_cursor is None else "\033[0 q"
+        print(f"{shape}\033[?1004l\033[?25h\033[2J\033[H\033[?5;12;2004;2031r\033[0q", end="", flush=True)
 
     # --- rendering --- #
 
@@ -344,9 +351,9 @@ class StdioTerminal(Terminal):
     def render_screen(self) -> None:
         """Render the current board state to stdout, then place the host's hardware cursor.
 
-        The cursor is the host terminal's own: position it and show it when the child wants
-        it visible (DECTCEM), and the host hollows it on unfocus by itself, exactly like a
-        real terminal. Where the palette has partners, this terminal draws it instead. The linux
+        The cursor is the host terminal's own: position it, give it the child's shape (DECSCUSR),
+        and show it when the child wants it visible (DECTCEM), and the host hollows it on unfocus
+        by itself, exactly like a real terminal. Where the palette has partners, this terminal draws it instead. The linux
         console's software cursor it draws too, as the cell under the cursor in other colours.
 
         A row is written whole and never erased after: xterm's EL at the end of a full row
@@ -397,7 +404,10 @@ class StdioTerminal(Terminal):
         self._repaint = set()
         self.draw_chrome()
         if shaped and drawn_cursor is None and cursor[1] + offset < self.height:
-            print(f"\033[{cursor[1] + offset + 1};{cursor[0] + 1}H\033[?25h", end="", flush=True)
+            style = _DECSCUSR[self.port.cursor_shape] - self.port.cursor_blinking
+            shape = "" if style == self._host_cursor else f"\033[{style} q"
+            self._host_cursor = style
+            print(f"{shape}\033[{cursor[1] + offset + 1};{cursor[0] + 1}H\033[?25h", end="", flush=True)
         else:
             print(end="", flush=True)
 

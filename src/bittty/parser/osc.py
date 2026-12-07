@@ -205,7 +205,8 @@ OSC_COMMANDS = {
     3: ("OSC_X_PROPERTY", text),  # name=value, or name to delete it: an X property of the window
     4: ("OSC_SET_PALETTE", text),  # n ; spec [; n ; spec ...] — set or query palette entries
     5: ("OSC_SPECIAL_COLOR", text),  # n ; spec — set or query a special colour (bold, underline, ...)
-    6: ("OSC_SPECIAL_COLOR_ENABLE", text),  # n ; 0|1 — enable or disable a special colour
+    # n ; 0|1 — enable or disable a special colour; VTE's OSC 6 is the current file's URI
+    **{number: ("OSC_SPECIAL_COLOR_ENABLE", _numbered(number)) for number in (6, 106)},
     7: ("OSC_CWD", text),  # the working directory, as a file:// URI
     8: ("OSC_HYPERLINK", hyperlink),
     **{number: ("OSC_DYNAMIC_COLOR", _numbered(number)) for number in DYNAMIC_COLORS},
@@ -219,14 +220,16 @@ OSC_COMMANDS = {
     176: ("OSC_APP_ID", text),  # foot: the window's Wayland app-id
     555: ("OSC_FLASH", text),  # foot: flash the window
     666: ("VTE_TERMPROP", text),  # name=value ; name! ; name ; prefix. ; name? — VTE's termprops
+    701: ("URXVT_LOCALE", text),  # locale, or ? — urxvt's locale, which its characters are read in
     702: ("URXVT_VERSION", text),  # ? — urxvt's name and version
-    # urxvt's: the italic, bold, underline and border colours; the fonts, 710 being OSC 50; the view
-    **{number: ("URXVT_COLOR", _numbered(number)) for number in (704, 706, 707, 708)},
+    # urxvt's: the old text colours, and the italic, bold, underline and border colours; the fonts,
+    # 710 being OSC 50; the view; the cell's size
+    **{number: ("URXVT_COLOR", _numbered(number)) for number in (39, 49, 704, 706, 707, 708)},
     **{number: ("URXVT_FONT", _numbered(number)) for number in (710, 711, 712, 713)},
     **{number: ("URXVT_VIEW", _numbered(number)) for number in (720, 721)},
+    776: ("URXVT_CELL_INFO", text),
     104: ("OSC_RESET_PALETTE", text),  # [n ; ...] — reset the listed palette entries, or all
     105: ("OSC_RESET_SPECIAL_COLOR", text),
-    106: ("OSC_SPECIAL_COLOR_ENABLE", text),  # xterm's other number for OSC 6
     21: ("OSC_KITTY_COLOURS", text),  # key=value ; ...: kitty's colour control
     **{number + 100: ("OSC_RESET_DYNAMIC_COLOR", _numbered(number)) for number in DYNAMIC_COLORS},
 }

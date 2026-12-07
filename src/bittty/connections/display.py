@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from ..linux_attributes import CUR_SW, soft_cursor
+from ..linux_attributes import CUR_SW, complemented, soft_cursor
 
 if TYPE_CHECKING:
     from ..caps import TerminalCaps
@@ -170,6 +170,16 @@ class DisplayPort:
             return None
         style, _ = self.page.get_cell(*position)
         return soft_cursor(style, cursor_type)
+
+    def pointer(self, x: int, y: int) -> tuple[str, Style] | None:
+        """How the linux console draws gpm's mouse pointer on cell x, y: its character and style with
+        the cell's screen word XORed with the pointer's mask (CSI ? Ps ; Ps m). None on a terminal
+        that leaves the pointer to the chrome."""
+        mask = self.board.mouse.pointer_mask
+        if mask is None:
+            return None
+        style, char = self.page.get_cell(x, y)
+        return complemented(char, style, mask)
 
     # --- the console's timings, read by the terminal (chrome) when it arms its timers --- #
 

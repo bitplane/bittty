@@ -194,6 +194,21 @@ def test_kitty_reads_with_to_color(spec, rgb):
         ("grey101", None),
         ("greyish", None),
         ("aqua", (0x00, 0xFF, 0xFF)),
+        # as glibc's sscanf read them: a sign and 0x count in a width, and wrap as unsigned
+        ("rgb:-f/00/00", (0xF1, 0x00, 0x00)),
+        ("rgb:0xf/1/22", None),
+        ("rgb:ff/ 1/ 2", (0xFF, 0x01, 0x02)),
+        ("#+1+2+3", (1, 2, 3)),
+        ("#-1-2-3", (0xFF, 0xFE, 0xFD)),
+        ("rgb:+fff/-fff/0x12", (0x0F, 0xF0, 0x00)),
+        ("+1,-2,3x", (1, 0xFE, 3)),
+        ("1 ,2,3", None),
+        ("0x1,2,3", None),
+        ("cmyk:0x1p-1/0/0/0", (127, 0xFF, 0xFF)),  # strtod's hex
+        ("cmy: .5/0/0", (127, 0xFF, 0xFF)),
+        ("cmy:1e/0/0", None),  # what it took, 1e, is no number
+        ("cmyk:nan/0/0/0", None),
+        ("cmy:infinity/0/0", None),
     ],
 )
 def test_tmux_reads_with_colour_parse_x11(spec, rgb):

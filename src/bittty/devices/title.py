@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from .board import Board
 
 _HEX_LABEL = re.compile(r"(?:[0-9A-Fa-f]{2})*")
+_UNTITLED = "Terminal"  # what the chrome shows until the child names the window
 _SLOTS = 10
 
 
@@ -21,8 +22,8 @@ class TitleDevice(Device):
 
     def __init__(self, board: Board) -> None:
         self.board = board
-        self.title = "Terminal"
-        self.icon_title = "Terminal"
+        self.title = _UNTITLED
+        self.icon_title = _UNTITLED
         # XTWINOPS 22/23: xterm's ring of ten (window, icon) slots, None for a title not saved.
         self._slots: list[tuple[str | None, str | None]] = [(None, None)] * _SLOTS
         self._used = 0
@@ -92,6 +93,12 @@ class TitleDevice(Device):
         if icon:
             self.icon_title = label
         self._notify()
+
+    def untitle(self) -> None:
+        """VTE's xterm.title reset: the window has no title of the child's."""
+        if self.title != _UNTITLED:
+            self.title = _UNTITLED
+            self._notify()
 
     def push(self, which: int = 0, slot: int = 0) -> None:
         """XTWINOPS 22 — save the titles, as xterm 407 does: both (0), the icon's (1) or the

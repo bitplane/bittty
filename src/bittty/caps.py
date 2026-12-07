@@ -27,6 +27,7 @@ class TerminalCaps:
 
     color_depth: str = "unknown"  # "monochrome" / "16" / "256" / "truecolor" / "unknown"
     cell_px: tuple[int, int] | None = None  # character cell size in pixels (CSI 16 t)
+    cell_baseline: int | None = None  # pixels from a cell's top to its text's baseline, the font's ascent
     window_px: tuple[int, int] | None = None  # window size in pixels (CSI 14 t)
     screen_px: tuple[int, int] | None = None  # the display's size in pixels (CSI 15 t)
     # The venue's own colours, as (entry of the 256, or palette role, RGB) pairs: the ANSI 16 (OSC 4),

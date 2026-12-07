@@ -249,39 +249,74 @@ def kitty_color_spec(spec: str) -> RGB | None:
 
 # --- tmux: colour.c's colour_parseX11 --- #
 
+_C_SPACE = " \t\n\v\f\r"
+# What glibc's scanf takes for a conversion before it knows whether it is a number: it does not give
+# back what it took, so 1e is no %lf and 0x no %x, where a longer look would have read 1 and 0.
+_SCANNED = {
+    "x": re.compile(r"[+-]?(?:0[xX])?[0-9a-fA-F]*"),
+    "d": re.compile(r"[+-]?[0-9]*"),
+    "lf": re.compile(
+        r"[+-]?(?:0[xX][0-9a-fA-F]*\.?[0-9a-fA-F]*(?:[pP][+-]?[0-9]*)?"
+        r"|(?i:infinity|inf|nan(?:\([0-9A-Za-z_]*\))?)|[0-9]*\.?[0-9]*(?:[eE][+-]?[0-9]*)?)"
+    ),
+}
+
+
+def _strtod(token: str) -> float:
+    if re.match(r"[+-]?0[xX]", token):
+        return float.fromhex(token)
+    return float(token.partition("(")[0])
+
+
+def _sscanf(text: str, form: str) -> list | None:
+    """glibc's sscanf, for the forms colour_parseX11 has: their literal characters, and %0Nx, %d and %lf,
+    each after C's spaces, its width counting a sign and 0x. Every value, or None if one is missing."""
+    values, at = [], 0
+    for literal, width, kind in re.findall(r"([^%]*)%0?([0-9]*)(x|d|lf)", form):
+        if not text.startswith(literal, at):
+            return None
+        at += len(literal)
+        while at < len(text) and text[at] in _C_SPACE:
+            at += 1
+        token = _SCANNED[kind].match(text, at, at + int(width) if width else len(text))[0]
+        try:
+            values.append(int(token, 16) if kind == "x" else int(token) if kind == "d" else _strtod(token))
+        except ValueError:
+            return None
+        at += len(token)
+    return values
+
+
+# colour_parseX11's forms: those it needs a length for, the form, and the shift to 8 bits.
 _TMUX_FORMS = (
-    (12, re.compile(r"rgb:\s*([0-9a-fA-F]{1,2})/\s*([0-9a-fA-F]{1,2})/\s*([0-9a-fA-F]{1,2})"), 0),
-    (7, re.compile(r"#\s*([0-9a-fA-F]{1,2})\s*([0-9a-fA-F]{1,2})\s*([0-9a-fA-F]{1,2})"), 0),
-    (None, re.compile(r"\s*([+-]?[0-9]+),\s*([+-]?[0-9]+),\s*([+-]?[0-9]+)"), 0),
-    (18, re.compile(r"rgb:\s*([0-9a-fA-F]{1,4})/\s*([0-9a-fA-F]{1,4})/\s*([0-9a-fA-F]{1,4})"), 8),
-    (13, re.compile(r"#\s*([0-9a-fA-F]{1,4})\s*([0-9a-fA-F]{1,4})\s*([0-9a-fA-F]{1,4})"), 8),
+    (12, "rgb:%02x/%02x/%02x", 0),
+    (7, "#%02x%02x%02x", 0),
+    (None, "%d,%d,%d", 0),
+    (18, "rgb:%04x/%04x/%04x", 8),
+    (13, "#%04x%04x%04x", 8),
 )
-_TMUX_FLOAT = r"\s*([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
-_TMUX_CMYK = re.compile(rf"cmyk:{_TMUX_FLOAT}/{_TMUX_FLOAT}/{_TMUX_FLOAT}/{_TMUX_FLOAT}")
-_TMUX_CMY = re.compile(rf"cmy:{_TMUX_FLOAT}/{_TMUX_FLOAT}/{_TMUX_FLOAT}")
-_TMUX_GREY = re.compile(r"\s*[+-]?[0-9]+")
 
 
 def tmux_color_spec(spec: str) -> RGB | None:
-    """colour_parseX11 (tmux 3.6a's colour.c), as sscanf reads them but without its signs and 0x in
-    hex: rgb:rr/gg/bb and #rrggbb at those lengths, r,g,b in decimal, rgb:rrrr/gggg/bbbb and
-    #rrrrggggbbbb, cmyk:c/m/y/k and cmy:c/m/y fractions; then a name, spaces trimmed, in any case.
-    grayN and greyN are worked out, N percent rounded, as rgb.txt has them, but strtonum also reads
-    "grey 50" and "gray+5"."""
+    """colour_parseX11 (tmux 3.6a's colour.c), as glibc's sscanf reads it: rgb:rr/gg/bb and #rrggbb
+    at those lengths, r,g,b in decimal, rgb:rrrr/gggg/bbbb and #rrrrggggbbbb, each to the low 8 bits of
+    an unsigned int (so -1 is ff); cmyk:c/m/y/k and cmy:c/m/y fractions; then a name, spaces trimmed,
+    in any case. grayN and greyN are worked out, N percent rounded, as rgb.txt has them, but strtonum
+    also reads "grey 50" and "gray+5"."""
     for length, form, shift in _TMUX_FORMS:
-        if (length is None or len(spec) == length) and (match := form.match(spec)):
-            return tuple(int(channel, 16 if length else 10) >> shift & 0xFF for channel in match.groups())
-    if inks := _TMUX_CMYK.match(spec) or _TMUX_CMY.match(spec):
-        cyan, magenta, yellow, black = (*map(float, inks.groups()), 0.0)[:4]
-        if all(0 <= ink <= 1 for ink in (cyan, magenta, yellow, black)):
-            return tuple(int((1 - ink) * (1 - black) * 255) for ink in (cyan, magenta, yellow))
+        if (length is None or len(spec) == length) and (values := _sscanf(spec, form)):
+            return tuple((value & 0xFFFFFFFF) >> shift & 0xFF for value in values)
+    inks = _sscanf(spec, "cmyk:%lf/%lf/%lf/%lf") or (cmy := _sscanf(spec, "cmy:%lf/%lf/%lf")) and [*cmy, 0.0]
+    if inks and all(0 <= ink <= 1 for ink in inks):
+        cyan, magenta, yellow, black = inks
+        return tuple(int((1 - ink) * (1 - black) * 255) for ink in (cyan, magenta, yellow))
     name = _name(spec.strip(" "))
     if name is None:
         return None
     if name.startswith(("grey", "gray")):  # colour_byname
         if not name[4:]:
             return (0xBE, 0xBE, 0xBE)
-        if not _TMUX_GREY.fullmatch(name[4:]) or not 0 <= int(name[4:]) <= 100:
+        if not re.fullmatch(r"[ \t\n\v\f\r]*[+-]?[0-9]+", name[4:]) or not 0 <= int(name[4:]) <= 100:
             return None
         grey = math.floor(2.55 * int(name[4:]) + 0.5)
         return (grey, grey, grey)

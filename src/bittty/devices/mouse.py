@@ -8,7 +8,7 @@ from .. import constants
 from ..keyboard.keys import KeyEvent, KeyModifiers
 from ..mouse import MouseButton, MouseEvent, xterm_button
 from ..operations import param
-from ..options import DEC_LOCATOR, XTERM_EXTRAS
+from ..options import DEC_LOCATOR, LINUX_CONTROLS, XTERM_EXTRAS
 from ..present import PointerModeChanged
 from .modes import MouseEncoding, MouseProtocol, tell_mouse_capture
 
@@ -22,6 +22,9 @@ _LOCATOR_BUTTONS = {MouseButton.LEFT: (4, 2), MouseButton.MIDDLE: (2, 4), MouseB
 
 # xterm's Cb modifier bits. Its "meta" is X's Mod1, which is where Alt lives.
 _MODIFIER_BITS = ((KeyModifiers.SHIFT, 4), (KeyModifiers.ALT | KeyModifiers.META, 8), (KeyModifiers.CTRL, 16))
+
+# vt.c visual_init: a colour console draws gpm's pointer with each colour's hue inverted.
+_LINUX_POINTER_MASK = 0x7700
 
 # With no protocol tracking the mouse, alternate-scroll mode makes the wheel the cursor keys.
 _WHEEL_KEYS = {MouseButton.WHEEL_UP: KeyEvent("up"), MouseButton.WHEEL_DOWN: KeyEvent("down")}
@@ -37,10 +40,13 @@ class MouseDevice(Device):
         self.pixel: tuple[int, int] | None = None  # the pointer's 0-based pixel, when the chrome knows it
         self.show = False
         self.locator_pixels = False
+        self._linux = LINUX_CONTROLS in board.model.provides
         self.reset()
         self._button_mask = 0
         self._pressed: set[int] = set()  # buttons currently held (drives 1002 drag motion)
         self.handlers = {}
+        if self._linux:  # CSI ? Ps ; Ps m, which is xterm's XTQMODKEYS too
+            self.handlers["XTQMODKEYS"] = self.set_pointer_mask
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["XTSMPOINTER"] = self.set_pointer_mode
         if DEC_LOCATOR in board.model.provides:
@@ -60,9 +66,20 @@ class MouseDevice(Device):
             )
 
     def reset(self) -> None:
-        """Power-on (RIS): no tracking protocol, legacy encoding, the locator off."""
+        """Power-on (RIS): no tracking protocol, legacy encoding, the locator off, the linux pointer's
+        mask the power-on one."""
         self.protocol = MouseProtocol.OFF
         self.encoding = MouseEncoding.LEGACY  # modes 1005/1006/1015/1016 select the others
+        self.pointer_mask = _LINUX_POINTER_MASK if self._linux else None
+
+    def set_pointer_mask(self, operation: Operation) -> None:
+        """CSI ? Ps ; Ps m, the linux console's (csi_DEC): what gpm's pointer XORs the screen word of the
+        cell it is on with (complement_pos, DisplayPort.pointer), the first Ps the attribute byte's and
+        the second the glyph's; a first of 0 or none is the power-on mask. Not done: the selection it
+        clears, which is the chrome's."""
+        params = operation.args[0]
+        first = param(params, 0, 0)
+        self.pointer_mask = (first << 8 | param(params, 1, 0)) & 0xFFFF if first else _LINUX_POINTER_MASK
 
     @property
     def protocol(self) -> MouseProtocol:

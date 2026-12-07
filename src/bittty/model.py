@@ -1056,8 +1056,8 @@ GNOME = Model(
     | {DEC_TAB_EVERY_8, DEC_COLUMNS, DEC_CURSOR_STYLE, DEC_SOFT_RESET, DEC_SELECTIVE_ERASE, DEC_RECTANGLES}
     | {DEC_RECTANGLE_ATTRIBUTES, DEC_MODE_REPORTS, DEC_SETTING_REPORTS, XTERM_SAVE_MODES, XTERM_TITLES}
     | {XTERM_COLOUR_TABLE, XTERM_SPECIAL_COLOURS, SHELL_CWD, HYPERLINKS, CONEMU_PROGRESS, SEMANTIC_PROMPTS},
-    # No ESC Z nor icon title; its OSC 6 is the current file's URI, not xterm's colour switch.
-    ignores=frozenset({"DECID", "SET_ICON_TITLE", "OSC_SPECIAL_COLOR_ENABLE"}),
+    # No ESC Z nor icon title.
+    ignores=frozenset({"DECID", "SET_ICON_TITLE"}),
     version="VTE(8400)",
     window_ops=frozenset({1, 2, 4, 8, 11, 13, 14, 18, 19, 20, 21, 22, 23, 24}),
     dynamic_colours=frozenset({10, 11, 12, 17, 19}),

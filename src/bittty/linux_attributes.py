@@ -16,6 +16,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+from .linux_charsets import FONT, PLACES
 from .style import Color, Style
 
 if TYPE_CHECKING:
@@ -189,6 +190,13 @@ def _vga(color: int) -> int:
     return (color & 0b1010) | (color & 1) << 2 | (color & 4) >> 2
 
 
+def _attribute(cell: Style) -> int:
+    """A cell's attribute byte, as build_attr wrote it, in VGA's numbering of the hues."""
+    fg = _DEFAULT_FG if cell.fg is None else cell.fg.value
+    bg = (_DEFAULT_BG if cell.bg is None else cell.bg.value) | (8 if cell.blink else 0)
+    return _vga(fg) | _vga(bg) << 4
+
+
 def soft_cursor(cell: Style, cursor_type: int) -> Style:
     """vt.c add_softcursor: how the software cursor draws the cell under it, a cell as build_attr wrote it.
 
@@ -196,15 +204,24 @@ def soft_cursor(cell: Style, cursor_type: int) -> Style:
     CUR_ALWAYS_BG flips the background if that left it alone, and CUR_INVERT_FG_BG the foreground's
     hue if it is the background's. The bytes are in VGA's numbering of the hues.
     """
-    fg = _DEFAULT_FG if cell.fg is None else cell.fg.value
-    bg = (_DEFAULT_BG if cell.bg is None else cell.bg.value) | (8 if cell.blink else 0)
-    original = _vga(fg) | _vga(bg) << 4
+    original = _attribute(cell)
     attribute = (original | cursor_type >> 16 & 0xFF) ^ (cursor_type >> 8 & 0xFF)
     if cursor_type & CUR_ALWAYS_BG and not (original ^ attribute) & 0x70:
         attribute ^= 0x70
     if cursor_type & CUR_INVERT_FG_BG and attribute & 7 == attribute >> 4 & 7:
         attribute ^= 7
     return _written(_vga(attribute & 15), _vga(attribute >> 4), cell)
+
+
+def complemented(char: str, cell: Style, mask: int) -> tuple[str, Style]:
+    """vt.c complement_pos: how gpm's mouse pointer draws a cell, its screen word XORed with mask. The
+    high byte XORs the attribute byte, in VGA's numbering of the hues, and the low byte the glyph's
+    place in the font: a character past the font's first 256 places keeps its glyph."""
+    attribute = _attribute(cell) ^ mask >> 8
+    place = PLACES.get(char)
+    if place is not None:
+        char = FONT[place ^ mask & 0xFF]
+    return char, _written(_vga(attribute & 15), _vga(attribute >> 4), cell)
 
 
 def default_of(ink: Style) -> Style:

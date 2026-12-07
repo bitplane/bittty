@@ -32,6 +32,32 @@ def test_each_terminal_reads_a_colour_its_own_way(model, answer):
     assert transport.data[-1].startswith("\x1b]10;" + answer)
 
 
+@pytest.mark.parametrize(
+    ("model", "data", "set_"),
+    [
+        (XTERM, "1;nosuch;2;#010203", ()),  # a spec it cannot read ends them
+        (XTERM, "300;#010203;2;#010203", ()),  # and so does a number past its colours
+        (XTERM, "x;#010203", (0,)),  # atoi
+        (URXVT, "1;nosuch;2;#010203", (1, 2)),  # pink, then 2
+        (URXVT, "256;#010203;2;#010203", ()),
+        (GNOME, "300;#010203;2;#010203", (2,)),  # VTE passes both by
+        (GNOME, "1;nosuch;x;#010203;2;#010203", (2,)),
+        (KITTY, "300;#010203;2;#010203", (2,)),  # so does kitty
+        (KITTY, "x;#010203;1;nosuch;2;#010203", (2,)),
+        (KITTY, "2;#010203;1", ()),  # but takes nothing from an odd count
+        (TMUX, "1;nosuch;2;#010203", (2,)),  # tmux passes a spec by
+        (TMUX, "300;#010203;2;#010203", ()),  # and ends at a number
+        (TMUX, "x;#010203;2;#010203", ()),
+        (TMUX, ";#010203", (0,)),  # strtol's none is 0
+    ],
+)
+def test_each_terminal_goes_through_osc_4_its_own_way(model, data, set_):
+    board, parser, _ = _terminal(model=model)
+    before = list(board.palette.colors[:3])
+    parser.feed(f"\x1b]4;{data}\x07")
+    assert [n for n in range(3) if board.palette.colors[n] != before[n]] == list(set_)
+
+
 def test_osc_4_takes_a_name():
     board, parser, _ = _terminal()
     parser.feed("\x1b]4;1;Dark Slate Gray\x07")
