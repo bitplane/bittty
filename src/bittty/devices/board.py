@@ -29,6 +29,7 @@ from .blitter import Blitter
 from .charset import POWER_ON_CHARSETS, CharsetDevice, LinuxCharsetDevice
 from .comm import CommDevice
 from .console import ConsoleDevice
+from .contexts import ContextDevice
 from .notifications import NotificationDevice
 from .termprops import TermpropDevice
 from .graphics import GraphicsDevice
@@ -125,6 +126,7 @@ class Board:
         self.iterm2 = Iterm2Device(self)
         self.notifications = NotificationDevice(self)
         self.termprops = TermpropDevice(self)
+        self.contexts = ContextDevice(self)
 
         self.control = ControlDevice(self)
         self.query = QueryDevice(self)
@@ -449,6 +451,7 @@ class Board:
             return
 
         self.host.disconnect()
+        self.contexts.hang_up()
 
         # The cable handles its own platform-specific process cleanup
         if connection is not None:

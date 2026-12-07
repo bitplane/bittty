@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from ..devices.palette import PaletteDevice
     from ..image import Band
     from ..keyboard.keys import KeyEvent
+    from ..marks import Mark
     from ..mouse import MouseEvent
     from ..present import Notification, PresentEvent
     from ..soft_fonts import Glyph
@@ -180,6 +181,13 @@ class DisplayPort:
             return None
         style, char = self.page.get_cell(x, y)
         return complemented(char, style, mask)
+
+    @property
+    def contexts(self) -> tuple[Mark, ...]:
+        """The open OSC 3008 contexts, outermost first: the mark of each one's start (bittty.marks).
+        The marks on the rows say who wrote them; this says who is writing now, even after a reset
+        has cleared the page."""
+        return tuple(self.board.contexts.open)
 
     # --- the console's timings, read by the terminal (chrome) when it arms its timers --- #
 

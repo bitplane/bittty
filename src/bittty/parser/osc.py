@@ -157,6 +157,78 @@ def osc_633(data: str) -> tuple[str, tuple] | None:
     return None if mark is None else ("VSCODE_MARK", (mark, False))
 
 
+# systemd's OSC 3008 (UAPI.15): start= or end=, a context's ID, then name=value fields. The fields
+# the spec's ABNF defines, each with what makes its value valid (UTF-8 text of at most 255
+# characters, unless said otherwise); an invalid one is dropped and the rest kept.
+_ID128 = re.compile(r"[0-9A-Fa-f-]{32,36}").fullmatch
+_UINT64 = re.compile(r"[0-9]{1,20}").fullmatch
+_CONTEXT_TYPES = frozenset(
+    {"service", "session", "shell", "command", "vm", "container", "elevate", "chpriv", "subcontext"}
+    | {"remote", "boot", "app"}
+)
+_CONTEXT_START_FIELDS = {
+    "type": _CONTEXT_TYPES.__contains__,
+    "machineid": _ID128,
+    "bootid": _ID128,
+    "pid": _UINT64,
+    "pidfdid": _UINT64,
+    "cmdline": lambda value: True,  # the one that may be empty
+    **dict.fromkeys(
+        ("user", "hostname", "comm", "cwd", "vm", "container", "targetuser", "targethost", "sessionid"), bool
+    ),
+}
+_CONTEXT_END_FIELDS = {
+    "exit": frozenset({"success", "failure", "crash", "interrupt"}).__contains__,
+    "status": _UINT64,
+    "signal": re.compile(r"SIG[A-Z0-9+-]+").fullmatch,  # the spec lists four and "…"; kill -l has RTMIN+3
+}
+_CONTEXT_ESCAPE = re.compile(r"\\x([0-9a-fA-F]{2})")
+
+
+def _systemd_text(text: str) -> str | None:
+    """UAPI.15's escaping undone. The spec escapes ; and \\ as \\x3b and \\x5c; systemd's xescape writes
+    every byte outside printable ASCII so too, a UTF-8 name as its bytes. None if a backslash is
+    left bare, the bytes are not UTF-8, or a control character is in it (the spec allows none)."""
+    pieces = _CONTEXT_ESCAPE.split(text)
+    if any("\\" in piece for piece in pieces[::2]):
+        return None
+    data = b"".join(
+        bytes([int(piece, 16)]) if index % 2 else piece.encode("utf-8", "surrogateescape")
+        for index, piece in enumerate(pieces)
+    )
+    try:
+        decoded = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return None if any(char < " " or char == "\x7f" for char in decoded) else decoded
+
+
+def osc_3008(data: str) -> tuple[str, tuple] | None:
+    """systemd's hierarchical contexts: start=ID or end=ID, then fields. The ID is 1 to 64 printable
+    ASCII characters. A field the spec defines is kept when valid, and dropped when it is the other
+    command's; one it does not define (systemd's own servicename= and invocationid=) is kept as
+    sent, unescaped, for the terminal (chrome) to show."""
+    head, *fields = data.split(";")
+    command, _, identifier = head.partition("=")
+    identifier = _systemd_text(identifier)
+    if command not in ("start", "end") or not identifier or len(identifier) > 64 or not identifier.isascii():
+        return None
+    known, other = (
+        (_CONTEXT_START_FIELDS, _CONTEXT_END_FIELDS)
+        if command == "start"
+        else (_CONTEXT_END_FIELDS, _CONTEXT_START_FIELDS)
+    )
+    kept = []
+    for field in fields:
+        name, equals, value = field.partition("=")
+        value = _systemd_text(value)
+        if not equals or not name or name in other or value is None or len(value) > 255:
+            continue
+        if name not in known or known[name](value):
+            kept.append((name, value))
+    return ("OSC_CONTEXT", (command, identifier, tuple(kept)))
+
+
 _TEXT_SIZE_KEYS = frozenset("wsndvhxycr")
 
 
@@ -235,7 +307,7 @@ OSC_COMMANDS = {
 }
 
 # Commands whose operation depends on their text: number -> chooser of (name, arguments), or None.
-OSC_CHOSEN = {9: osc_9, 66: osc_66, 133: osc_133, 633: osc_633, 777: osc_777}
+OSC_CHOSEN = {9: osc_9, 66: osc_66, 133: osc_133, 633: osc_633, 777: osc_777, 3008: osc_3008}
 
 
 # xterm 407's do_osc: ASCII digits (none is 0), then a semicolon and the data, or one of Sun's

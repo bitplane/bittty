@@ -146,6 +146,9 @@ VTE_CONTROLS = "vte.controls"
 # VTE's termprops (OSC 666, termpropsregistry.cc): properties of the terminal a program sets, resets
 # and signals, its OSC 9 ; 4 progress among them.
 VTE_TERMPROPS = "vte.termprops"
+# systemd's hierarchical contexts (OSC 3008, UAPI.15). No terminal acts on them yet: VTE 0.84 reads
+# and drops them.
+SYSTEMD_CONTEXTS = "systemd.contexts"
 
 CONTROLS: dict[str, frozenset[str]] = {
     ECMA_CURSOR: frozenset({"CNL", "CPL", "CHA", "HPA", "VPA"}),
@@ -195,6 +198,7 @@ CONTROLS: dict[str, frozenset[str]] = {
     LINUX_PALETTE: frozenset({"LINUX_PALETTE_SET", "LINUX_PALETTE_RESET"}),
     VTE_CONTROLS: frozenset({"DECRQCRA", "DECRQPSR"}),
     VTE_TERMPROPS: frozenset({"VTE_TERMPROP"}),
+    SYSTEMD_CONTEXTS: frozenset({"OSC_CONTEXT"}),
 }
 
 # The DEC generations, each with its predecessor's.

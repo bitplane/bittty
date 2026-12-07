@@ -514,8 +514,10 @@ class Video:
         return Line(tuple(self.grid[y]), self.wrapped_lines[y], self.line_attributes[y], self.bands[y], self.marks[y])
 
     def place_mark(self, x: int, y: int, mark: Mark) -> None:
-        """Keep a mark at a cell; one of the same kind already there (a prompt drawn again) gives way."""
-        kept = [(column, old) for column, old in self.marks[y] if (column, old.kind) != (x, mark.kind)]
+        """Keep a mark at a cell; one of the same kind already there (a prompt drawn again) gives way,
+        unless their ids differ (contexts started one inside another before any output)."""
+        same = (x, mark.kind, mark.option("id"))
+        kept = [(column, old) for column, old in self.marks[y] if (column, old.kind, old.option("id")) != same]
         self.marks[y] = tuple(sorted([*kept, (x, mark)], key=itemgetter(0)))
         self._touch_row(y)
 
