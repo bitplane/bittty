@@ -846,6 +846,8 @@ class ModeDevice(Device):
         model = board.model
         self._modes = resolve_mode_specs(model.settable_modes)
         self._runtime_mode_status = {spec.key: status for spec, status in model.modes.fixed.items()}
+        self._below_level: frozenset[tuple[bool, int | None]] = frozenset()  # modes DECSCL's level takes away
+        self.select_level(board.conformance_level)
         # None marks an action-mode whose save/restore hooks own the snapshot.
         self._saved_private_modes: dict[int, bool | None] = {}
         self._batch_depth = 0
@@ -882,6 +884,12 @@ class ModeDevice(Device):
 
         # DECKPAM/DECKPNM are escape controls, not SM/RM modes.
         self.application_keypad = False
+
+    def select_level(self, level: int) -> None:
+        """Below a mode's DECSCL level the host can't change it and DECRQM doesn't know it."""
+        levels = self.board.model.levels
+        if levels is not None:
+            self._below_level = frozenset(spec.key for spec, needs in levels.modes.items() if needs > level)
 
     def reset(self, hard: bool = True, *, reconcile: bool = True) -> None:
         """Reset modes. hard restores every flag (RIS); soft is the DECSTR subset."""
@@ -930,7 +938,7 @@ class ModeDevice(Device):
     def _apply(self, private: bool, param: int | None, value: bool) -> Tell | None:
         """Apply one mode the host may change, returning what the chrome should be told."""
         mode = self._modes.get((private, param))
-        if mode is None or self._runtime_mode_status.get(mode.key) in (0, 3, 4):
+        if mode is None or mode.key in self._below_level or self._runtime_mode_status.get(mode.key) in (0, 3, 4):
             return None
         mode.apply(self, value)
         return mode.tells
@@ -1017,7 +1025,7 @@ class ModeDevice(Device):
             if not isinstance(param, int):
                 continue
             entry = self._modes.get((True, param))
-            if entry is None or self._runtime_mode_status.get((True, param)) == 0:
+            if entry is None or entry.key in self._below_level or self._runtime_mode_status.get(entry.key) == 0:
                 continue
             if entry.save_fn is not None:
                 entry.save_fn(self)
@@ -1073,6 +1081,8 @@ class ModeDevice(Device):
     def mode_status(self, private: bool, mode: int) -> int:
         """DECRQM status: 0 not recognised, 1 set, 2 reset, 3 permanently set, 4 permanently reset."""
         key = (private, mode)
+        if key in self._below_level:
+            return 0
         if key in self._runtime_mode_status:
             return self._runtime_mode_status[key]
         entry = self._modes.get(key)

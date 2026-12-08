@@ -287,7 +287,7 @@ class Parser:
         self._registry = sink.registry
         self._crlf_h = sink.registry.get("C0_CRLF", sink.handle_operation)
         self._print_text = sink.print_text  # printable runs, with no Operation wrapper
-        self._csi_memo: dict = {}
+        self._csi_memo: dict = {}  # raw sequence -> (handler, operation); see forget_dispatch
         # REP repeats only a graphic character printed immediately before it (xterm), so
         # every other token, even one that does nothing, makes the blitter forget it.
         self._printed = sink.blitter
@@ -343,6 +343,10 @@ class Parser:
     def _payload_start(self) -> int:
         """Where the current sequence's payload begins: an 8-bit introducer is one character, ESC x two."""
         return self._seq_start + (2 if self.buffer[self._seq_start] == "\x1b" else 1)
+
+    def forget_dispatch(self) -> None:
+        """Forget the handlers remembered for control sequences, when the sink's registry changes."""
+        self._csi_memo.clear()
 
     # ---- main entry ----
     def feed(self, chunk: str) -> None:

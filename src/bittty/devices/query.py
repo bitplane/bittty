@@ -257,7 +257,8 @@ class QueryDevice(Device):
 
     def report_extended_cursor_position(self, operation: Operation) -> None:
         """DECXCPR — the cursor position and the page it is on."""
-        self.board.reply(f"\033[?{self._cursor_report()};{self.board.blitter.page_number}R")
+        page = "" if self.board.below(63) else f";{self.board.blitter.page_number}"  # xterm: from the VT330's level
+        self.board.reply(f"\033[?{self._cursor_report()}{page}R")
 
     def report_device_status(self, operation: Operation) -> None:
         self.board.reply("\033[0n")
@@ -289,6 +290,8 @@ class QueryDevice(Device):
     def report_status_string(self, operation: Operation) -> None:
         """DECRQSS — answer a request for the current value of a setting."""
         request = operation.args[0]
+        if request == '"p' and self.board.below(62):
+            return  # xterm 407: "none of DECRQSS is valid for vt100's", and it holds to that for DECSCL
         setting = self._status_string(request)
         board = self.board
         settings = (
@@ -433,11 +436,17 @@ class QueryDevice(Device):
 
         As in xterm, a VT200-or-later level selects 8-bit controls unless the second parameter is 1.
         """
-        params = operation.args[0]
-        self.board.blitter.select_active_display(False)  # DECSCL leaves the status line (VT510)
-        if params and params[0] is not None:
-            self.board.conformance_level = params[0]
-            self.board.c1_eightbit = params[0] > 61 and (*params, None)[1] != 1
+        params, board = operation.args[0], self.board
+        board.blitter.select_active_display(False)  # DECSCL leaves the status line (VT510)
+        if not params or params[0] is None:
+            return
+        level, levels = params[0], board.model.levels
+        if levels is not None:  # xterm: none above its own, and a soft reset (charproc.c, ReallyReset)
+            if not 61 <= level <= levels.highest:
+                return
+            board.reset(hard=False)
+        board.select_level(level)
+        board.c1_eightbit = level > 61 and (*params, None)[1] != 1
 
     def request_checksum(self, operation: Operation) -> None:
         """DECRQCRA — reply DCS Pid ! ~ HHHH ST with a 16-bit checksum of a rectangle.

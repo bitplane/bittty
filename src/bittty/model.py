@@ -525,6 +525,40 @@ class Repertoire:
     fixed: dict[ModeSpec, int] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class OperatingLevels:
+    """What DECSCL takes away. It selects a level from 61 up to `highest`, and soft-resets. Below a
+    control's level the terminal ignores it; below a mode's level the host can't change it and
+    DECRQM doesn't know it."""
+
+    highest: int
+    controls: Mapping[str, int]
+    modes: Mapping[ModeSpec, int]
+
+
+def _at(level: int, *items: str | ModeSpec) -> dict:
+    """Controls or modes from this DECSCL level up."""
+    return dict.fromkeys(items, level)
+
+
+# xterm 407's (charproc.c and misc.c, vtXX_level). CSI $ and CSI & sequences are read from level 3,
+# CSI * from 4, and only the ANSI form of DECRQM is a CSI $ one.
+XTERM_LEVELS = OperatingLevels(
+    highest=64,
+    controls=_at(62, "SS2", "SS3", "S7C1T", "S8C1T", "DSR_PRINTER", "DSR_USER_KEYS", "DSR_KEYBOARD")
+    | _at(63, "DECRQM_ANSI", "DECSPRTT", "DECRQTSR", "DECRQPSR", "DECSCPP", "DECSASD", "DECSSDT", "DECRQUPSS")
+    | _at(63, "DECRQDE", "DSR_LOCATOR_STATUS", "DSR_LOCATOR_TYPE", "ANSI_LEVEL")
+    | _at(64, "DECCARA", "DECRARA", "DECCRA", "DECFRA", "DECERA", "DECSERA", "DECIC", "DECDC", "DECBI", "DECFI")
+    | _at(64, "DECSPPCS", "DECSCS", "DECSFC", "DECSCP", "DECSACE", "DECRQCRA", "DECINVM", "DECSNLS", "DA3")
+    | _at(64, "DSR_MACRO_SPACE", "DSR_MEMORY_CHECKSUM", "DSR_DATA_INTEGRITY", "DSR_SESSIONS")
+    | _at(65, "DECST8C"),
+    modes=_at(62, DECNRCM)
+    | _at(63, DEC131TM, DECEKEM, DECHCCM, DECKBUM, DECKKDM, DECLTM, DECPCCM, DECVCCM, DECXRLM)
+    | _at(64, DECLRMM, DECKPM)
+    | _at(65, DECNCSM),
+)
+
+
 # XTWINOPS: 1-11 change the window, 13-21 report it, 22 and 23 keep a stack of titles, and from 24
 # the lines per page (DECSLPP). 12 and 17 are no one's.
 WINDOW_OPS = frozenset({*range(1, 12), 13, 14, 15, 16, *range(18, 25)})
@@ -541,6 +575,8 @@ class Model:
     da3_response: str | None = "\033P!|00000000\033\\"  # Tertiary DA (CSI = c); None if unsupported
     # DECSCL's level at power-on, which RIS leaves alone (xterm 407: decTerminalID's).
     conformance_level: int = 62
+    # What DECSCL's lower levels take away; None: nothing, and it selects any level.
+    levels: OperatingLevels | None = None
     # Default colours (16 ANSI + fg/bg/cursor) this terminal presents.
     palette: PaletteDefaults = PaletteDefaults()
     # Charset designators this terminal recognises for SCS; None means "all".
@@ -681,6 +717,7 @@ XTERM = Model(
     da1_response="\033[?64;1;2;6;9;15;17;18;21;22;28c",
     da2_response="\033[>41;407;0c",
     conformance_level=64,
+    levels=XTERM_LEVELS,
     options=frozenset({XTERM_PRINTER_PIPE, LOCATOR_PORT}),
     control_capabilities=XTERM_CONTROLS
     | frozenset(

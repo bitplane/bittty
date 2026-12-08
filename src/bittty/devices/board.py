@@ -162,6 +162,8 @@ class Board:
         # What the model does nothing for: its families' absent controls, and its own holes.
         has = frozenset().union(*(names for family, names in CONTROLS.items() if family in model.provides))
         ignored = model.ignores | (frozenset().union(*CONTROLS.values()) - has)
+        if model.levels is not None:  # and what DECSCL's level takes away
+            ignored |= {name for name, level in model.levels.controls.items() if level > self.conformance_level}
         for device in self.devices.values():
             for name, handler in device.handlers.items():
                 if name in ignored:
@@ -170,6 +172,19 @@ class Board:
                     raise ValueError(f"operation {name!r} claimed by more than one device")
                 registry[name] = handler
         return registry
+
+    def select_level(self, level: int) -> None:
+        """DECSCL's operating level: the model goes without what it has from a higher level."""
+        self.conformance_level = level
+        if self.model.levels is not None:
+            self.modes.select_level(level)
+            self.registry.clear()  # the parser holds this dict
+            self.registry.update(self._build_registry())
+            self.parser.forget_dispatch()
+
+    def below(self, level: int) -> bool:
+        """Whether DECSCL has the terminal operating below `level`, which a model without levels never is."""
+        return self.model.levels is not None and self.conformance_level < level
 
     def print_text(self, text: str) -> None:
         """Write printable text (the parser's fast path — no Operation wrapper)."""
