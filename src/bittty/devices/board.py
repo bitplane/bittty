@@ -100,7 +100,7 @@ class Board:
 
         self.model = model or DEFAULT
         self.palette_overrides = palette_overrides or {}
-        self.conformance_level: int = 62  # DECSCL
+        self.conformance_level: int = self.model.conformance_level  # DECSCL
         self.c1_eightbit: bool = False  # S7C1T/S8C1T: transmit C1 controls as 8-bit
         # Physical facts about the box the terminal lives in; a terminal (chrome) reports these.
         self.focused: bool = True

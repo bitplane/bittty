@@ -20,7 +20,7 @@ def _replies(model, sequence):
 
 
 def test_primary_da_response_differs_by_model():
-    assert _replies(XTERM, "\x1b[c") == ["\033[?62;1;6;8;9;15;18;21;22;23c"]
+    assert _replies(XTERM, "\x1b[c") == ["\033[?64;1;2;6;9;15;17;18;21;22;28c"]
     assert _replies(VT100, "\x1b[c") == ["\033[?1;2c"]
     assert _replies(VT220, "\x1b[c") == ["\033[?62;1;2;6;7;8;9c"]
     assert _replies(VT510, "\x1b[c") == ["\033[?64;1;2;7;8;9;15;18;21;44;45;46c"]
@@ -29,7 +29,18 @@ def test_primary_da_response_differs_by_model():
 def test_vt100_does_not_answer_secondary_da():
     # Secondary DA was introduced with the VT220; a VT100 must stay silent.
     assert _replies(VT100, "\x1b[>c") == []
-    assert _replies(XTERM, "\x1b[>c") == ["\033[>1;10;0c"]
+    assert _replies(XTERM, "\x1b[>c") == ["\033[>41;407;0c"]
+
+
+def test_xterm_powers_on_at_level_4():
+    """xterm 407 under Xvfb, no resources: decTerminalID 420 (a VT420), and DECSCL leaves DA alone."""
+    replies = _replies(XTERM, '\x1bP$q"p\x1b\\\x1b[62;1"p\x1bP$q"p\x1b\\\x1b[c\x1b[>c')
+    assert replies == [
+        '\x1bP1$r64;1"p\x1b\\',
+        '\x1bP1$r62;1"p\x1b\\',
+        "\033[?64;1;2;6;9;15;17;18;21;22;28c",
+        "\033[>41;407;0c",
+    ]
 
 
 def test_default_model_is_native_bittty_with_xterm_compatible_identity():

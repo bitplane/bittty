@@ -539,6 +539,8 @@ class Model:
     da1_response: str  # Primary Device Attributes (answer to CSI c)
     da2_response: str | None = None  # Secondary DA (CSI > c); None if unsupported
     da3_response: str | None = "\033P!|00000000\033\\"  # Tertiary DA (CSI = c); None if unsupported
+    # DECSCL's level at power-on, which RIS leaves alone (xterm 407: decTerminalID's).
+    conformance_level: int = 62
     # Default colours (16 ANSI + fg/bg/cursor) this terminal presents.
     palette: PaletteDefaults = PaletteDefaults()
     # Charset designators this terminal recognises for SCS; None means "all".
@@ -675,8 +677,10 @@ XTERM_SOFT_RESET_MODES = {1: False, 7: True, 12: False, 45: False, 66: False, 10
 XTERM = Model(
     name="xterm",
     terminfo="xterm-256color",
-    da1_response="\033[?62;1;6;8;9;15;18;21;22;23c",
-    da2_response="\033[>1;10;0c",
+    # xterm 407 at its default decTerminalID, 420: a VT420 (charproc.c, DFT_DECID).
+    da1_response="\033[?64;1;2;6;9;15;17;18;21;22;28c",
+    da2_response="\033[>41;407;0c",
+    conformance_level=64,
     options=frozenset({XTERM_PRINTER_PIPE, LOCATOR_PORT}),
     control_capabilities=XTERM_CONTROLS
     | frozenset(
@@ -721,7 +725,7 @@ BITTTY = Model(
     terminfo="xterm-256color",
     da1_response="\033[?62;1;2;4;6;7;8;9;15;18;21;22;23c",
     term_name="xterm",
-    da2_response=XTERM.da2_response,
+    da2_response="\033[>1;10;0c",
     keymap=BITTTY_KEYMAP,
     options=frozenset({VT510_PRINTER_PORT, VT510_COMM_PORTS, LOCATOR_PORT}),
     control_capabilities=XTERM_CONTROLS
