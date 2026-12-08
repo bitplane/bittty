@@ -567,6 +567,9 @@ class Model:
     # False: DECSC keeps the position, rendition and character sets, and DECRC leaves origin mode
     # alone and no wrap pending (vt.c's save_cur, urxvt's scr_cursor).
     saves_cursor_modes: bool = True
+    # False: only origin mode's region stops CUU, CUD, CNL, CPL and VPR, never a margin the cursor
+    # starts inside (vt.c's gotoxy, kitty's screen_ensure_bounds).
+    moves_stop_at_margins: bool = True
     # What ENQ answers until the user sets an answerback message.
     answerback: str = ""
     # G0-G3 at power-on and reset, and what DECRC restores unsaved.
@@ -944,6 +947,7 @@ VT510 = Model(
 LINUX = Model(
     name="linux",
     da1_response="\033[?6c",  # the linux console identifies as a VT102
+    moves_stop_at_margins=False,
     da2_response=None,
     da3_response=None,
     color_depth="16",  # vt.c brings 256 colours and RGB down to the 8 hues and the intensity bit
@@ -1075,6 +1079,7 @@ GNOME = Model(
 KITTY = Model(
     name="kitty",
     colour_specs="kitty",
+    moves_stop_at_margins=False,
     terminfo="xterm-kitty",
     da1_response="\033[?62;52;c",
     da2_response="\033[>1;4000;45c",

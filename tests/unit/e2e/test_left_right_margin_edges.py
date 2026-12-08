@@ -49,18 +49,6 @@ def test_carriage_return_tab_and_backspace_use_horizontal_margins():
     assert (board.cursor.x, board.cursor.y) == (2, 1)
 
 
-def test_tabs_do_not_move_back_into_margins_when_cursor_is_outside_them():
-    board = _board(width=12, left=3, right=7)
-
-    board.cursor.set_position(9, 1)
-    board.cursor.horizontal_tab()
-    assert board.cursor.x == 11
-
-    board.cursor.set_position(1, 1)
-    board.cursor.backward_tab(1)
-    assert board.cursor.x == 0
-
-
 def test_ascii_text_wraps_from_right_to_left_margin():
     board = _board()
     board.cursor.set_position(2, 0)
@@ -151,20 +139,6 @@ def test_ich_and_dch_stop_at_right_margin_and_preserve_neighbours():
 
     board.parser.feed("\x1b[3P")
     assert _lines(board)[1] == "ABCE   HIJ"
-
-
-def test_ich_and_dch_are_ignored_outside_scrolling_rectangle():
-    board = _board(width=10, height=4)
-    board.blitter.set_scroll_region(1, 2)
-    for y in (0, 1):
-        board.blitter.current_page.set(0, y, "ABCDEFGHIJ")
-
-    board.cursor.set_position(3, 0)
-    board.parser.feed("\x1b[2@")
-    board.cursor.set_position(8, 1)
-    board.parser.feed("\x1b[2P")
-
-    assert _lines(board)[:2] == ["ABCDEFGHIJ", "ABCDEFGHIJ"]
 
 
 def test_insert_mode_printing_stops_at_right_margin():

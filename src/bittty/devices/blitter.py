@@ -151,6 +151,7 @@ class Blitter(Device):
             self.handlers["DL"] = lambda op: self.delete_lines(op.args[0])
             self.handlers["DCH"] = lambda op: self.delete_characters(op.args[0])
         if LINUX_CONTROLS in board.model.provides:
+            self.handlers["DECALN"] = lambda op: self.fill_with_e(self.board.style.background())
             self.handlers["IL"] = lambda op: self.linux_scroll_lines(-op.args[0])
             self.handlers["DL"] = lambda op: self.linux_scroll_lines(op.args[0])
         if DEC_CHARACTER_EDITING in board.model.provides:
@@ -895,10 +896,22 @@ class Blitter(Device):
             self.board.console.show_pointer()
 
     def alignment_test(self) -> None:
-        """Fill the screen with 'E' characters for alignment testing."""
-        test_text = "E" * self.width
+        """DECALN — reset the margins, origin mode, the rendition and the line sizes, home the cursor,
+        and fill the screen with E (xterm 407)."""
+        board = self.board
+        board.modes.origin_mode = False
+        board.style.reset_rendition()
+        self.set_scroll_region(0, self.rows - 1)
+        self.reset_left_right_margins()
+        self.current_page.reset_line_attributes()
+        board.cursor.set_position(0, 0)
+        self.fill_with_e()
+
+    def fill_with_e(self, style: Style = PLAIN) -> None:
+        """Fill the screen with E: the linux console's DECALN, which erases with E and changes nothing else."""
+        text = "E" * self.width
         for y in range(self.rows):
-            self.current_page.set(0, y, test_text)
+            self.current_page.set(0, y, text, style)
 
     def set_scroll_region(self, top: int, bottom: int) -> None:
         """Set scroll region."""
@@ -960,14 +973,21 @@ class Blitter(Device):
                 y, self.scroll_bottom, count if lines > 0 else -count, style=self.board.style.background()
             )
 
+    def _cursor_in_columns(self) -> bool:
+        """Cancel a pending wrap; whether the cursor is inside the left and right margins, on any row."""
+        cursor = self.board.cursor
+        cursor.cancel_pending_wrap()
+        return self.left_margin <= cursor.x <= self.right_margin
+
     def insert_characters(self, count: int, style: Style = PLAIN) -> None:
-        """ICH — insert blank characters at the cursor, pushing the rest of the line right."""
-        if self._cursor_in_margins():
+        """ICH — insert blank characters at the cursor, pushing the rest of the line right (xterm 407:
+        the top and bottom margins don't matter)."""
+        if self._cursor_in_columns():
             self.current_page.shift(self.board.cursor.y, self.board.cursor.x, self.right_margin, -count, style)
 
     def delete_characters(self, count: int) -> None:
-        """DCH — delete characters at the cursor, pulling the rest of the line left."""
-        if self._cursor_in_margins():
+        """DCH — delete characters at the cursor, pulling the rest of the line left, on any row."""
+        if self._cursor_in_columns():
             self.current_page.shift(self.board.cursor.y, self.board.cursor.x, self.right_margin, count, PLAIN)
 
     def _scrolls_into_history(self) -> bool:

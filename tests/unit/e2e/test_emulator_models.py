@@ -1,8 +1,10 @@
 """Emulator models grabbed from real terminfo + a live tmux DA query."""
 
+import pytest
+
 from bittty import Board, MemoryConnection, constants
 from bittty.keyboard import KeyEvent
-from bittty.model import BITTTY, GNOME, KITTY, SCREEN, TMUX, URXVT, XTERM, get_model
+from bittty.model import BITTTY, GNOME, KITTY, LINUX, SCREEN, TMUX, URXVT, XTERM, get_model
 
 
 def _term(model):
@@ -84,3 +86,48 @@ def test_get_model_falls_back_through_prefixes():
     assert get_model("totally-unknown") is BITTTY  # -> native default
     assert get_model("") is BITTTY
     assert get_model(None) is BITTTY
+
+
+# --- what stops CUU, CUD and VPR: a margin the cursor starts inside, or only origin mode's region --- #
+
+REGION = "\x1b[5;10r\x1b[7;3H"  # rows 5-10, the cursor on row 7
+
+
+def _row(model, sequence):
+    board, parser, _ = _term(model)
+    parser.feed(REGION + sequence)
+    return board.cursor.y + 1
+
+
+@pytest.mark.parametrize(
+    ("model", "rows"),
+    [
+        (XTERM, (5, 10)),
+        (TMUX, (5, 10)),  # screen-write.c screen_write_cursorup and _cursordown
+        (SCREEN, (5, 10)),  # ansi.c CursorUp and CursorDown
+        (GNOME, (5, 10)),  # vteseq.cc move_cursor_up and _down
+        (URXVT, (5, 10)),  # screen.C scr_gotorc
+        (KITTY, (1, 24)),  # screen.c screen_ensure_bounds: the margins only in origin mode
+        (LINUX, (1, 24)),  # vt.c gotoxy, the same
+    ],
+)
+def test_vertical_moves_and_the_scroll_region(model, rows):
+    assert (_row(model, "\x1b[99A"), _row(model, "\x1b[99B")) == rows
+
+
+@pytest.mark.parametrize(
+    ("model", "row"),
+    [
+        (XTERM, 24),  # charproc.c: CUP to an offset
+        (URXVT, 10),  # command.C: CUD
+        (KITTY, 24),  # vt-parser.c: CUD
+        (LINUX, 24),  # vt.c: CUD
+    ],
+)
+def test_vpr(model, row):
+    assert _row(model, "\x1b[99e") == row
+
+
+@pytest.mark.parametrize("model", [KITTY, LINUX])
+def test_origin_mode_holds_vertical_moves_in_the_region(model):
+    assert (_row(model, "\x1b[?6h\x1b[3;1H\x1b[99A"), _row(model, "\x1b[?6h\x1b[3;1H\x1b[99E")) == (5, 10)

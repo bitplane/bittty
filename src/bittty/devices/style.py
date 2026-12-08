@@ -231,6 +231,19 @@ class StyleDevice(Device):
         self.stack.clear()
         self.pushed = 0
 
+    def reset_rendition(self) -> None:
+        """DECALN's reset: the attributes go; the colours and DECSCA protection stay (xterm 407), and so
+        does an OSC 8 link, which is no attribute."""
+        current = self.current
+        self.current = Style(
+            fg=current.fg,
+            bg=current.bg,
+            underline_color=current.underline_color,
+            hyperlink=current.hyperlink,
+            hyperlink_id=current.hyperlink_id,
+            protected=current.protected,
+        )
+
     def background(self) -> Style:
         """What erasing paints: the active background colour and nothing else."""
         if self.vga:

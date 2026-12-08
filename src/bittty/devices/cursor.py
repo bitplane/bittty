@@ -56,11 +56,11 @@ class CursorDevice(Device):
             "CUD": lambda op: self.move_down(op.args[0]),
             "CUF": lambda op: self.move_forward(op.args[0]),
             "CUB": lambda op: self.move_back(op.args[0]),
-            "CHA": lambda op: self.set_position(op.args[0], None),
-            "HPA": lambda op: self.set_position(op.args[0], None),
-            "HPR": lambda op: self.move_forward(op.args[0]),
+            "CHA": lambda op: self.move_to(op.args[0], None),
+            "HPA": lambda op: self.move_to(op.args[0], None),
+            "HPR": lambda op: self.move_by(op.args[0], 0),
             "VPA": lambda op: self.move_to(None, op.args[0]),
-            "VPR": lambda op: self.move_down(op.args[0]),
+            "VPR": lambda op: self.move_by(0, op.args[0]),
             "CNL": lambda op: self.next_line(op.args[0]),
             "CPL": lambda op: self.previous_line(op.args[0]),
             "HPB": lambda op: self.move_back(op.args[0]),
@@ -81,8 +81,15 @@ class CursorDevice(Device):
         if self._linux_cursor:
             self.handlers["LINUX_CURSOR"] = lambda op: self.set_cursor_type(*op.args)
             self.set_cursor_type(0)
+        if not board.model.moves_stop_at_margins:  # each a CUP to an offset
+            self.handlers["CUU"] = lambda op: self.move_by(0, -op.args[0])
+            self.handlers["CUD"] = self.handlers["VPR"] = lambda op: self.move_by(0, op.args[0])
+            self.handlers["CNL"] = lambda op: self.move_by(-self.display_x, op.args[0])
+            self.handlers["CPL"] = lambda op: self.move_by(-self.display_x, -op.args[0])
         if URXVT_CONTROLS in board.model.provides:  # TBC 5 clears every stop, as 3 does
             self.handlers["TBC"] = lambda op: self.clear_tab_stop(3 if op.args[0] == 5 else op.args[0])
+            self.handlers["VPR"] = lambda op: self.move_down(op.args[0])  # command.C: CUD, and HPR CUF
+            self.handlers["HPR"] = lambda op: self.move_forward(op.args[0])
 
     def set_position(self, x: int | None, y: int | None) -> None:
         """Move cursor to an absolute, clamped terminal position."""
@@ -99,7 +106,7 @@ class CursorDevice(Device):
         self.set_position(x, row if 0 <= row < board.blitter.rows else self.y)
 
     def move_to(self, x: int | None, y: int | None) -> None:
-        """Apply a CUP/HVP/VPA move, honouring origin mode (DECOM).
+        """Apply a CUP/HVP/CHA/HPA/VPA move, honouring origin mode (DECOM).
 
         Under origin mode the row is relative to the scroll region's top and the
         column to the left margin, each clamped within its margins.
@@ -119,20 +126,31 @@ class CursorDevice(Device):
         self.set_position(self.x, self.y)
         self.tab_stops = {stop for stop in self.tab_stops if stop < self.board.width}
 
+    def move_by(self, columns: int, rows: int) -> None:
+        """HPR and VPR: CUP to an offset from the cursor, so only origin mode's margins stop them (xterm 407)."""
+        x, y = self.display_x + columns, self.y + rows
+        if self.board.modes.origin_mode:
+            x -= self.board.blitter.left_margin
+            y -= self.board.blitter.scroll_top
+        self.move_to(x, y)
+
+    # CUU, CUD, CUF and CUB stop at a margin the cursor starts on or inside of, else at the screen's
+    # edge; the other axis's margins don't matter (xterm 407).
+
     def move_up(self, count: int) -> None:
         self.cancel_pending_wrap()
-        top = self.board.blitter.scroll_top if self.board.modes.origin_mode else 0
-        self.y = max(top, self.y - count)
+        top = self.board.blitter.scroll_top
+        self.y = max(top if self.y >= top else 0, self.y - count)
 
     def move_down(self, count: int) -> None:
         self.cancel_pending_wrap()
-        bottom = self.board.blitter.scroll_bottom if self.board.modes.origin_mode else self.board.blitter.rows - 1
-        self.y = min(bottom, self.y + count)
+        bottom = self.board.blitter.scroll_bottom
+        self.y = min(bottom if self.y <= bottom else self.board.blitter.rows - 1, self.y + count)
 
     def move_forward(self, count: int) -> None:
         self.cancel_pending_wrap()
-        right = self.board.blitter.right_margin if self.board.modes.origin_mode else self.board.width - 1
-        self.x = min(right, self.x + count)
+        right = self.board.blitter.right_margin
+        self.x = min(right if self.x <= right else self.board.width - 1, self.x + count)
 
     def move_back(self, count: int) -> None:
         """Move left, optionally following xterm reverse-wrap semantics."""
@@ -151,7 +169,7 @@ class CursorDevice(Device):
                 return
 
         within_columns = screen.left_margin <= self.x <= screen.right_margin
-        left = screen.left_margin if within_columns else 0
+        left = screen.left_margin if self.x >= screen.left_margin else 0
         right = screen.right_margin if within_columns else self.board.width - 1
         within_rows = screen.scroll_top <= self.y <= screen.scroll_bottom
         top = screen.scroll_top if within_rows else 0
@@ -256,7 +274,8 @@ class CursorDevice(Device):
         return screen.left_margin <= self.display_x <= screen.right_margin
 
     def line_feed(self, is_wrapped: bool = False, print_trigger: str | None = None) -> None:
-        """Move down one line, scrolling the active scroll region if needed."""
+        """Move down one line, scrolling the region from its bottom margin; from outside the left and
+        right margins the cursor stops there instead (xterm 407)."""
         if self.board.printer.auto_print and print_trigger is not None:
             self.board.printer.auto_print_line(self.y, print_trigger)
         screen = self.board.blitter
@@ -264,8 +283,9 @@ class CursorDevice(Device):
         if is_wrapped:
             screen.current_page.set_line_wrapped(self.y)
         self.cancel_pending_wrap()
-        if self.y == screen.scroll_bottom and within_columns:
-            screen.scroll(1)
+        if self.y == screen.scroll_bottom:
+            if within_columns:
+                screen.scroll(1)
         elif self.y < self.board.blitter.rows - 1:
             # Below the bottom margin the cursor still advances (bounded by the
             # screen); it only scrolls when sitting on the margin itself.
@@ -299,12 +319,14 @@ class CursorDevice(Device):
             self.x -= 1
 
     def reverse_index(self) -> None:
-        """Move up one line, scrolling down at the top of the scroll region."""
+        """Move up one line, scrolling down from the top margin; from outside the left and right
+        margins the cursor stops there instead (xterm 407)."""
         screen = self.board.blitter
         within_columns = self._within_horizontal_margins()
         self.cancel_pending_wrap()
-        if self.y == screen.scroll_top and within_columns:
-            screen.scroll(-1)
+        if self.y == screen.scroll_top:
+            if within_columns:
+                screen.scroll(-1)
         elif self.y > 0:
             self.y -= 1
 
@@ -320,9 +342,9 @@ class CursorDevice(Device):
             self.tab_stops.add(x)
 
     def next_tab_stop(self, column: int) -> int:
-        """Return the next horizontal tab stop after column, clamped to the active boundary."""
-        screen = self.board.blitter
-        right = screen.right_margin if screen.left_margin <= column <= screen.right_margin else self.board.width - 1
+        """Return the next horizontal tab stop after column, but none past the right margin, even
+        from right of it, where it is behind the cursor (xterm 407)."""
+        right = self.board.blitter.right_margin
         for stop in sorted(self.tab_stops):
             if stop > column:
                 return min(stop, right)
@@ -363,12 +385,11 @@ class CursorDevice(Device):
             self.horizontal_tab()
 
     def backward_tab(self, count: int) -> None:
-        """CBT — retreat `count` tab stops."""
+        """CBT — retreat `count` tab stops, past the left margin unless origin mode holds it (xterm 407)."""
         self.cancel_pending_wrap()
-        screen = self.board.blitter
-        left = screen.left_margin if screen.left_margin <= self.x <= screen.right_margin else 0
+        left = self.board.blitter.left_margin if self.board.modes.origin_mode else 0
         # Bounded for the same reason as CHT: retreating past the first tab
-        # stop parks the cursor on the left margin and stays there.
+        # stop parks the cursor at `left` and it stays there.
         for _ in range(min(count, self.board.width)):
             self.x = max(left, self.previous_tab_stop())
 

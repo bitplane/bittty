@@ -167,3 +167,11 @@ def test_insert_and_delete_lines_as_vt_c(text, rows):
 def test_insert_lines_leaves_the_column():
     board, _, _ = _linux("abc\x1b[1;3H\x1b[LX")
     assert _rows(board)[0] == "  X"
+
+
+def test_decaln_erases_with_e_and_changes_nothing_else():
+    """vt.c ESC # 8: csi_J with E as the erase character; the cursor and the region stay."""
+    board, _, _ = _linux("\x1b[2;5r\x1b[44m\x1b[3;4H\x1b#8")
+    assert (_rows(board), board.cursor.y, board.cursor.x) == (["E" * 20] * 6, 2, 3)
+    assert (board.blitter.scroll_top, board.blitter.scroll_bottom) == (1, 4)
+    assert board.blitter.current_page.get_cell(0, 0)[0].bg == board.style.current.bg

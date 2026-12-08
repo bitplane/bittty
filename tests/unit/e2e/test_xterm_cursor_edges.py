@@ -3,7 +3,9 @@
 import pytest
 
 from bittty import Board, MemoryConnection
+from bittty.constants import LINE_SINGLE
 from bittty.model import XTERM
+from bittty.style import style_to_ansi
 
 DIGITS = "0123456789" * 8
 
@@ -224,3 +226,175 @@ def test_text_between_left_and_right_margins(sequence, lines, cursor):
 )
 def test_carriage_return_goes_to_the_left_margin_from_its_right(sequence, cursor):
     assert _cursor(_run(sequence)) == cursor
+
+
+# --- relative moves stop at a margin they start inside; the region is rows 5-10, columns 10-30 --- #
+
+BOX = "\x1b[?69h\x1b[10;30s\x1b[5;10r"
+
+
+@pytest.mark.parametrize(
+    ("sequence", "cursor"),
+    [
+        ("\x1b[7;20H\x1b[99A", (5, 20)),  # CUU
+        ("\x1b[15;20H\x1b[99A", (5, 20)),  # from below the region
+        ("\x1b[2;20H\x1b[99A", (1, 20)),  # from above it: the screen edge
+        ("\x1b[7;40H\x1b[99A", (5, 40)),  # columns don't matter
+        ("\x1b[7;20H\x1b[99B", (10, 20)),  # CUD
+        ("\x1b[2;5H\x1b[99B", (10, 5)),
+        ("\x1b[15;20H\x1b[99B", (24, 20)),
+        ("\x1b[7;20H\x1b[99C", (7, 30)),  # CUF
+        ("\x1b[2;5H\x1b[99C", (2, 30)),  # from left of the margin, and rows don't matter
+        ("\x1b[7;40H\x1b[99C", (7, 80)),
+        ("\x1b[7;20H\x1b[99D", (7, 10)),  # CUB
+        ("\x1b[7;40H\x1b[99D", (7, 10)),  # from right of the margin
+        ("\x1b[7;5H\x1b[99D", (7, 1)),
+        ("\x1b[7;20H\x1b[99E", (10, 10)),  # CNL
+        ("\x1b[15;20H\x1b[99E", (24, 10)),
+        ("\x1b[7;5H\x1b[99E", (10, 1)),
+        ("\x1b[7;20H\x1b[99F", (5, 10)),  # CPL
+        ("\x1b[2;20H\x1b[99F", (1, 10)),
+        ("\x1b[7;20H\x1b[99e", (24, 20)),  # VPR and HPR ignore the margins
+        ("\x1b[7;20H\x1b[99a", (7, 80)),
+        ("\x1b[?6h\x1b[3;5H\x1b[99e", (10, 14)),  # but not in origin mode
+        ("\x1b[?6h\x1b[3;5H\x1b[99a", (7, 30)),
+    ],
+)
+def test_relative_moves_stop_at_the_margins_they_start_inside(sequence, cursor):
+    assert _cursor(_run(BOX + sequence)) == cursor
+
+
+# --- tabs: the right margin stops them from anywhere, the left only in origin mode --- #
+
+
+@pytest.mark.parametrize(
+    ("sequence", "cursor"),
+    [
+        ("\x1b[7;20H\x1b[Z", (7, 17)),
+        ("\x1b[7;20H\x1b[2Z", (7, 9)),  # past the left margin
+        ("\x1b[7;40H\x1b[9Z", (7, 1)),
+        ("\x1b[7;5H\x1b[Z", (7, 1)),
+        ("\x1b[?6h\x1b[3;10H\x1b[9Z", (7, 10)),  # origin mode
+        ("\x1b[7;20H\x1b[2I", (7, 30)),
+        ("\x1b[7;35H\x1b[I", (7, 30)),  # right of the margin: back to it
+        ("\x1b[7;35H\t", (7, 30)),
+        ("\x1b[7;5H\t\t\t\t\t", (7, 30)),
+    ],
+)
+def test_tabs_and_the_margins(sequence, cursor):
+    assert _cursor(_run(BOX + sequence)) == cursor
+
+
+# --- CHA and HPA are relative to the left margin in origin mode --- #
+
+
+@pytest.mark.parametrize(
+    ("sequence", "cursor"),
+    [
+        ("\x1b[7;20H\x1b[5G", (7, 5)),
+        ("\x1b[7;20H\x1b[99`", (7, 80)),
+        ("\x1b[?6h\x1b[3;5H\x1b[1G", (7, 10)),
+        ("\x1b[?6h\x1b[3;5H\x1b[2G", (7, 11)),
+        ("\x1b[?6h\x1b[3;5H\x1b[99G", (7, 30)),
+        ("\x1b[?6h\x1b[3;5H\x1b[2`", (7, 11)),
+        ("\x1b[?6h\x1b[3;5H\x1b[99`", (7, 30)),
+    ],
+)
+def test_column_position_in_origin_mode(sequence, cursor):
+    assert _cursor(_run(BOX + sequence)) == cursor
+
+
+# --- LF, VT, FF, IND, NEL and RI don't scroll from outside the left and right margins --- #
+
+X = BOX + "\x1b[10;15Hx"  # on the bottom margin
+
+
+@pytest.mark.parametrize("control", ["\n", "\x0b", "\x0c", "\x1bD"])
+@pytest.mark.parametrize(
+    ("position", "cursor", "x_row"),
+    [
+        ("10;40", (10, 40), 10),  # right of the margins, on the bottom one: nothing happens
+        ("10;5", (10, 5), 10),
+        ("24;40", (24, 40), 10),
+        ("9;40", (10, 40), 10),
+        ("10;20", (10, 20), 9),  # inside: it scrolls
+    ],
+)
+def test_index_outside_the_left_and_right_margins(control, position, cursor, x_row):
+    board = _run(f"{X}\x1b[{position}H{control}")
+    assert (_cursor(board), _lines(board, 10)[x_row - 1]) == (cursor, " " * 14 + "x")
+
+
+@pytest.mark.parametrize(
+    ("position", "cursor", "x_row"),
+    [("10;40", (10, 10), 10), ("10;5", (10, 1), 10), ("24;40", (24, 10), 10), ("10;20", (10, 10), 9)],
+)
+def test_nel_indexes_before_it_returns(position, cursor, x_row):
+    board = _run(f"{X}\x1b[{position}H\x1bE")
+    assert (_cursor(board), _lines(board, 10)[x_row - 1]) == (cursor, " " * 14 + "x")
+
+
+@pytest.mark.parametrize(
+    ("position", "cursor", "scrolled"),
+    [("5;40", (5, 40), False), ("5;5", (5, 5), False), ("1;40", (1, 40), False), ("6;40", (5, 40), False),
+     ("5;20", (5, 20), True)],
+)  # fmt: skip
+def test_reverse_index_outside_the_left_and_right_margins(position, cursor, scrolled):
+    board = _run(f"{X}\x1b[{position}H\x1bM")
+    assert (_cursor(board), _lines(board, 10)[9]) == (cursor, "" if scrolled else " " * 14 + "x")
+
+
+# --- DECALN resets what it draws over: margins, origin mode, rendition and line sizes --- #
+
+
+@pytest.mark.parametrize(
+    "sequence",
+    ["\x1b[5;5H\x1b#8", BOX + "\x1b[7;20H\x1b#8", BOX + "\x1b[?6h\x1b[3;5H\x1b#8", "\x1b[1;31m\x1b#6\x1b#8"],
+)
+def test_decaln_homes_and_resets(sequence):
+    board = _run(sequence)
+    assert (_margins(board), _cursor(board), _deccir(board)) == (
+        ((1, 24), (1, 80)),
+        (1, 1),
+        "1;1;1;@;@;@;0;2;@;BBBB",
+    )
+    assert _lines(board, 24) == ["E" * 80] * 24
+    assert board.blitter.current_page.get_line_attribute(0) == LINE_SINGLE
+
+
+def test_decaln_keeps_the_colours_and_protection():
+    board = _run('\x1b[1;3;4;7;31;42m\x1b[1"q\x1b#8')
+    assert style_to_ansi(board.style.current) == "\x1b[31;42m"
+    assert board.style.current.protected
+
+
+# --- resets --- #
+
+
+def test_decstr_resets_left_and_right_margin_mode():
+    board = _run("\x1b[?69h\x1b[!p\x1b[2;4s\x1b[3;3Habc")
+    assert (_lines(board, 4)[2:], _cursor(board)) == (["  abc", ""], (3, 6))
+
+
+def test_ris_returns_to_80_columns():
+    board = _run("\x1b[?40h\x1b[?3h")
+    assert board.width == 132
+    board.feed_host_data(b"\x1bc")
+    assert (board.width, _margins(board)) == (80, ((1, 24), (1, 80)))
+
+
+# --- ICH and DCH honour only the left and right margins --- #
+
+
+@pytest.mark.parametrize(
+    ("sequence", "lines"),
+    [
+        ("abcde\x1b[2;3r\x1b[1;1H\x1b[99P", ["", ""]),  # above the scroll region
+        ("abcde\x1b[2;3r\x1b[1;1H\x1b[2@", ["  abcde", ""]),
+        ("\x1b[?69h\x1b[3;7s\x1b[2;3r\x1b[1;1Habcdefghij\x1b[1;4H\x1b[2P", ["abcfg", "  hij"]),
+        ("\x1b[?69h\x1b[3;7s\x1b[1;1Habcdefghij\x1b[1;9H\x1b[2P", ["abcdefg", "  hij"]),  # right of the margins
+        ("\x1b[?69h\x1b[3;7s\x1b[1;1Habcdefghij\x1b[1;9H\x1b[2@", ["abcdefg", "  hij"]),
+    ],
+)
+def test_ich_and_dch_outside_the_scroll_region(sequence, lines):
+    assert _lines(_run(sequence), 2) == lines

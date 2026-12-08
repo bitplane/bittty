@@ -49,6 +49,6 @@ class ControlDevice(Device):
         self.cursor.line_feed(print_trigger="\n")
 
     def next_line(self) -> None:
-        """NEL — carriage return followed by line feed."""
-        self.cursor.carriage_return()
+        """NEL — index, then carriage return: from right of the margins it returns after declining to scroll."""
         self.cursor.line_feed()
+        self.cursor.carriage_return()

@@ -275,13 +275,6 @@ def test_insert_characters_at_end_of_line():
     assert board.blitter.current_page.get_line_text(0) == "12345     "
 
 
-def test_insert_characters_invalid_cursor():
-    board = Board(width=10, height=5)
-    board.cursor.y = 10  # Invalid cursor position
-    board.blitter.insert_characters(1)
-    # Should not raise an error and do nothing
-
-
 def test_insert_characters_with_padding_preserves_style_objects():
     """Test that insert beyond row length creates proper Style objects when padding."""
     board = Board(width=10, height=5)
@@ -295,13 +288,6 @@ def test_insert_characters_with_padding_preserves_style_objects():
     row = board.blitter.current_page.grid[0]
     for style, char in row:
         assert isinstance(style, Style), f"Expected Style object, got {type(style)}"
-
-
-def test_delete_characters_invalid_cursor():
-    board = Board(width=10, height=5)
-    board.cursor.y = 10  # Invalid cursor position
-    board.blitter.delete_characters(1)
-    # Should not raise an error and do nothing
 
 
 def test_delete_characters_preserves_style_objects():

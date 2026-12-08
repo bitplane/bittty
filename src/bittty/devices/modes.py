@@ -886,6 +886,9 @@ class ModeDevice(Device):
     def reset(self, hard: bool = True, *, reconcile: bool = True) -> None:
         """Reset modes. hard restores every flag (RIS); soft is the DECSTR subset."""
         if hard:
+            columns = self._modes.get((True, 3))
+            if columns is not None and columns.status(self) == 1:
+                columns.apply(self, False)  # back to 80 columns (xterm 407, while mode 40 allows it)
             self._saved_private_modes.clear()
             self._set_defaults()
             fixed_grapheme = self._runtime_mode_status.get((True, 2027))
@@ -895,6 +898,7 @@ class ModeDevice(Device):
             # DECSTR soft reset — the widely-agreed subset (SGR is reset by the style device).
             self.insert_mode = False
             self.origin_mode = False
+            self.left_right_margin_mode = False  # DEC STD 070
             self.cursor_visible = True
             self.keyboard_locked = False
         if reconcile:
