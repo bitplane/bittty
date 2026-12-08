@@ -201,9 +201,9 @@ class KeyboardDevice(Device):
         levels that send them."""
         types, board = self.board.model.keyboard_types, self.board
         fields = [self.language]
-        if types and board.answers("KEYBOARD_STATUS"):
+        if types and board.has_feature("KEYBOARD_STATUS"):
             fields.append(0)
-        if types and board.answers("KEYBOARD_TYPE"):
+        if types and board.has_feature("KEYBOARD_TYPE"):
             fields.append(types[self.pc_layout])
         board.reply(f"\x1b[?27;{';'.join(map(str, fields))}n")
 

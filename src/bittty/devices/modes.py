@@ -1056,8 +1056,8 @@ class ModeDevice(Device):
         self._apply_many(private, (mode,), value)
 
     def recognizes(self, private: bool, mode: int) -> bool:
-        """Whether this model implements a mode."""
-        return (private, mode) in self._modes
+        """Whether this model has a mode at its DECSCL level."""
+        return (private, mode) in self._modes and (private, mode) not in self._below_level
 
     def has(self, spec: ModeSpec) -> bool:
         """Whether this model's host may set and reset this mode (and not another of its number)."""

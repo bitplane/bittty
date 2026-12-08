@@ -257,7 +257,7 @@ class QueryDevice(Device):
 
     def report_extended_cursor_position(self, operation: Operation) -> None:
         """DECXCPR — the cursor position and the page it is on."""
-        page = f";{self.board.blitter.page_number}" if self.board.answers("DECXCPR_PAGE") else ""
+        page = f";{self.board.blitter.page_number}" if self.board.has_feature("DECXCPR_PAGE") else ""
         self.board.reply(f"\033[?{self._cursor_report()}{page}R")
 
     def report_device_status(self, operation: Operation) -> None:
@@ -290,7 +290,7 @@ class QueryDevice(Device):
     def report_status_string(self, operation: Operation) -> None:
         """DECRQSS — answer a request for the current value of a setting."""
         request = operation.args[0]
-        if request == '"p' and not self.board.answers("DECRQSS_DECSCL"):
+        if request == '"p' and not self.board.has_feature("DECRQSS_DECSCL"):
             return
         setting = self._status_string(request)
         board = self.board

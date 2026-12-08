@@ -77,17 +77,32 @@ class CharsetDevice(Device):
         return f"\x1bP{size}!u{self.preferred.removeprefix('96')}\x1b\\"
 
     def designate(self, index: int, designator: str) -> None:
-        """Apply an SCS G-set designation, ignoring charsets the terminal lacks."""
+        """Apply an SCS G-set designation, ignoring charsets the terminal lacks (or, in xterm, taking
+        ASCII in their place)."""
+        board = self.board
+        reads = board.model.levels and board.model.levels.reads
+        if reads is not None and designator not in self.soft:
+            if reads.get(designator, 99) > board.conformance_level:
+                return
+            self.g_sets[index] = designator if self._has(designator) else "B"
+        elif self._has(designator):
+            self.g_sets[index] = designator
+
+    def _has(self, designator: str) -> bool:
+        """Whether the terminal has this set at its DECSCL level, and a national set in national mode
+        where that is a mode."""
+        board = self.board
+        levels = board.model.levels
         if not self._recognizes(designator):
-            return
-        if (
+            return False
+        if levels is not None and levels.charsets.get(designator, 61) > board.conformance_level:
+            return False
+        return not (
             designator in NATIONAL_SETS
             and designator not in self.soft
-            and self.board.modes.recognizes(True, 42)
-            and not self.board.modes.national_charset_mode
-        ):
-            return
-        self.g_sets[index] = designator
+            and board.modes.recognizes(True, 42)
+            and not board.modes.national_charset_mode
+        )
 
     def vt52_graphics(self, enabled: bool) -> None:
         """VT52 ESC F / ESC G: the VT52 graphics set into G0, or US ASCII back."""
@@ -115,8 +130,8 @@ class CharsetDevice(Device):
         else:  # GL: left half maps through the GL-invoked set
             gset, key = self.gl, char
         designator = self.g_sets[gset]
-        if designator == "<":
-            designator = self.preferred
+        if designator == "<":  # below level 3 there is no user-preferred set: it is DEC Supplemental
+            designator = self.preferred if self.board.has_feature("UPSS") else "%5"
         return (self.soft.get(designator) or self.sets[designator]).get(key, char)
 
     def select_ansi_level(self, level: int) -> None:

@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .charsets import RXVT_SPECIAL_GRAPHICS
+from .charsets import CHARSETS, NATIONAL_SETS, RXVT_SPECIAL_GRAPHICS
 from .constants import VERSION
 from .devices.modes import (
     AMBIGUOUS_WIDTH,
@@ -529,18 +529,22 @@ class Repertoire:
 class OperatingLevels:
     """What DECSCL takes away. Asked for a level from 61 up to the highest of `steps`, it selects the
     lowest step at or above it, and resets. Below a control's level the terminal ignores it; below a
-    mode's level the host can't change it and DECRQM doesn't know it; below a reply's level the
-    terminal leaves that part out of it."""
+    mode's level the host can't change it and DECRQM doesn't know it; below a character set's level
+    a designation of it is ignored; below a feature's level the terminal goes without it."""
 
     steps: tuple[int, ...]  # the levels it has
     controls: Mapping[str, int]
     modes: Mapping[ModeSpec, int] = field(default_factory=dict)
-    replies: Mapping[str, int] = field(default_factory=dict)
+    charsets: Mapping[str, int] = field(default_factory=dict)
+    features: Mapping[str, int] = field(default_factory=dict)
     hard_reset: bool = False  # RIS rather than DECSTR
+    # xterm's parser reads each designation from a level, and ignores any other. One it reads but
+    # has no set for, at that level or in national mode, designates ASCII.
+    reads: Mapping[str, int] | None = None
 
 
 def _at(level: int, *items: str | ModeSpec) -> dict:
-    """Controls, modes or replies from this DECSCL level up."""
+    """Controls, modes, character sets or features from this DECSCL level up."""
     return dict.fromkeys(items, level)
 
 
@@ -559,18 +563,28 @@ XTERM_LEVELS = OperatingLevels(
     | _at(63, DEC131TM, DECEKEM, DECHCCM, DECKBUM, DECKKDM, DECLTM, DECPCCM, DECVCCM, DECXRLM)
     | _at(64, DECLRMM, DECKPM)
     | _at(65, DECNCSM),
-    # "none of DECRQSS is valid for vt100's", the page in DECXCPR from the VT330's level, and the
-    # keyboard's status from level 3 and its type from 4.
-    replies=_at(62, "DECRQSS_DECSCL") | _at(63, "DECXCPR_PAGE", "KEYBOARD_STATUS") | _at(64, "KEYBOARD_TYPE"),
+    # "none of DECRQSS is valid for vt100's", the page in DECXCPR from the VT330's level, the
+    # keyboard's status from level 3 and its type from 4, and "<" the user-preferred set from level
+    # 3: DEC Supplemental below it.
+    features=_at(62, "DECRQSS_DECSCL") | _at(63, "DECXCPR_PAGE", "KEYBOARD_STATUS", "UPSS") | _at(64, "KEYBOARD_TYPE"),
+    # CASE_GSETS, GSETS3, GSETS5 and the rest; scs_table says which sets it has at each level.
+    reads=_at(61, "B", "A", "0", "1", "2")
+    | _at(62, "<", "4", "5", "6", "7", "=", "C", "E", "H", "I", "J", "K", "Q", "R", "Y", "Z", "f")
+    | _at(63, "9", "`", ">", "%0", "%2", "%3", "%5", "%6", "%=", "96A")
+    | _at(65, '"4', '">', '"?', "&4", "&5", "96B", "96F", "96H", "96L", "96M"),
 )
 
 # DEC's terminals have VT100 mode, level 1, and their own level, which includes those between. What
-# VT100 mode ignores is from each manual; that it has no soft character sets is fonts.py's. DECSCL
-# soft-resets, but on the VT510 "the terminal performs a hard reset (RIS)".
+# VT100 mode ignores is from each manual; that it has no soft character sets is fonts.py's, and it
+# has "only ASCII, national replacement characters, and DEC special graphics" (VT220 RM table 4-3,
+# EK-VT3XX-TP-002 "Level 1"). DECSCL soft-resets, but on the VT510 "the terminal performs a hard
+# reset (RIS)".
 _VT100_MODE_LOCKING_SHIFTS = ("LS1R", "LS2", "LS2R", "LS3", "LS3R")
-VT220_LEVELS = OperatingLevels(  # VT220 RM ch. 4: "(VT200 mode only)"
+_BEYOND_VT100_MODE = ("<", *sorted(CHARSETS.keys() - NATIONAL_SETS.keys() - {"B", "0"}))
+VT220_LEVELS = OperatingLevels(  # VT220 RM ch. 4: "(VT200 mode only)", and no G2 or G3 in VT100 mode
     steps=(61, 62),
-    controls=_at(62, "ICH", "ECH", "DECSED", "DECSEL", "DECSCA", *_VT100_MODE_LOCKING_SHIFTS),
+    controls=_at(62, "ICH", "ECH", "DECSED", "DECSEL", "DECSCA", "SCS_G2", "SCS_G3", *_VT100_MODE_LOCKING_SHIFTS),
+    charsets=_at(62, *_BEYOND_VT100_MODE),
 )
 VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Functions Ignored in Level 1"
     steps=(61, 63),
@@ -578,6 +592,7 @@ VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Function
     | _at(63, "DECRQM", "DECRQM_ANSI", "DECRQSS", "DECSASD", "DECSSDT", "DECSCA", "DECSED", "DECSEL", "DECSTR")
     | _at(63, "DECUDK", "DSR_LOCATOR_STATUS", "DSR_LOCATOR_TYPE", "DSR_USER_KEYS", "DSR_KEYBOARD", "ECH", "ICH")
     | _at(63, "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
+    charsets=_at(63, *_BEYOND_VT100_MODE),
 )
 VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only"
     steps=(61, 64),
@@ -585,6 +600,7 @@ VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only
     | _at(64, "DECCARA", "DECRARA", "DECRQCRA", "DECBI", "DECFI", "DECSASD", "DECSSDT", "DA3", "DSR_USER_KEYS")
     | _at(64, "DECRQTSR", "DECRSTS", "DECRQPSR", "DECRSPS_CIR", "DECRSPS_TABS", "DECRQM", "DECRQM_ANSI")
     | _at(64, "DECRQSS", "DECRQDE", "DECSTR", "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
+    charsets=_at(64, *_BEYOND_VT100_MODE),
 )
 VT510_LEVELS = OperatingLevels(  # the VT510 RM: "Available in: VT Level 4 mode only"; LS, DSR-UDK, S7C1T, S8C1T
     steps=(61, 64),
@@ -592,8 +608,9 @@ VT510_LEVELS = OperatingLevels(  # the VT510 RM: "Available in: VT Level 4 mode 
     | _at(64, "DECDC", "DECIC", "DECDMAC", "DECINVM", "DECSASD", "DECSSDT", "DECSCA", "DECSED", "DECSEL")
     | _at(64, "DECSLRM", "ECH", "ICH", "DA3", "DSR_USER_KEYS", "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
     modes=_at(64, DECLRMM, DECNKM),
+    charsets=_at(64, *_BEYOND_VT100_MODE),
     # "The terminal only sends Pst in VT level 4 mode", so not the type after it either.
-    replies=_at(64, "KEYBOARD_STATUS", "KEYBOARD_TYPE"),
+    features=_at(64, "KEYBOARD_STATUS", "KEYBOARD_TYPE"),
     hard_reset=True,
 )
 
