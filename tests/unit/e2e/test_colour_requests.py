@@ -68,6 +68,23 @@ def test_osc_106_is_osc_6():
     assert board.palette.enabled["underline"] is True
 
 
+def test_colours_are_set_by_xcms_specs():
+    """OSC 4, 10 and 5 read through XParseColor, so Xcms's spaces too (as esctest's colour tests ask)."""
+    _, wire = _run(
+        OSC + "4;1;CIELab:1/1/1" + BEL,
+        OSC + "4;1;?" + BEL,
+        OSC + "10;TekHVC:1/1/1" + BEL,
+        OSC + "10;?" + BEL,
+        OSC + "5;0;rgbi:0.5/0.5/0.5" + BEL,
+        OSC + "5;0;?" + BEL,
+    )
+    assert wire.data == [
+        f"{OSC}4;1;rgb:6c6c/6767/6767{BEL}",
+        f"{OSC}10;rgb:1a1a/1313/0f0f{BEL}",
+        f"{OSC}5;0;rgb:c1c1/bbbb/bbbb{BEL}",
+    ]
+
+
 def test_osc_105_resets_the_listed_special_colours_to_the_models():
     """The VT340 draws bold in entry 15 of its map; xterm has no bold colour of its own to reset to."""
     board, _ = _run(OSC + "5;0;#102030" + BEL, OSC + "105;0" + BEL, model=BITTTY)

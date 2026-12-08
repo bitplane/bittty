@@ -1,7 +1,8 @@
 """Colour specs: how each terminal reads the colour a control names.
 
 OSC 4, 10 to 19 and their kin take a colour spec, which xterm hands to Xlib's XParseColor: #rgb in
-hex, rgb:r/g/b, or a name the X server looks up in rgb.txt (colour_names). Terminals not built on
+hex, rgb:r/g/b, Xcms's rgbi: and CIE spaces (xcms), or a name the X server looks up in rgb.txt
+(colour_names). Terminals not built on
 Xlib copied it, each a little differently, so a spec one reads may be another's nothing, or another
 colour: #abc is a0/b0/c0 to xterm and aa/bb/cc to VTE, and rgb:f/80/0 orange to xterm and nothing
 to VTE or tmux. A model says which reader is its own (Model.colour_specs, READERS).
@@ -19,6 +20,7 @@ from string import hexdigits
 
 from .colour_names import X11_COLOURS
 from .palette import RGB
+from .xcms import parse_xcms
 
 
 def _hex(text: str) -> bool:
@@ -38,10 +40,9 @@ def parse_color_spec(spec: str) -> RGB | None:
 
     #rgb, #rrggbb, #rrrgggbbb or #rrrrggggbbbb: each channel's digits are its most significant bits,
     so #abc is a0/b0/c0. rgb:r/g/b with one to four digits a channel, any case: each is scaled, so
-    rgb:a/b/c is aa/bb/cc, and after the third channel's / anything goes. Otherwise a name, which the
-    X server matches in any case but with its spaces as they are. Nothing is stripped: " red" is no
-    colour. Not done: Xcms's other forms, rgbi: and the CIE spaces, which come out through the
-    screen's colour profile (rgbi:0.5/0.5/0.5 is c1/bb/bb under Xvfb); they read as nothing.
+    rgb:a/b/c is aa/bb/cc, and after the third channel's / anything goes. Any other prefix is Xcms's
+    (parse_xcms). Otherwise a name, which the X server matches in any case but with its spaces as
+    they are. Nothing is stripped: " red" is no colour.
     """
     if spec.startswith("#"):
         digits = spec[1:]
@@ -51,8 +52,10 @@ def parse_color_spec(spec: str) -> RGB | None:
         return tuple(int(digits[i * n : i * n + n], 16) << 16 - 4 * n >> 8 for i in range(3))
     prefix, colon, value = spec.partition(":")
     if colon:
+        if prefix.lower() != "rgb":
+            return parse_xcms(spec)
         fields = value.split("/")[:3]
-        if prefix.lower() != "rgb" or len(fields) < 3 or not all(len(f) <= 4 and _hex(f) for f in fields):
+        if len(fields) < 3 or not all(len(f) <= 4 and _hex(f) for f in fields):
             return None
         return tuple(int(f, 16) * 0xFFFF // ((1 << 4 * len(f)) - 1) >> 8 for f in fields)
     name = _name(spec)
