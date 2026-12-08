@@ -153,46 +153,49 @@ class CursorDevice(Device):
         self.x = min(right if self.x <= right else self.board.width - 1, self.x + count)
 
     def move_back(self, count: int) -> None:
-        """Move left, optionally following xterm reverse-wrap semantics."""
-        screen = self.board.blitter
+        """CUB and BS: left to the left margin, or to the screen's edge from left of it. With
+        autowrap and reverse wraparound, on past it to the right margin of the row above: with 45
+        only if that row wrapped, with 1045 any row, the top margin's going to the bottom margin.
+        As xterm 407's CursorBack does, quirks and all: from a pending wrap two of the count go
+        without moving, and a failed reverse wrap from below the bottom margin leaves the cursor
+        a row up."""
+        screen, modes = self.board.blitter, self.board.modes
         pending = self._pending_wrap_is_valid()
-        reverse = self.board.modes.auto_wrap and (
-            self.board.modes.reverse_wraparound or self.board.modes.extended_reverse_wraparound
-        )
         self.cancel_pending_wrap()
-
-        # In reverse-wrap mode a backward operation from delayed-wrap state
-        # first returns to the displayed right-margin cell without moving.
-        if pending and reverse:
-            count -= 1
-            if count <= 0:
-                return
-
-        within_columns = screen.left_margin <= self.x <= screen.right_margin
         left = screen.left_margin if self.x >= screen.left_margin else 0
-        right = screen.right_margin if within_columns else self.board.width - 1
-        within_rows = screen.scroll_top <= self.y <= screen.scroll_bottom
-        top = screen.scroll_top if within_rows else 0
-        bottom = screen.scroll_bottom if within_rows else self.board.blitter.rows - 1
+        extended = modes.auto_wrap and modes.extended_reverse_wraparound
+        if not (extended or (modes.auto_wrap and modes.reverse_wraparound)):
+            self.x = max(left, self.x - count)
+            return
 
-        while count > 0:
-            if self.x > left:
-                step = min(count, self.x - left)
-                self.x -= step
-                count -= step
-                continue
-            if not reverse:
-                break
-
-            if self.board.modes.extended_reverse_wraparound:
-                self.y = bottom if self.y == top else self.y - 1
-            else:
-                previous = self.y - 1
-                if previous < top or not screen.current_page.is_line_wrapped(previous):
-                    break
-                self.y = previous
-            self.x = right
+        right, top, bottom = screen.right_margin, screen.scroll_top, screen.scroll_bottom
+        x, y = self.x, self.y
+        if pending:
             count -= 1
+        else:
+            x -= 1
+        while True:
+            if x < left:
+                if extended and y == top:
+                    y = bottom
+                elif y == 0:  # no row above: xterm 407 reads past its screen here, and crashes
+                    x = left
+                    break
+                elif extended or screen.current_page.is_line_wrapped(y - 1):
+                    y -= 1
+                else:
+                    if y > bottom:
+                        y -= 1
+                    x = left
+                    break
+                x = right
+            walk = x - left + 1  # the count it takes to pass the left margin
+            if count - 1 < walk:
+                x -= max(count - 1, 0)
+                break
+            x -= walk
+            count -= walk
+        self.x, self.y = x, y
 
     def carriage_return(self) -> None:
         """Move to the left margin, or to the screen edge from left of it (xterm 407)."""

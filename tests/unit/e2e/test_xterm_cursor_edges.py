@@ -398,3 +398,67 @@ def test_ris_returns_to_80_columns():
 )
 def test_ich_and_dch_outside_the_scroll_region(sequence, lines):
     assert _lines(_run(sequence), 2) == lines
+
+
+# --- reverse wraparound (CursorBack) --- #
+# xterm 407 crashes reverse-wrapping up from the top row of the screen when it has no saved lines, so
+# those cases are not here; bittty stops there.
+
+MARGINS = "\x1b[?69h\x1b[5;10s\x1b[3;6r"  # columns 5-10, rows 3-6
+WRAPPED = "\x1b[1;1H" + "x" * 85  # row 1 wraps into row 2
+
+
+@pytest.mark.parametrize(
+    ("mode", "autowrap", "sequence", "cursor"),
+    [
+        (45, True, "\x1b[3;1H\x08", (3, 1)),
+        (45, True, "\x1b[1;1H" + WRAPPED + "\r\x08", (1, 80)),
+        (45, True, "\x1b[1;1H" + WRAPPED + "\r\x1b[3D", (1, 78)),
+        (45, True, "\x1b[1;80HX\x08", (1, 80)),
+        (45, True, "\x1b[1;80HX\x1b[2D", (1, 80)),
+        (45, True, "\x1b[3;1H\x1b[85D", (3, 1)),
+        (45, True, "\x1b[24;1H\x08", (24, 1)),
+        (45, True, "\x1b[3;1H" + "y" * 170 + "\r\x1b[200D", (3, 1)),
+        (45, True, MARGINS + "\x1b[4;5H\x08", (4, 5)),
+        (45, True, MARGINS + "\x1b[3;5H\x08", (3, 5)),
+        (45, True, MARGINS + "\x1b[4;1H\x08", (4, 1)),
+        (45, True, MARGINS + "\x1b[4;12H\x1b[10D", (4, 5)),
+        (45, True, MARGINS + "\x1b[8;5H\x08", (7, 5)),
+        (45, True, MARGINS + "\x1b[3;5Habcdefghij\r\x08", (3, 10)),
+        (45, True, MARGINS + "\x1b[8;5Hzzzzzzzz\r\x08", (8, 10)),
+        (45, True, MARGINS + "\x1b[4;3H\x1b[5D", (4, 1)),
+        (45, True, MARGINS + "\x1b[3;5H\x1b[13D", (3, 5)),
+        (45, True, MARGINS + "\x1b[6;10HQ\x08", (6, 10)),
+        (45, True, MARGINS + "\x1b[6;10HQ\x1b[3D", (6, 9)),
+        (45, True, MARGINS + "\x1b[8;1H\x08", (7, 1)),
+        (45, True, MARGINS + "\x1b[8;12H\x08", (8, 11)),
+        (1045, True, "\x1b[3;1H\x08", (2, 80)),
+        (1045, True, "\x1b[1;1H" + WRAPPED + "\r\x08", (1, 80)),
+        (1045, True, "\x1b[1;1H" + WRAPPED + "\r\x1b[3D", (1, 78)),
+        (1045, True, "\x1b[1;1H" + WRAPPED + "\r\x1b[90D", (24, 71)),
+        (1045, True, "\x1b[1;1H\x08", (24, 80)),
+        (1045, True, "\x1b[1;80HX\x08", (1, 80)),
+        (1045, True, "\x1b[1;80HX\x1b[2D", (1, 80)),
+        (1045, True, "\x1b[3;1H\x1b[85D", (1, 76)),
+        (1045, True, "\x1b[24;1H\x08", (23, 80)),
+        (1045, True, "\x1b[3;1H" + "y" * 170 + "\r\x1b[200D", (2, 41)),
+        (1045, True, MARGINS + "\x1b[4;5H\x08", (3, 10)),
+        (1045, True, MARGINS + "\x1b[3;5H\x08", (6, 10)),
+        (1045, True, MARGINS + "\x1b[4;1H\x08", (3, 10)),
+        (1045, True, MARGINS + "\x1b[4;12H\x1b[10D", (3, 8)),
+        (1045, True, MARGINS + "\x1b[8;5H\x08", (7, 10)),
+        (1045, True, MARGINS + "\x1b[3;5Habcdefghij\r\x08", (3, 10)),
+        (1045, True, MARGINS + "\x1b[8;5Hzzzzzzzz\r\x08", (8, 10)),
+        (1045, True, MARGINS + "\x1b[4;3H\x1b[5D", (3, 8)),
+        (1045, True, MARGINS + "\x1b[3;5H\x1b[13D", (4, 10)),
+        (1045, True, MARGINS + "\x1b[6;10HQ\x08", (6, 10)),
+        (1045, True, MARGINS + "\x1b[6;10HQ\x1b[3D", (6, 9)),
+        (1045, True, MARGINS + "\x1b[8;1H\x08", (7, 10)),
+        (1045, True, MARGINS + "\x1b[8;12H\x08", (8, 11)),
+        (1045, False, "\x1b[3;1H\x08", (3, 1)),
+        (45, False, "\x1b[1;1H" + WRAPPED + "\r\x08", (1, 1)),
+    ],
+)
+def test_reverse_wraparound(mode, autowrap, sequence, cursor):
+    board = _run(f"\x1b[?{mode}h" + ("\x1b[?7h" if autowrap else "\x1b[?7l") + sequence)
+    assert _cursor(board) == cursor

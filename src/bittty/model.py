@@ -551,7 +551,7 @@ class Model:
     strings: Literal["xterm", "screen", "tmux", "urxvt"] = "xterm"
     # False: a character from 0x80 to 0x9F does nothing, rather than being a C1 control.
     c1_controls: bool = True
-    # The private modes DECSTR sets (True) and resets (False) after its soft reset: urxvt's.
+    # The private modes DECSTR sets (True) and resets (False) after its soft reset: urxvt's and xterm's.
     soft_reset_modes: Mapping[int, bool] = field(default_factory=dict)
     # False: XTWINOPS 20 and 21 report empty labels, never the real ones (VTE, for CVE-2003-0070).
     reports_titles: bool = True
@@ -664,6 +664,11 @@ class Model:
         return NO_PRINTER
 
 
+# What xterm 407's DECSTR does to the private modes, besides the DEC subset every model's does: DECCKM,
+# DECNKM and the blinking cursor go back to their resources' values, and so do autowrap and both
+# reverse wraparounds, where DEC STD 070 resets autowrap (charproc.c, ReallyReset).
+XTERM_SOFT_RESET_MODES = {1: False, 7: True, 12: False, 45: False, 66: False, 1045: False}
+
 # Primary DA responses per vt100.net / xterm ctlseqs.
 XTERM = Model(
     name="xterm",
@@ -704,6 +709,7 @@ XTERM = Model(
     upss="B",  # xterm has no user-preferred set in UTF-8 and reports ASCII (charproc.c)
     colours_from_venue=True,
     bold_colors="xterm",
+    soft_reset_modes=XTERM_SOFT_RESET_MODES,
 )
 
 BITTTY = Model(
@@ -775,6 +781,7 @@ BITTTY = Model(
     iterm2_images=Iterm2Images(),
     soft_fonts=VT510_FONTS,
     colours_from_venue=True,
+    soft_reset_modes=XTERM_SOFT_RESET_MODES,
 )
 
 VT100 = Model(
