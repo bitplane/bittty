@@ -57,7 +57,7 @@ MARGINS = "\x1b[?69h\x1b[10;30s\x1b[1;25Habcdef"  # f lands on the right margin,
         (MARGINS + "\tY", [" " * 24 + "abcdef", " " * 9 + "Y"]),  # stopped by the right margin
         (FILL + "\x1b['}Y", [" " * 74 + "abcde", "Y"]),  # DECIC
         (FILL + "\x1b['~Y", [" " * 74 + "abcde", "Y"]),  # DECDC
-        (FILL + "\x1b9Y", [" " * 74 + "abcdef", "Y"]),  # DECFI at the page border is ignored (DEC; xterm pans)
+        (FILL + "\x1b9Y", [" " * 73 + "abcdef", "Y"]),  # DECFI at the page's edge pans it
         (MARGINS + "\x1b9Y", [" " * 23 + "abcdef", " " * 9 + "Y"]),  # at the right margin it pans
         (FILL + "\x1b[?7lY\x1b[?7hZ", [" " * 74 + "abcdeY", "Z"]),  # armed while DECAWM was off
     ],
@@ -71,6 +71,39 @@ def test_pending_wrap_survives(sequence, lines):
 )
 def test_pending_wrap_is_still_reported(sequence):
     assert _run(sequence).cursor.wrap_pending
+
+
+# --- DECBI and DECFI pan the scroll region within the margins, at the page's edge too --- #
+
+GRID = "".join(f"\x1b[{y};2H{s}" for y, s in zip(range(3, 8), ["abcde", "fghij", "klmno", "pqrst", "uvwxy"]))
+BOX = GRID + "\x1b[?69h\x1b[3;5s\x1b[4;6r"  # columns 3-5, rows 4-6
+UNPANNED = ["", "", " abcde", " fghij", " klmno", " pqrst", " uvwxy", ""]
+SIDES = "\x1b[?69h\x1b[10;30s"
+
+
+@pytest.mark.parametrize(
+    ("sequence", "lines", "cursor"),
+    [
+        (BOX + "\x1b[5;3H\x1b6", ["", "", " abcde", " f ghj", " k lmo", " p qrt", " uvwxy", ""], (5, 3)),
+        (BOX + "\x1b[5;5H\x1b9", ["", "", " abcde", " fhi j", " kmn o", " prs t", " uvwxy", ""], (5, 5)),
+        (BOX + "\x1b[3;3H\x1b6", UNPANNED, (3, 3)),  # above the scroll region: nothing happens
+        (BOX + "\x1b[7;5H\x1b9", UNPANNED, (7, 5)),  # below it
+        (BOX + "\x1b[5;4H\x1b6", UNPANNED, (5, 3)),  # inside the margins: a move
+        ("x\x1b[1;1H\x1b6", [" x"] + [""] * 7, (1, 1)),  # at the page's edge
+        ("\x1b[1;79Hxy\x1b[1;80H\x1b9", [" " * 77 + "xy"] + [""] * 7, (1, 80)),
+        (SIDES + "\x1b[1;80H\x1b9", [""] * 8, (1, 80)),  # right of the margins: CUF, which stops there
+        (SIDES + "\x1b[1;1H\x1b6", [""] * 8, (1, 1)),  # left of them: CUB
+        ("\x1b[?1045h" + SIDES + "\x1b[3;1H\x1b6", [""] * 8, (2, 30)),  # which reverse-wraps
+    ],
+)
+def test_decbi_and_decfi_pan_the_scroll_region(sequence, lines, cursor):
+    board = _run(sequence)
+    assert (_lines(board, 8), _cursor(board)) == (lines, cursor)
+
+
+def test_decbi_and_decfi_fill_in_the_background_colour():
+    board = _run("\x1b[44m\x1b[3;1H\x1b6")
+    assert board.blitter.current_page.get_cell(0, 23)[0].bg == board.style.background().bg
 
 
 # --- DECSC/DECRC save the whole cursor state, per screen --- #

@@ -298,28 +298,36 @@ class CursorDevice(Device):
             self.carriage_return()
 
     def forward_index(self) -> None:
-        """DECFI — move right; at the right margin, pan the margin box one column left.
+        """DECFI: move right, or at the right margin pan the scroll region's rows within the margins
+        one column left, leaving a wrap pending. From outside the region's rows it does nothing.
 
-        At the page border DECFI is ignored (DEC; xterm pans there too). Neither case
-        disturbs a pending wrap.
+        At the page's right edge a DEC terminal ignores it (VT510 manual); xterm 407 pans there
+        too, and right of the margins moves as CUF does (util.c, xtermColIndex).
         """
-        column = self.display_x
-        if column == self.board.width - 1:
+        column, screen = self.display_x, self.board.blitter
+        if column == self.board.width - 1 and not self.board.model.indexes_pan_at_page_edge:
             return
-        if column == self.board.blitter.right_margin:
-            self.board.blitter.pan(1, full_page=True)
-            return
-        self.cancel_pending_wrap()
-        self.x = column + 1
+        if column == screen.right_margin:
+            self._pan_index(1)
+        else:
+            self.move_forward(1)
 
     def back_index(self) -> None:
-        """DECBI — move left; at the left margin, pan the margin box one column right."""
-        self.cancel_pending_wrap()
-        left = self.board.blitter.left_margin
-        if self.x == left and left > 0:
-            self.board.blitter.pan(-1, full_page=True)
-        elif self.x > 0:
-            self.x -= 1
+        """DECBI: move left, or at the left margin pan the scroll region's rows within the margins
+        one column right, as DECFI pans them left, and with the same rule at the page's left edge.
+        Left of the margins it moves as CUB does, reverse wraparound and all."""
+        column, screen = self.display_x, self.board.blitter
+        if column == 0 and not self.board.model.indexes_pan_at_page_edge:
+            return
+        if column == screen.left_margin:
+            self._pan_index(-1)
+        else:
+            self.move_back(1)
+
+    def _pan_index(self, columns: int) -> None:
+        screen = self.board.blitter
+        if screen.scroll_top <= self.y <= screen.scroll_bottom:
+            screen.pan(columns)
 
     def reverse_index(self) -> None:
         """Move up one line, scrolling down from the top margin; from outside the left and right

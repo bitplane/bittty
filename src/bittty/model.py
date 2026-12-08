@@ -567,6 +567,8 @@ class Model:
     # False: DECSC keeps the position, rendition and character sets, and DECRC leaves origin mode
     # alone and no wrap pending (vt.c's save_cur, urxvt's scr_cursor).
     saves_cursor_modes: bool = True
+    # True: DECBI and DECFI pan at the page's edge, as xterm 407 does; False: DEC ignores them there.
+    indexes_pan_at_page_edge: bool = False
     # False: only origin mode's region stops CUU, CUD, CNL, CPL and VPR, never a margin the cursor
     # starts inside (vt.c's gotoxy, kitty's screen_ensure_bounds).
     moves_stop_at_margins: bool = True
@@ -683,6 +685,7 @@ XTERM = Model(
         | {XTERM_PASTE, XTERM_TERMCAP, SD_CARET}
     ),
     version="XTerm(407)",
+    indexes_pan_at_page_edge=True,
     palette=XTERM_PALETTE,
     window_ops=WINDOW_OPS - {20, 21},  # the default disallowedWindowOps refuses the title reports
     dynamic_colours=DYNAMIC_COLOURS,
@@ -775,6 +778,7 @@ BITTTY = Model(
     keyboard_types=(4, 5),
     bell_volumes=XTERM_BELL_VOLUMES,
     version=f"bittty({VERSION})",
+    indexes_pan_at_page_edge=True,
     window_ops=WINDOW_OPS,
     dynamic_colours=DYNAMIC_COLOURS,
     sixel=SixelGraphics(),

@@ -4,7 +4,7 @@ XTVERSION, the SGR/colour stacks, and DECBI/DECFI."""
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.model import BITTTY, KITTY, XTERM
+from bittty.model import BITTTY, KITTY, VT510, XTERM
 
 
 def _term(width=10, height=4):
@@ -264,26 +264,13 @@ def test_xtreportcolors_reports_the_colour_stack(sequence, report):
 # --- DECBI / DECFI --- #
 
 
-def test_decfi_moves_right_but_stops_at_page_border():
-    board, parser, _ = _term()
-    board.cursor.set_position(4, 0)
-    parser.feed("\x1b9")  # DECFI below the right margin -> just move right
+def test_decfi_and_decbi_at_the_page_border_are_ignored_on_a_vt510():
+    """VT510 manual: at the right (left) border of the page the terminal ignores DECFI (DECBI)."""
+    board = Board(width=10, height=4, model=VT510)
+    board.feed_host_data(b"\x1b[1;5H\x1b9")  # inside the page: a move
     assert board.cursor.x == 5
-    board.blitter.current_page.set(0, 0, "ABCDEFGHIJ")
-    board.cursor.set_position(9, 0)
-    parser.feed("\x1b9")  # the physical page border takes precedence over the margin
-    assert _line(board) == "ABCDEFGHIJ"
-
-
-def test_decbi_moves_left_but_stops_at_page_border():
-    board, parser, _ = _term()
-    board.cursor.set_position(3, 0)
-    parser.feed("\x1b6")  # DECBI: not at left margin -> move left
-    assert board.cursor.x == 2
-    board.blitter.current_page.set(0, 0, "ABCDEFGHIJ")
-    board.cursor.set_position(0, 0)
-    parser.feed("\x1b6")  # the physical page border takes precedence over the margin
-    assert _line(board) == "ABCDEFGHIJ"
+    board.feed_host_data(b"\x1b[1;1HABCDEFGHIJ\x1b9\x1b[1;1H\x1b6")
+    assert (_line(board), board.cursor.x) == ("ABCDEFGHIJ", 0)
 
 
 @pytest.mark.parametrize("model", [KITTY, BITTTY])

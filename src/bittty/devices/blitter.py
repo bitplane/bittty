@@ -1072,17 +1072,9 @@ class Blitter(Device):
         for y in range(top, bottom + 1):
             self.current_page.shift(y, x0, self.right_margin, columns, style)
 
-    def pan(self, columns: int, *, full_page: bool = False) -> None:
-        """SL/SR — pan the scroll region's rows within the left/right margins, left when positive.
-
-        DECFI/DECBI pan every row of the page, and fill with the default style.
-        """
-        if full_page:
-            self._shift_rows(self.left_margin, columns, 0, self.rows - 1, PLAIN)
-        else:
-            self._shift_rows(
-                self.left_margin, columns, self.scroll_top, self.scroll_bottom, self.board.style.background()
-            )
+    def pan(self, columns: int) -> None:
+        """SL/SR, DECFI/DECBI: pan the scroll region's rows within the left/right margins, left when positive."""
+        self._shift_rows(self.left_margin, columns, self.scroll_top, self.scroll_bottom, self.board.style.background())
 
     def shift_columns(self, count: int) -> None:
         """DECIC (count > 0) / DECDC (count < 0) — insert/delete columns at the cursor.

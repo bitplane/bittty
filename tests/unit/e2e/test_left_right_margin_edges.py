@@ -150,28 +150,32 @@ def test_insert_mode_printing_stops_at_right_margin():
     assert _lines(board)[1] == "ABCXYDEHIJ"
 
 
-def test_decbifi_shift_only_at_exact_margin_and_affect_every_row():
+def test_decbifi_shift_only_at_exact_margin_and_only_the_scroll_region():
     board = _board(width=10, height=4)
     board.blitter.set_scroll_region(1, 2)
     for y in range(board.height):
         board.blitter.current_page.set(0, y, "ABCDEFGHIJ")
 
-    board.cursor.set_position(7, 0)  # outside and right of the margin
+    board.cursor.set_position(7, 1)  # outside and right of the margin
     board.parser.feed("\x1b9")
     assert board.cursor.x == 8
     assert _lines(board) == ["ABCDEFGHIJ"] * 4
 
-    board.cursor.set_position(6, 0)  # exactly at the right margin
+    board.cursor.set_position(6, 0)  # at the right margin, above the scroll region
     board.parser.feed("\x1b9")
-    assert _lines(board) == ["ABDEFG HIJ"] * 4
+    assert _lines(board) == ["ABCDEFGHIJ"] * 4
 
-    board.cursor.set_position(1, 0)  # outside and left of the margin
+    board.cursor.set_position(6, 1)  # at the right margin, inside it
+    board.parser.feed("\x1b9")
+    assert _lines(board) == ["ABCDEFGHIJ", "ABDEFG HIJ", "ABDEFG HIJ", "ABCDEFGHIJ"]
+
+    board.cursor.set_position(1, 1)  # outside and left of the margin
     board.parser.feed("\x1b6")
     assert board.cursor.x == 0
 
-    board.cursor.set_position(2, 0)  # exactly at the left margin
+    board.cursor.set_position(2, 1)  # exactly at the left margin
     board.parser.feed("\x1b6")
-    assert _lines(board) == ["AB DEFGHIJ"] * 4
+    assert _lines(board) == ["ABCDEFGHIJ", "AB DEFGHIJ", "AB DEFGHIJ", "ABCDEFGHIJ"]
 
 
 def test_declrmm_forces_single_width_lines_and_blocks_line_attributes():
