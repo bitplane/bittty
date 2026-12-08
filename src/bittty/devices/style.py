@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from ..operations import Operation
 from .. import linux_attributes
 from ..options import URXVT_CONTROLS
-from ..style import Color, Style
+from ..style import Color, Style, parse_sgr_with_reset
 from ..video import PLAIN
 from .base import Device
 
@@ -110,6 +110,8 @@ class StyleDevice(Device):
             self.handlers["SGR"] = self._handle_linux_sgr
         elif URXVT_CONTROLS in board.model.provides:
             self.handlers["SGR"] = self._handle_urxvt_sgr
+        elif board.model.renditions is not None:
+            self.handlers["SGR"] = self._handle_dec_sgr
 
     @property
     def current(self) -> Style:
@@ -164,6 +166,17 @@ class StyleDevice(Device):
     def _handle_urxvt_sgr(self, op: Operation) -> None:
         """SGR as rxvt-unicode's process_sgr_mode reads it, from the control itself."""
         style, reset = _urxvt_sgr(op.raw)
+        if style is not None or reset:
+            self._handle_sgr(Operation("SGR", (style, reset), op.raw))
+
+    def _handle_dec_sgr(self, op: Operation) -> None:
+        """SGR as DEC's terminals have it: a parameter it lacks, or lacks at its DECSCL level, does nothing."""
+        board = self.board
+        levels = board.model.levels
+        have = board.model.renditions
+        if levels is not None:
+            have = frozenset(p for p in have if levels.renditions.get(p, 61) <= board.conformance_level)
+        style, reset = _dec_sgr(op.raw, have)
         if style is not None or reset:
             self._handle_sgr(Operation("SGR", (style, reset), op.raw))
 
@@ -256,6 +269,15 @@ class StyleDevice(Device):
             return linux_attributes.erase_style(self._current, self.default) or PLAIN
         bg = self._current.bg
         return Style(bg=bg) if bg is not None and bg.mode != "default" else PLAIN
+
+
+@lru_cache(maxsize=1000)
+def _dec_sgr(raw: str, have: frozenset[int]) -> tuple[Style | None, bool]:
+    """The SGR's parameters a DEC terminal has, as (change, reset) like the board's SGR. An empty
+    parameter is 0; one with a sub-parameter is none it has."""
+    body = raw[2:-1] if raw.startswith("\x1b[") else raw[1:-1]
+    kept = [p for p in body.split(";") if (int(p) if p.isdigit() else 0 if p == "" else -1) in have]
+    return parse_sgr_with_reset(f"\x1b[{';'.join(kept)}m") if kept else (None, False)
 
 
 @lru_cache(maxsize=1000)

@@ -530,12 +530,14 @@ class OperatingLevels:
     """What DECSCL takes away. Asked for a level from 61 up to the highest of `steps`, it selects the
     lowest step at or above it, and resets. Below a control's level the terminal ignores it; below a
     mode's level the host can't change it and DECRQM doesn't know it; below a character set's level
-    a designation of it is ignored; below a feature's level the terminal goes without it."""
+    a designation of it is ignored; below an SGR parameter's level it does nothing; below a feature's
+    level the terminal goes without it."""
 
     steps: tuple[int, ...]  # the levels it has
     controls: Mapping[str, int]
     modes: Mapping[ModeSpec, int] = field(default_factory=dict)
     charsets: Mapping[str, int] = field(default_factory=dict)
+    renditions: Mapping[int, int] = field(default_factory=dict)
     features: Mapping[str, int] = field(default_factory=dict)
     hard_reset: bool = False  # RIS rather than DECSTR
     # xterm's parser reads each designation from a level, and ignores any other. One it reads but
@@ -543,8 +545,8 @@ class OperatingLevels:
     reads: Mapping[str, int] | None = None
 
 
-def _at(level: int, *items: str | ModeSpec) -> dict:
-    """Controls, modes, character sets or features from this DECSCL level up."""
+def _at(level: int, *items: str | int | ModeSpec) -> dict:
+    """Controls, modes, character sets, SGR parameters or features from this DECSCL level up."""
     return dict.fromkeys(items, level)
 
 
@@ -593,6 +595,7 @@ VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Function
     | _at(63, "DECUDK", "DSR_LOCATOR_STATUS", "DSR_LOCATOR_TYPE", "DSR_USER_KEYS", "DSR_KEYBOARD", "ECH", "ICH")
     | _at(63, "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
     charsets=_at(63, *_BEYOND_VT100_MODE),
+    renditions=_at(63, 22, 24, 25, 27, 28),  # table 7-1
 )
 VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only"
     steps=(61, 64),
@@ -601,6 +604,7 @@ VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only
     | _at(64, "DECRQTSR", "DECRSTS", "DECRQPSR", "DECRSPS_CIR", "DECRSPS_TABS", "DECRQM", "DECRQM_ANSI")
     | _at(64, "DECRQSS", "DECRQDE", "DECSTR", "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
     charsets=_at(64, *_BEYOND_VT100_MODE),
+    renditions=_at(64, 22, 24, 25, 27),
 )
 VT510_LEVELS = OperatingLevels(  # the VT510 RM: "Available in: VT Level 4 mode only"; LS, DSR-UDK, S7C1T, S8C1T
     steps=(61, 64),
@@ -637,6 +641,8 @@ class Model:
     palette: PaletteDefaults = PaletteDefaults()
     # Charset designators this terminal recognises for SCS; None means "all".
     charsets: frozenset[str] | None = None
+    # The SGR parameters it has, as DEC's terminals list them; None: all that bittty reads.
+    renditions: frozenset[int] | None = None
     # Sets this terminal draws its own way, by designator, in place of bittty's (charsets.CHARSETS).
     own_charsets: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     # Operations its devices handle that this terminal does nothing for (GNU screen's FF).
@@ -886,6 +892,12 @@ BITTTY = Model(
     soft_reset_modes=XTERM_SOFT_RESET_MODES,
 )
 
+# SGR as DEC's manuals list it: the VT100 and VT102 user guides; the VT220 RM, 4.9.1, and the VT420
+# user guide, ch. 9; EK-VT3XX-TP-002, table 7-1, and the VT510 RM, table 5-16, but not its SCO 10-12.
+VT100_RENDITIONS = frozenset({0, 1, 4, 5, 7})
+VT220_RENDITIONS = VT100_RENDITIONS | {22, 24, 25, 27}
+VT300_RENDITIONS = VT220_RENDITIONS | {8, 28}
+
 VT100 = Model(
     name="vt100",
     da1_response="\033[?1;2c",  # VT100 with Advanced Video Option
@@ -895,6 +907,7 @@ VT100 = Model(
     # VT100 knows ASCII, UK, DEC Special Graphics and the alternate ROM sets;
     # DEC Supplemental and the national replacement sets arrived with the VT220.
     charsets=frozenset({"B", "A", "0", "1", "2"}),
+    renditions=VT100_RENDITIONS,
     color_depth="monochrome",
     keymap=VT100_KEYMAP,
     control_capabilities=VT100_CONTROLS | {VT100_LINE_REPORT},  # the editing functions arrived with the VT102
@@ -908,6 +921,7 @@ VT102 = Model(
     da3_response=None,
     modes=Repertoire(VT102_MODES),
     charsets=VT100.charsets,
+    renditions=VT100_RENDITIONS,
     color_depth="monochrome",
     keymap=VT100_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
@@ -927,6 +941,7 @@ VT220 = Model(
     charsets=frozenset(
         {"B", "A", "0", "1", "2", "<", "4", "5", "6", "7", "=", "C", "E", "H", "J", "K", "Q", "R", "Y", "Z", "%6"}
     ),
+    renditions=VT220_RENDITIONS,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
@@ -946,6 +961,7 @@ VT320 = Model(
     levels=VT300_LEVELS,
     da3_response=None,
     charsets=VT220.charsets | {"%5", ">", "96A", "9", "`", "%6"},
+    renditions=VT300_RENDITIONS,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
@@ -969,6 +985,7 @@ VT340 = Model(
     da3_response=None,
     palette=vt340_palette(eight_bit(VT340_REGISTERS)),
     charsets=VT320.charsets,
+    renditions=VT300_RENDITIONS,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT, LOCATOR_PORT}),
@@ -991,6 +1008,7 @@ VT420 = Model(
     charsets=VT320.charsets,
     conformance_level=64,
     levels=VT420_LEVELS,
+    renditions=VT220_RENDITIONS,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
@@ -1027,6 +1045,7 @@ VT510 = Model(
     charsets=VT220.charsets
     | {"%5", ">", "f", "9", "`", "96A", "96B", "96F", "96H", "96L", "96M"}
     | {"&4", '"?', '"4', "%0", '">', "%=", "&5", "%3", "%2"},  # the VT5xx sets
+    renditions=VT300_RENDITIONS,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({VT510_PRINTER_PORT, VT510_COMM_PORTS}),
