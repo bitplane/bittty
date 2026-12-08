@@ -25,6 +25,14 @@ def _rgb(red, green, blue):
     return format_rgb((red, green, blue))
 
 
+def test_xterm_powers_on_black_on_white():
+    """xterm 407 under Xvfb, no resources: XtDefaultForeground is black, XtDefaultBackground white."""
+    black, white = _rgb(0, 0, 0), _rgb(255, 255, 255)
+    _, wire = _run(*(f"{OSC}{number};?{BEL}" for number in range(10, 20)))
+    replies = (black, white, black, black, white, black, white, black, black, white)
+    assert wire.data == [f"{OSC}{number};{reply}{BEL}" for number, reply in zip(range(10, 20), replies)]
+
+
 def test_osc_4_numbers_past_the_table_are_the_special_colours():
     board, wire = _run(
         OSC + "5;0;#102030" + BEL, OSC + "4;256;?" + BEL, OSC + "4;260;#405060" + BEL, OSC + "5;4;?" + BEL

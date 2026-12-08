@@ -540,7 +540,7 @@ class Model:
     da2_response: str | None = None  # Secondary DA (CSI > c); None if unsupported
     da3_response: str | None = "\033P!|00000000\033\\"  # Tertiary DA (CSI = c); None if unsupported
     # Default colours (16 ANSI + fg/bg/cursor) this terminal presents.
-    palette: PaletteDefaults = field(default=XTERM_PALETTE)
+    palette: PaletteDefaults = PaletteDefaults()
     # Charset designators this terminal recognises for SCS; None means "all".
     charsets: frozenset[str] | None = None
     # Sets this terminal draws its own way, by designator, in place of bittty's (charsets.CHARSETS).
@@ -683,6 +683,7 @@ XTERM = Model(
         | {XTERM_PASTE, XTERM_TERMCAP, SD_CARET}
     ),
     version="XTerm(407)",
+    palette=XTERM_PALETTE,
     window_ops=WINDOW_OPS - {20, 21},  # the default disallowedWindowOps refuses the title reports
     dynamic_colours=DYNAMIC_COLOURS,
     modes=Repertoire(

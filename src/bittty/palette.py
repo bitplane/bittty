@@ -141,7 +141,9 @@ class PaletteDefaults:
     partners: tuple[int, ...] | None = None
 
 
-XTERM_PALETTE = PaletteDefaults()
+# xterm's text, cursor and pointer are XtDefaultForeground on XtDefaultBackground: with no
+# resources set, black on white.
+XTERM_PALETTE = PaletteDefaults(foreground=(0, 0, 0), background=(255, 255, 255), cursor=(0, 0, 0))
 
 
 def vt340_palette(colours: Sequence[RGB]) -> PaletteDefaults:
