@@ -33,6 +33,7 @@ from .base import Device
 from .modes import tell_mouse_capture
 
 _REVERSE_ATTRS = {1: "bold", 4: "underline", 5: "blink", 7: "reverse"}
+_CLEARED_ATTRS = {attribute: False for attribute in _REVERSE_ATTRS.values()}  # what DECCARA's 0 takes away
 _STATUS_LINE_KINDS = ("none", "indicator", "host-writable")  # DECSSDT 0-2
 _VERTICAL = ("top", "bottom", "centre")  # OSC 66's v
 _HORIZONTAL = ("left", "right", "centre")  # and h
@@ -119,10 +120,10 @@ class Blitter(Device):
             "VSCODE_MARK": lambda op: self.mark(*op.args),
             "DECSLRM": self.apply_left_right_margins,
             "DECSCPP": lambda op: self.board.set_page_columns(op.args[0]),
-            "ED": lambda op: self.clear_screen(op.args[0]),
-            "EL": lambda op: self.clear_line(op.args[0]),
-            "DECSED": lambda op: self.selective_erase_display(op.args[0]),
-            "DECSEL": lambda op: self.selective_erase_line(op.args[0]),
+            "ED": lambda op: self.erase_in_display(op.args[0]),
+            "EL": lambda op: self.erase_in_line(op.args[0]),
+            "DECSED": lambda op: self.erase_in_display(op.args[0], selective=True),
+            "DECSEL": lambda op: self.erase_in_line(op.args[0], selective=True),
             "DECFRA": lambda op: self.fill_rectangle(op.args[0]),
             "DECERA": lambda op: self.erase_rectangle(op.args[0]),
             "DECSERA": lambda op: self.selective_erase_rectangle(op.args[0]),
@@ -703,11 +704,23 @@ class Blitter(Device):
         """Clear a rectangular region."""
         self.current_page.clear_region(x1, y1, x2, y2, style)
 
-    def _selective_clear(self, x: int, y: int) -> None:
-        """Clear an intersected glyph only if it is not DECSCA-protected."""
-        owner = self.current_page.owner_x(x, y)
-        if not self.current_page.get_cell(owner, y)[0].protected:
-            self.current_page.set_cell(owner, y, " ", self.board.style.background())
+    def _erase_unprotected(self, cells, style: Style) -> bool:
+        """Erase each (x, y) but the protected characters; whether any were left."""
+        page = self.current_page
+        kept = False
+        for x, y in cells:
+            owner = page.owner_x(x, y)
+            if page.get_cell(owner, y)[0].protected:
+                kept = True
+            else:
+                page.set_cell(owner, y, " ", style)
+        return kept
+
+    def _keeps_protected(self, selective: bool) -> bool:
+        """Whether an erase leaves protected characters: after SPA every erase does; after DECSCA,
+        only the selective ones (xterm 407's do_erase_display and do_erase_line)."""
+        protection = self.board.style.protection
+        return protection == "iso" or (selective and protection == "dec")
 
     def mark(self, mark: Mark | None, fresh_line: bool = False) -> None:
         """A shell's mark (bittty.marks), kept at the cursor's cell. First, if asked and the model
@@ -720,27 +733,29 @@ class Blitter(Device):
             self.current_page.place_mark(cursor.x, cursor.y, mark)
             self.board.present(MarkPlaced(mark, cursor.y, cursor.x))
 
-    def selective_erase_display(self, mode: int) -> None:
-        """DECSED — erase in display, leaving DECSCA-protected characters; 3 erases the saved lines, as ED 3 does."""
-        if mode == constants.ERASE_SAVED_LINES:
+    def erase_in_display(self, mode: int, selective: bool = False) -> None:
+        """ED, or with selective DECSED, leaving protected characters as _keeps_protected says.
+        3 erases the saved lines. When an erase of the whole screen leaves no protected
+        character, nothing is protected any more (xterm 407's do_erase_display)."""
+        if mode > constants.ERASE_ALL or not self._keeps_protected(selective):
             self.clear_screen(mode)
             return
         self.board.cursor.cancel_pending_wrap()
         cx, cy, w, h = self.board.cursor.x, self.board.cursor.y, self.width, self.rows
         if mode == constants.ERASE_FROM_CURSOR_TO_END:
-            rows = [(cx, w, cy)] + [(0, w, y) for y in range(cy + 1, h)]
+            cells = [(x, cy) for x in range(cx, w)] + [(x, y) for y in range(cy + 1, h) for x in range(w)]
         elif mode == constants.ERASE_FROM_START_TO_CURSOR:
-            rows = [(0, w, y) for y in range(cy)] + [(0, cx + 1, cy)]
-        elif mode == constants.ERASE_ALL:
-            rows = [(0, w, y) for y in range(h)]
+            cells = [(x, y) for y in range(cy) for x in range(w)] + [(x, cy) for x in range(cx + 1)]
         else:
-            return
-        for x0, x1, y in rows:
-            for x in range(x0, x1):
-                self._selective_clear(x, y)
+            cells = [(x, y) for y in range(h) for x in range(w)]
+        if not self._erase_unprotected(cells, self.board.style.background()) and len(cells) == w * h:
+            self.board.style.protection = None
 
-    def selective_erase_line(self, mode: int) -> None:
-        """DECSEL — erase in line, leaving DECSCA-protected characters."""
+    def erase_in_line(self, mode: int, selective: bool = False) -> None:
+        """EL, or with selective DECSEL, leaving protected characters as _keeps_protected says."""
+        if not self._keeps_protected(selective):
+            self.clear_line(mode)
+            return
         self.board.cursor.cancel_pending_wrap()
         cx, cy, w = self.board.cursor.x, self.board.cursor.y, self.width
         if mode == constants.ERASE_FROM_CURSOR_TO_END:
@@ -749,28 +764,49 @@ class Blitter(Device):
             span = range(cx + 1)
         else:  # ERASE_ALL
             span = range(w)
-        for x in span:
-            self._selective_clear(x, cy)
+        self._erase_unprotected(((x, cy) for x in span), self.board.style.background())
 
     # --- rectangular-area functions --- #
 
-    def _rectangle(self, top, left, bottom, right) -> tuple[int, int, int, int]:
-        """Clamp 1-based top/left/bottom/right (None/0 = extremes) to 0-based inclusive bounds."""
-        t = (top - 1) if top else 0
-        left0 = (left - 1) if left else 0
-        b = (bottom - 1) if bottom else (self.rows - 1)
-        r = (right - 1) if right else (self.width - 1)
-        t = max(0, min(t, self.rows - 1))
-        b = max(t, min(b, self.rows - 1))
-        left0 = max(0, min(left0, self.width - 1))
-        r = max(left0, min(r, self.width - 1))
-        return t, left0, b, r
+    def _rectangle(self, params, start=0) -> tuple[int, int, int, int] | None:
+        """The 0-based inclusive top, left, bottom and right of a Pt;Pl;Pb;Pr rectangle, or None if
+        it is empty. In origin mode the corners count from the margins and are held within them;
+        otherwise within the screen. A missing or 0 corner is the nearest edge, and in origin mode
+        xterm 407 counts that from the margins too, so it lands one row or column in
+        (xtermParseRect, limitedParseRow and limitedParseCol)."""
+        if self.board.modes.origin_mode:
+            first_row, last_row, first_col, last_col = (
+                self.scroll_top,
+                self.scroll_bottom,
+                self.left_margin,
+                self.right_margin,
+            )
+        else:
+            first_row, last_row, first_col, last_col = 0, self.rows - 1, 0, self.width - 1
+        top, left, bottom, right = self._four(params, start)
+
+        def corner(value, edge, first, last):
+            return max(first, min((value - 1 if value else edge) + first, last))
+
+        top = corner(top, first_row, first_row, last_row)
+        left = corner(left, first_col, first_col, last_col)
+        bottom = corner(bottom, last_row, first_row, last_row)
+        right = corner(right, last_col, first_col, last_col)
+        return None if top > bottom or left > right else (top, left, bottom, right)
+
+    def rectangle_cells(self, params, start=0):
+        """Each (x, y) of a rectangle, row by row."""
+        rectangle = self._rectangle(params, start)
+        if rectangle:
+            top, left, bottom, right = rectangle
+            for y in range(top, bottom + 1):
+                for x in range(left, right + 1):
+                    yield x, y
 
     def rectangle_styles(self, params) -> set[Style]:
         """The styles in a Pt;Pl;Pb;Pr rectangle of the current page (XTREPORTSGR)."""
-        top, left, bottom, right = self._rectangle(*self._four(params))
         page = self.current_page
-        return {page.get_cell(x, y)[0] for y in range(top, bottom + 1) for x in range(left, right + 1)}
+        return {page.get_cell(x, y)[0] for x, y in self.rectangle_cells(params)}
 
     @staticmethod
     def _four(params, start=0):
@@ -787,8 +823,11 @@ class Blitter(Device):
         """
         if params and params[0] and not (32 <= params[0] <= 126 or 160 <= params[0] <= 255):
             return
+        rectangle = self._rectangle(params, 1)
+        if rectangle is None:
+            return
+        t, left, b, r = rectangle
         char = chr(params[0]) if params and params[0] else " "
-        t, left, b, r = self._rectangle(*self._four(params, 1))
         char_width = self.width_policy.width(char)
         for y in range(t, b + 1):
             x = left
@@ -800,26 +839,30 @@ class Blitter(Device):
 
     def erase_rectangle(self, params) -> None:
         """DECERA — erase a rectangle (Pt;Pl;Pb;Pr)."""
-        t, left, b, r = self._rectangle(*self._four(params))
         bg = self.board.style.background()
-        for y in range(t, b + 1):
-            for x in range(left, r + 1):
-                self.current_page.set_cell(x, y, " ", bg)
+        for x, y in self.rectangle_cells(params):
+            self.current_page.set_cell(x, y, " ", bg)
 
     def selective_erase_rectangle(self, params) -> None:
-        """DECSERA — erase a rectangle, leaving DECSCA-protected characters."""
-        t, left, b, r = self._rectangle(*self._four(params))
-        for y in range(t, b + 1):
-            for x in range(left, r + 1):
-                self._selective_clear(x, y)
+        """DECSERA — erase a rectangle, leaving characters DECSCA protected. After SPA, nothing is
+        protected from it (xterm 407's ScrnWipeRectangle)."""
+        if self.board.style.protection == "dec":
+            self._erase_unprotected(self.rectangle_cells(params), self.board.style.background())
+        else:
+            self.erase_rectangle(params)
 
     def copy_rectangle(self, params) -> None:
-        """DECCRA — copy a rectangle to another origin (Pts;Pls;Pbs;Prs;Pps;Ptd;Pld;Ppd), between pages."""
-        t, left, b, r = self._rectangle(*self._four(params))
+        """DECCRA — copy a rectangle to another origin (Pts;Pls;Pbs;Prs;Pps;Ptd;Pld;Ppd), between pages.
+        The destination's corner is read as a rectangle's top-left is, and what lands outside the
+        margins in origin mode, or the screen otherwise, is lost (xterm 407's ScrnCopyRectangle)."""
+        source_rectangle = self._rectangle(params)
         p = list(params) + [None] * 8
+        destination = self._rectangle((p[5], p[6]))
+        if source_rectangle is None or destination is None:
+            return
+        t, left, b, r = source_rectangle
+        dt, dl, last_row, last_col = destination
         source, target = self.page_at(p[4]), self.page_at(p[7])
-        dt = (p[5] - 1) if p[5] else 0
-        dl = (p[6] - 1) if p[6] else 0
         cells = []
         for y in range(t, b + 1):
             row = [source.get_cell(x, y) for x in range(left, r + 1)]
@@ -829,34 +872,25 @@ class Blitter(Device):
                 row[0] = (row[0][0], " ")
             if row and r + 1 < self.width and source.get_cell(r + 1, y)[1] == "":
                 row[-1] = (row[-1][0], " ")
-            cells.append(row)
-        for dy, row in enumerate(cells):
-            ty = dt + dy
-            if 0 <= ty < self.rows and 0 <= dl < self.width:
-                target.replace_cells(dl, ty, row)
+            cells.append(row[: last_col - dl + 1])
+        for ty, row in zip(range(dt, last_row + 1), cells):
+            target.replace_cells(dl, ty, row)
 
     def set_attr_change_extent(self, ps: int) -> None:
         """DECSACE — 2 = rectangle, else stream (a wrapping run; the power-on default)."""
         self.attr_change_extent = "rectangle" if ps == 2 else "stream"
 
     def _extent_cells(self, params):
-        """Yield (x, y) cells for DECCARA/DECRARA per DECSACE: a rectangle, or a wrapping stream."""
-        top, left, bottom, right = self._four(params)
-        if self.attr_change_extent == "stream":
-            # Raw corners, clamped to the screen but not normalised (the end may precede the start).
-            h, w = self.rows, self.width
-            t = max(0, min((top - 1) if top else 0, h - 1))
-            left0 = max(0, min((left - 1) if left else 0, w - 1))
-            b = max(0, min((bottom - 1) if bottom else h - 1, h - 1))
-            r = max(0, min((right - 1) if right else w - 1, w - 1))
-            for pos in range(t * w + left0, b * w + r + 1):
-                y, x = divmod(pos, w)
-                if 0 <= y < h:
-                    yield x, y
-        else:
-            t, left0, b, r = self._rectangle(top, left, bottom, right)
-            for y in range(t, b + 1):
-                for x in range(left0, r + 1):
+        """Yield (x, y) cells for DECCARA/DECRARA per DECSACE: the rectangle, or a stream from its
+        top-left to its bottom-right, the rows between whole (xterm 407's ScrnMarkRectangle)."""
+        if self.attr_change_extent == "rectangle":
+            yield from self.rectangle_cells(params)
+            return
+        rectangle = self._rectangle(params)
+        if rectangle:
+            top, left, bottom, right = rectangle
+            for y in range(top, bottom + 1):
+                for x in range(left if y == top else 0, (right if y == bottom else self.width - 1) + 1):
                     yield x, y
 
     def _restyle_area(self, params, restyle) -> None:
@@ -870,10 +904,15 @@ class Blitter(Device):
                 page.set_style(owner, y, restyle(page.get_cell(owner, y)[0]))
 
     def change_attributes_rectangle(self, params) -> None:
-        """DECCARA — merge SGR attributes into every cell of the area (rectangle or stream)."""
-        sgr = [str(x) for x in params[4:] if x is not None]
-        delta = parse_sgr_sequence("\x1b[" + ";".join(sgr) + "m") if sgr else PLAIN
-        self._restyle_area(params, lambda style: style.merge(delta))
+        """DECCARA — set SGR attributes across the area (rectangle or stream). A 0 takes away bold,
+        underline, blink and reverse, and what follows it is added (xterm 407's ScrnMarkRectangle)."""
+        sgr = [x for x in params[4:] if x is not None]
+        if not sgr:
+            return
+        cleared = _CLEARED_ATTRS if 0 in sgr else {}
+        added = sgr[len(sgr) - sgr[::-1].index(0) :] if cleared else sgr
+        delta = parse_sgr_sequence("\x1b[" + ";".join(map(str, added)) + "m") if added else PLAIN
+        self._restyle_area(params, lambda style: style.replace(**cleared).merge(delta))
 
     def reverse_attributes_rectangle(self, params) -> None:
         """DECRARA — toggle the given attributes (1/4/5/7) across the area (rectangle or stream)."""
@@ -1120,9 +1159,14 @@ class Blitter(Device):
         self.board.cursor.set_position(0, 0)
 
     def erase_characters(self, count: int) -> None:
-        """Erase `count` characters from the cursor with the current style; the cursor stays (ECH)."""
+        """Erase `count` characters from the cursor with the current style; the cursor stays (ECH).
+        After SPA, protected characters stay."""
         self.board.cursor.cancel_pending_wrap()
         y = self.board.cursor.y
         style = self.board.style.ink
-        for x in range(self.board.cursor.x, min(self.board.cursor.x + count, self.width)):
+        span = range(self.board.cursor.x, min(self.board.cursor.x + count, self.width))
+        if self._keeps_protected(selective=False):
+            self._erase_unprotected(((x, y) for x in span), style)
+            return
+        for x in span:
             self.current_page.set_cell(x, y, " ", style)

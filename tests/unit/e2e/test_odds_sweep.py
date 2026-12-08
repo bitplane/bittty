@@ -27,15 +27,20 @@ def test_decsace_stream_extent_wraps():
     board, parser, _ = _term()
     parser.feed("\x1b[1*x")  # DECSACE 1 -> stream
     assert board.blitter.attr_change_extent == "stream"
-    # stream from (row1,col2) to (row1,col4) = linear indices 1..3 on a width-6 row,
-    # but a stream to (row2,col2) wraps across the full width
-    parser.feed("\x1b[1;5;2;2;1$r")  # start (r1,c5)=idx4, end (r2,c2)=idx7 -> cols 4,5,0,1
+    parser.feed("\x1b[1;2;2;3;1$r")  # from (r1,c2) to the row end, then (r2,c1) to (r2,c3)
     buf = board.blitter.current_page
-    assert buf.get_cell(4, 0)[0].bold is True
+    assert buf.get_cell(0, 0)[0].bold is None  # before the stream start
     assert buf.get_cell(5, 0)[0].bold is True  # wrapped past the right edge
     assert buf.get_cell(0, 1)[0].bold is True  # onto the next row
-    assert buf.get_cell(1, 1)[0].bold is True
-    assert buf.get_cell(2, 1)[0].bold is None  # stops at the stream end
+    assert buf.get_cell(2, 1)[0].bold is True
+    assert buf.get_cell(3, 1)[0].bold is None  # stops at the stream end
+
+
+def test_a_stream_is_still_a_rectangle_and_its_left_cannot_pass_its_right():
+    """xterm 407 checks the rectangle before running the stream (ScrnMarkRectangle, validRect)."""
+    board, parser, _ = _term()
+    parser.feed("\x1b[1;5;2;2;1$r")
+    assert all(board.blitter.current_page.get_cell(x, y)[0].bold is None for x in range(6) for y in range(3))
 
 
 def test_decsace_selects_rectangle_only_with_2():

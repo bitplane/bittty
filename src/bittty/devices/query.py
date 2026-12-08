@@ -327,7 +327,7 @@ class QueryDevice(Device):
     def report_rendition(self, operation: Operation) -> None:
         """XTREPORTSGR — the rendition every cell of a rectangle shares, as an SGR."""
         styles = self.board.blitter.rectangle_styles(operation.args[0])
-        self.board.reply(f"\x1b[{self._rendition(common_style(styles))}m")
+        self.board.reply(f"\x1b[{self._rendition(common_style(styles)) if styles else '0'}m")
 
     @staticmethod
     def _rendition(style) -> str:
@@ -449,17 +449,11 @@ class QueryDevice(Device):
         params = operation.args[0]
 
         pid = param(params, 0, 0)
-        width, height = self.board.width, self.board.height
-        top = max(0, min(param(params, 2, 1) - 1, height - 1))
-        left = max(0, min(param(params, 3, 1) - 1, width - 1))
-        bottom = max(top, min(param(params, 4, height) - 1, height - 1))
-        right = max(left, min(param(params, 5, width) - 1, width - 1))
         page = self.board.blitter.page_at(param(params, 1, 1))
         total = 0
-        for y in range(top, bottom + 1):
-            for x in range(left, right + 1):
-                char = page.get_cell(x, y)[1]
-                total += ord(char) if char else 0x20
+        for x, y in self.board.blitter.rectangle_cells(params, 2):
+            char = page.get_cell(x, y)[1]
+            total += ord(char) if char else 0x20
         self.board.reply(f"\x1bP{pid}!~{(-total) & 0xFFFF:04X}\x1b\\")
 
     def request_termcap(self, operation: Operation) -> None:

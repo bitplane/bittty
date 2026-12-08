@@ -96,12 +96,13 @@ class StyleDevice(Device):
         self.stack: list[tuple[Style, tuple[int, ...] | None]] = []  # XTPUSHSGR: each push's style and items
         self.pushed = 0  # how many pushes are not popped, the ones past ten among them
         self._monochrome = board.model.color_depth == "monochrome"
+        self.protection = None  # whose rules the erases follow: "dec" after DECSCA, "iso" after SPA
         self.handlers = {
             "SGR": self._handle_sgr,
             "OSC_HYPERLINK": lambda op: self.set_hyperlink(*op.args),
-            "DECSCA": lambda op: self.set_protected(op.args[0]),
-            "SPA": lambda op: self.set_protected(1),  # start protected area
-            "EPA": lambda op: self.set_protected(0),  # end protected area
+            "DECSCA": lambda op: self.protect(op.args[0] == 1, "dec"),
+            "SPA": lambda op: self.protect(True, "iso"),  # start protected area
+            "EPA": lambda op: self.protect(False),  # end protected area
             "XTPUSHSGR": lambda op: self.push_sgr(op.args[0]),
             "XTPOPSGR": lambda op: self.pop_sgr(),
         }
@@ -217,9 +218,13 @@ class StyleDevice(Device):
             hyperlink_id=(link_id or None) if uri else None,
         )
 
-    def set_protected(self, mode: int) -> None:
-        """DECSCA — 1 protects subsequent characters from selective erase; 0/2 clears it."""
-        self.current = self.current.replace(protected=True if mode == 1 else None)
+    def protect(self, on: bool, rules: str | None = None) -> None:
+        """Protect the characters written from now on, or stop. DECSCA (1 on, 0 or 2 off) and SPA
+        set the same bit, but each chooses the rules every protected character is then erased by,
+        "dec" or "iso" (xterm 407); EPA only stops."""
+        self.current = self.current.replace(protected=True if on else None)
+        if rules:
+            self.protection = rules
 
     def reset(self) -> None:
         """Reset to the default style, clearing the ESC[8] default register and the SGR stack.
@@ -228,6 +233,7 @@ class StyleDevice(Device):
         if not self.vga:
             self.default = Style()
         self.current = Style()
+        self.protection = None
         self.stack.clear()
         self.pushed = 0
 
