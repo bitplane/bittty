@@ -527,24 +527,27 @@ class Repertoire:
 
 @dataclass(frozen=True)
 class OperatingLevels:
-    """What DECSCL takes away. It selects a level from 61 up to `highest`, and soft-resets. Below a
-    control's level the terminal ignores it; below a mode's level the host can't change it and
-    DECRQM doesn't know it."""
+    """What DECSCL takes away. Asked for a level from 61 up to the highest of `steps`, it selects the
+    lowest step at or above it, and resets. Below a control's level the terminal ignores it; below a
+    mode's level the host can't change it and DECRQM doesn't know it; below a reply's level the
+    terminal leaves that part out of it."""
 
-    highest: int
+    steps: tuple[int, ...]  # the levels it has
     controls: Mapping[str, int]
-    modes: Mapping[ModeSpec, int]
+    modes: Mapping[ModeSpec, int] = field(default_factory=dict)
+    replies: Mapping[str, int] = field(default_factory=dict)
+    hard_reset: bool = False  # RIS rather than DECSTR
 
 
 def _at(level: int, *items: str | ModeSpec) -> dict:
-    """Controls or modes from this DECSCL level up."""
+    """Controls, modes or replies from this DECSCL level up."""
     return dict.fromkeys(items, level)
 
 
 # xterm 407's (charproc.c and misc.c, vtXX_level). CSI $ and CSI & sequences are read from level 3,
 # CSI * from 4, and only the ANSI form of DECRQM is a CSI $ one.
 XTERM_LEVELS = OperatingLevels(
-    highest=64,
+    steps=(61, 62, 63, 64),
     controls=_at(62, "SS2", "SS3", "S7C1T", "S8C1T", "DSR_PRINTER", "DSR_USER_KEYS", "DSR_KEYBOARD")
     | _at(63, "DECRQM_ANSI", "DECSPRTT", "DECRQTSR", "DECRQPSR", "DECSCPP", "DECSASD", "DECSSDT", "DECRQUPSS")
     | _at(63, "DECRQDE", "DSR_LOCATOR_STATUS", "DSR_LOCATOR_TYPE", "ANSI_LEVEL")
@@ -556,6 +559,42 @@ XTERM_LEVELS = OperatingLevels(
     | _at(63, DEC131TM, DECEKEM, DECHCCM, DECKBUM, DECKKDM, DECLTM, DECPCCM, DECVCCM, DECXRLM)
     | _at(64, DECLRMM, DECKPM)
     | _at(65, DECNCSM),
+    # "none of DECRQSS is valid for vt100's", the page in DECXCPR from the VT330's level, and the
+    # keyboard's status from level 3 and its type from 4.
+    replies=_at(62, "DECRQSS_DECSCL") | _at(63, "DECXCPR_PAGE", "KEYBOARD_STATUS") | _at(64, "KEYBOARD_TYPE"),
+)
+
+# DEC's terminals have VT100 mode, level 1, and their own level, which includes those between. What
+# VT100 mode ignores is from each manual; that it has no soft character sets is fonts.py's. DECSCL
+# soft-resets, but on the VT510 "the terminal performs a hard reset (RIS)".
+_VT100_MODE_LOCKING_SHIFTS = ("LS1R", "LS2", "LS2R", "LS3", "LS3R")
+VT220_LEVELS = OperatingLevels(  # VT220 RM ch. 4: "(VT200 mode only)"
+    steps=(61, 62),
+    controls=_at(62, "ICH", "ECH", "DECSED", "DECSEL", "DECSCA", *_VT100_MODE_LOCKING_SHIFTS),
+)
+VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Functions Ignored in Level 1"
+    steps=(61, 63),
+    controls=_at(63, "DECRQPSR", "DECRSPS_CIR", "DECRSPS_TABS", "DECRQTSR", "DECRSTS", "DECRSTS_CTR", "DECRQDE")
+    | _at(63, "DECRQM", "DECRQM_ANSI", "DECRQSS", "DECSASD", "DECSSDT", "DECSCA", "DECSED", "DECSEL", "DECSTR")
+    | _at(63, "DECUDK", "DSR_LOCATOR_STATUS", "DSR_LOCATOR_TYPE", "DSR_USER_KEYS", "DSR_KEYBOARD", "ECH", "ICH")
+    | _at(63, "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
+)
+VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only"
+    steps=(61, 64),
+    controls=_at(64, "ECH", "DECSCA", "DECSED", "DECSEL", "DECCRA", "DECERA", "DECFRA", "DECSERA", "DECSACE")
+    | _at(64, "DECCARA", "DECRARA", "DECRQCRA", "DECBI", "DECFI", "DECSASD", "DECSSDT", "DA3", "DSR_USER_KEYS")
+    | _at(64, "DECRQTSR", "DECRSTS", "DECRQPSR", "DECRSPS_CIR", "DECRSPS_TABS", "DECRQM", "DECRQM_ANSI")
+    | _at(64, "DECRQSS", "DECRQDE", "DECSTR", "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
+)
+VT510_LEVELS = OperatingLevels(  # the VT510 RM: "Available in: VT Level 4 mode only"; LS, DSR-UDK, S7C1T, S8C1T
+    steps=(61, 64),
+    controls=_at(64, "DECBI", "DECFI", "DECCARA", "DECCRA", "DECERA", "DECFRA", "DECRARA", "DECSERA", "DECSACE")
+    | _at(64, "DECDC", "DECIC", "DECDMAC", "DECINVM", "DECSASD", "DECSSDT", "DECSCA", "DECSED", "DECSEL")
+    | _at(64, "DECSLRM", "ECH", "ICH", "DA3", "DSR_USER_KEYS", "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
+    modes=_at(64, DECLRMM, DECNKM),
+    # "The terminal only sends Pst in VT level 4 mode", so not the type after it either.
+    replies=_at(64, "KEYBOARD_STATUS", "KEYBOARD_TYPE"),
+    hard_reset=True,
 )
 
 
@@ -865,6 +904,7 @@ VT220 = Model(
     da2_response="\033[>1;10;0c",
     da3_response=None,
     modes=Repertoire(VT220_MODES),
+    levels=VT220_LEVELS,
     # VT220 adds DEC Supplemental ("<") and the national replacement sets over
     # the VT100, but DEC Technical (">") is a later (VT240/VT330) charset.
     charsets=frozenset(
@@ -885,6 +925,8 @@ VT320 = Model(
     name="vt320",
     da1_response="\033[?63;1;2;6;7;8;9c",
     da2_response="\033[>24;10;0c",
+    conformance_level=63,
+    levels=VT300_LEVELS,
     da3_response=None,
     charsets=VT220.charsets | {"%5", ">", "96A", "9", "`", "%6"},
     color_depth="monochrome",
@@ -905,6 +947,8 @@ VT340 = Model(
     name="vt340",
     da1_response="\033[?63;1;2;4;6;7;8;9;15;16c",
     da2_response="\033[>19;10;0c",
+    conformance_level=63,
+    levels=VT300_LEVELS,
     da3_response=None,
     palette=vt340_palette(eight_bit(VT340_REGISTERS)),
     charsets=VT320.charsets,
@@ -928,6 +972,8 @@ VT420 = Model(
     da1_response="\033[?64;1;2;6;7;8;9;15;18;21c",  # not 19: bittty has one session
     da2_response="\033[>41;10;0c",
     charsets=VT320.charsets,
+    conformance_level=64,
+    levels=VT420_LEVELS,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
@@ -959,6 +1005,8 @@ VT510 = Model(
     da1_response="\033[?64;1;2;7;8;9;15;18;21;44;45;46c",
     da2_response="\033[>61;10;0c",
     da3_response=None,
+    conformance_level=64,
+    levels=VT510_LEVELS,
     charsets=VT220.charsets
     | {"%5", ">", "f", "9", "`", "96A", "96B", "96F", "96H", "96L", "96M"}
     | {"&4", '"?', '"4', "%0", '">', "%=", "&5", "%3", "%2"},  # the VT5xx sets

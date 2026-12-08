@@ -10,7 +10,7 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.caps import TerminalCaps
-from bittty.model import VT510, XTERM
+from bittty.model import VT340, VT510, XTERM
 from bittty.present import StatusLineChanged
 from tests.unit.helpers import Recorder
 
@@ -49,10 +49,19 @@ def test_erasing_and_rendition_apply_on_the_status_line():
     assert board.blitter.status_page.get_cell(2, 0)[0].bold is True
 
 
-@pytest.mark.parametrize("leave", ["\x1b[0$}", "\x1b[1$~", "\x1b[0$~", "\x1b[!p", '\x1b[64;1"p'])
-def test_status_line_is_left_by(leave):
+@pytest.mark.parametrize(
+    ("leave", "model"),
+    [
+        ("\x1b[0$}", VT510),
+        ("\x1b[1$~", VT510),
+        ("\x1b[0$~", VT510),
+        ("\x1b[!p", VT510),
+        ('\x1b[63;1"p', VT340),  # the VT510's DECSCL is a RIS
+    ],
+)
+def test_status_line_is_left_by(leave, model):
     """DECSASD 0, a status line type other than host-writable, DECSTR and DECSCL exit it."""
-    board, _, _ = _run("\x1b[2;2H" + WRITABLE + "s" + leave + "m")
+    board, _, _ = _run("\x1b[2;2H" + WRITABLE + "s" + leave + "m", model)
     assert not board.blitter.status_active
     assert _main(board)[1] == " m"
 

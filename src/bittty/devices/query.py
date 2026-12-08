@@ -257,7 +257,7 @@ class QueryDevice(Device):
 
     def report_extended_cursor_position(self, operation: Operation) -> None:
         """DECXCPR — the cursor position and the page it is on."""
-        page = "" if self.board.below(63) else f";{self.board.blitter.page_number}"  # xterm: from the VT330's level
+        page = f";{self.board.blitter.page_number}" if self.board.answers("DECXCPR_PAGE") else ""
         self.board.reply(f"\033[?{self._cursor_report()}{page}R")
 
     def report_device_status(self, operation: Operation) -> None:
@@ -290,8 +290,8 @@ class QueryDevice(Device):
     def report_status_string(self, operation: Operation) -> None:
         """DECRQSS — answer a request for the current value of a setting."""
         request = operation.args[0]
-        if request == '"p' and self.board.below(62):
-            return  # xterm 407: "none of DECRQSS is valid for vt100's", and it holds to that for DECSCL
+        if request == '"p' and not self.board.answers("DECRQSS_DECSCL"):
+            return
         setting = self._status_string(request)
         board = self.board
         settings = (
@@ -441,10 +441,11 @@ class QueryDevice(Device):
         if not params or params[0] is None:
             return
         level, levels = params[0], board.model.levels
-        if levels is not None:  # xterm: none above its own, and a soft reset (charproc.c, ReallyReset)
-            if not 61 <= level <= levels.highest:
+        if levels is not None:  # none above its own, and no level 2 on a VT300: it selects level 3
+            level = next((step for step in levels.steps if step >= level), None) if level >= 61 else None
+            if level is None:
                 return
-            board.reset(hard=False)
+            board.reset(hard=levels.hard_reset)
         board.select_level(level)
         board.c1_eightbit = level > 61 and (*params, None)[1] != 1
 

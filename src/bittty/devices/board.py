@@ -182,9 +182,10 @@ class Board:
             self.registry.update(self._build_registry())
             self.parser.forget_dispatch()
 
-    def below(self, level: int) -> bool:
-        """Whether DECSCL has the terminal operating below `level`, which a model without levels never is."""
-        return self.model.levels is not None and self.conformance_level < level
+    def answers(self, part: str) -> bool:
+        """Whether a reply has this part at DECSCL's level, as every reply has on a model without levels."""
+        levels = self.model.levels
+        return levels is None or levels.replies.get(part, 61) <= self.conformance_level
 
     def print_text(self, text: str) -> None:
         """Write printable text (the parser's fast path — no Operation wrapper)."""

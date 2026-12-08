@@ -197,13 +197,13 @@ class KeyboardDevice(Device):
     # --- keyboard indicator LEDs (DECLL, modes 108/109/110) --- #
 
     def report_keyboard(self, operation: Operation) -> None:
-        """DSR — the keyboard language; and, past the VT220, its status (ready) and type: in xterm, the
-        status from level 3 and the type from level 4."""
+        """DSR — the keyboard language; and, past the VT220, its status (ready) and type, at the
+        levels that send them."""
         types, board = self.board.model.keyboard_types, self.board
         fields = [self.language]
-        if types and not board.below(63):
+        if types and board.answers("KEYBOARD_STATUS"):
             fields.append(0)
-        if types and not board.below(64):
+        if types and board.answers("KEYBOARD_TYPE"):
             fields.append(types[self.pc_layout])
         board.reply(f"\x1b[?27;{';'.join(map(str, fields))}n")
 

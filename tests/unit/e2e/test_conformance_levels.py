@@ -1,11 +1,15 @@
-"""DECSCL's operating levels, as xterm 407 has them (decTerminalID 420), captured under Xvfb: below a
+"""DECSCL's operating levels. xterm 407's (decTerminalID 420) are captured under Xvfb: below a
 control's level it is ignored, below a mode's level DECRQM does not know it, and some reports
-shrink. DECSCL selects no level above the terminal's own, nor below 61."""
+shrink. DECSCL selects no level above the terminal's own, nor below 61.
+
+DEC's terminals have two levels, VT100 mode and their own, and what VT100 mode ignores is from
+each one's manual: the VT220 RM (ch. 4), EK-VT3XX-TP-002 (table 4-1), the VT420 user guide
+(ch. 9) and the VT510 RM ("Available in: VT Level 4 mode only")."""
 
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.model import XTERM
+from bittty.model import VT220, VT320, VT340, VT420, VT510, XTERM
 
 E = "\x1b"
 # ANSI DECRQM (IRM); DECRQM of DECOM, DECLRMM, DECKPM, DECKKDM, DECNCSM and DECNRCM; the keyboard
@@ -57,3 +61,79 @@ def test_a_lower_level_and_back_again():
     board.host.attach(wire)
     board.feed_host_data(f'{E}[?69h{E}[63;1"p{E}[5;6s{E}[1;5Habc{E}[6n{E}[64;1"p{PROBE}'.encode())
     assert "".join(wire.data) == f"{E}[1;8R" + LEVEL_4.replace("?1;1;1R", "?1;8;1R")  # DECSCL leaves the cursor
+
+
+def _replies(model, data):
+    board = Board(width=80, height=24, model=model)
+    wire = MemoryConnection()
+    board.host.attach(wire)
+    board.feed_host_data(data.encode())
+    return "".join(wire.data)
+
+
+def _screen(model, data):
+    board = Board(width=80, height=24, model=model)
+    board.feed_host_data(data.encode())
+    return board.blitter.current_page.get_line_text(0).rstrip()
+
+
+@pytest.mark.parametrize(("model", "level"), [(VT320, "63"), (VT340, "63"), (VT420, "64"), (VT510, "64")])
+def test_dec_terminals_power_on_at_their_own_level(model, level):
+    """The factory default: level 3 on the VT330 and VT340, level 4 on the VT420 and VT510, 7-bit controls."""
+    assert _replies(model, f'{E}P$q"p{E}\\') == f'{E}P0$r{level};1"p{E}\\'
+
+
+@pytest.mark.parametrize(
+    ("model", "asked", "selected"),
+    [(VT320, "62", "63"), (VT420, "62", "64"), (VT420, "63", "64"), (VT510, "63", "64")],
+)
+def test_a_level_between_selects_the_dec_terminals_own(model, asked, selected):
+    """A VT300 has no level 2 and a VT400 no level 2 or 3: those levels select its own, which includes them."""
+    assert _replies(model, f'{E}[{asked};1"p{E}P$q"p{E}\\') == f'{E}P0$r{selected};1"p{E}\\'
+
+
+@pytest.mark.parametrize(("model", "asked"), [(VT320, "64"), (VT420, "65"), (VT510, "65"), (VT510, "60")])
+def test_dec_terminals_select_no_level_above_their_own(model, asked):
+    assert _replies(model, f'{E}[{asked};1"p{E}[?6$p') == f"{E}[?6;2$y"
+
+
+# ECH 2 at the first column, then ICH 1 at the fourth.
+EDITS = f"abcdef{E}[1;1H{E}[2X{E}[1;4H{E}[@"
+
+
+@pytest.mark.parametrize(
+    ("model", "level", "line"),
+    [
+        (VT220, "62", "  c def"),
+        (VT220, "61", "abcdef"),
+        (VT340, "63", "  c def"),
+        (VT340, "61", "abcdef"),
+        (VT420, "61", "abc def"),  # its guide marks ECH VT400 mode only, and not ICH
+        (VT510, "61", "abcdef"),
+    ],
+)
+def test_vt100_mode_has_no_erase_or_insert_character(model, level, line):
+    assert _screen(model, f'{E}[{level};1"p{EDITS}') == line
+
+
+# DECRQM of DECOM and DECLRMM, DECRQSS of DECSCL, the keyboard DSR, DA3, then DECSTR after DECOM.
+REQUESTS = f'{E}[?6$p{E}[?69$p{E}P$q"p{E}\\{E}[?26n{E}[=c{E}[?6h{E}[!p{E}[?6$p'
+
+
+@pytest.mark.parametrize(
+    ("model", "replies"),
+    [
+        (VT340, ""),  # no DECRQM, DECRQSS, keyboard DSR or DECSTR
+        (VT420, f"{E}[?27;1;0;1n"),  # no DECRQM, DECRQSS, DA3 or DECSTR
+        # DECLRMM is level 4's, the keyboard's status only sent there, and DA3 is level 4's.
+        (VT510, f'{E}[?6;2$y{E}[?69;0$y{E}P0$r61;1"p{E}\\{E}[?27;1n{E}[?6;2$y'),
+    ],
+)
+def test_what_vt100_mode_answers(model, replies):
+    assert _replies(model, f'{E}[61"p{REQUESTS}') == replies
+
+
+def test_the_vt510_resets_hard_on_a_change_of_level():
+    """ "When you change the conformance level, the terminal performs a hard reset (RIS)" (VT510 RM)."""
+    assert _screen(VT510, f'abc{E}[61"p') == ""
+    assert _screen(VT340, f'abc{E}[61"p') == "abc"  # DECSTR, which leaves the screen
