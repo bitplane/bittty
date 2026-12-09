@@ -9,7 +9,7 @@ the choice, and then every erase erases everything.
 import pytest
 
 from bittty import Board
-from bittty.model import XTERM
+from bittty.model import BITTTY, XTERM
 
 ISO = "ab\x1bVc\x1bWde"  # c is protected by SPA/EPA
 DEC = 'ab\x1b[1"qc\x1b[0"qde'  # c is protected by DECSCA
@@ -50,6 +50,13 @@ def test_which_erases_skip_protected_characters(protection, erase, sequence, kep
     board.feed_host_data((PROTECTIONS[protection] + sequence).encode())
     line = board.blitter.current_page.get_line_text(0).rstrip()
     assert line == (kept if erase in SKIPPING[protection] else erased)
+
+
+@pytest.mark.parametrize("sequence", [sequence for erase, sequence, _, _ in ERASES if erase == "ED"])
+def test_kittys_erase_into_scrollback_leaves_ed_honouring_iso_protection(sequence):
+    board = Board(width=80, height=24, model=BITTTY)  # BITTTY has kitty's CSI 22 J as well
+    board.feed_host_data((ISO + sequence).encode())
+    assert "c" in board.blitter.current_page.get_line_text(0)
 
 
 def test_iso_erase_display_keeps_protected_characters_and_writing_goes_on():

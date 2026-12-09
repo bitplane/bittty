@@ -182,7 +182,7 @@ class Blitter(Device):
             self.handlers["OSC_TEXT_SIZE"] = lambda op: self.size_text(*op.args)
         if KITTY_SCROLLBACK in board.model.provides:
             self.handlers["ED"] = (
-                lambda op: self.erase_into_scrollback() if op.args[0] == 22 else self.clear_screen(op.args[0])
+                lambda op: self.erase_into_scrollback() if op.args[0] == 22 else self.erase_in_display(op.args[0])
             )
         if DEC_STATUS_LINE in board.model.provides:
             self.handlers["DECSSDT"] = lambda op: self.select_status_type(op.args[0])
