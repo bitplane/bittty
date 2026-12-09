@@ -587,7 +587,9 @@ VT220_LEVELS = OperatingLevels(  # VT220 RM ch. 4: "(VT200 mode only)", and no G
     steps=(61, 62),
     controls=_at(62, "ICH", "ECH", "DECSED", "DECSEL", "DECSCA", "SCS_G2", "SCS_G3", *_VT100_MODE_LOCKING_SHIFTS),
     charsets=_at(62, *_BEYOND_VT100_MODE),
-    features=_at(62, "EIGHT_BIT_CHARACTERS"),  # table 4-3: "The 8th bit of all received characters is set to zero"
+    # Table 4-3: "The 8th bit of all received characters is set to zero"; the keyboard "Sends ASCII only";
+    # and the special function keys and six editing keys "do not operate (except F11, F12, and F13)".
+    features=_at(62, "EIGHT_BIT_CHARACTERS", "FUNCTION_KEYS"),
 )
 VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Functions Ignored in Level 1"
     steps=(61, 63),
@@ -597,7 +599,9 @@ VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Function
     | _at(63, "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
     charsets=_at(63, *_BEYOND_VT100_MODE),
     renditions=_at(63, 22, 24, 25, 27, 28),  # table 7-1
-    features=_at(63, "EIGHT_BIT_CHARACTERS"),  # "sets the eighth bit of all received characters to 0"
+    # Level 1: "sets the eighth bit of all received characters to 0", "The keyboard only sends 7-bit ASCII
+    # characters", and the special-function keys (but F11-F13), six editing keys and UDKs "do not operate".
+    features=_at(63, "EIGHT_BIT_CHARACTERS", "FUNCTION_KEYS"),
 )
 VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only"
     steps=(61, 64),
@@ -607,6 +611,7 @@ VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only
     | _at(64, "DECRQSS", "DECRQDE", "DECSTR", "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
     charsets=_at(64, *_BEYOND_VT100_MODE),
     renditions=_at(64, 22, 24, 25, 27),
+    features=_at(64, "FUNCTION_KEYS"),  # "The editing keys do not send codes" in VT100 mode, nor F6-F20 but F11-F13
 )
 VT510_LEVELS = OperatingLevels(  # the VT510 RM: "Available in: VT Level 4 mode only"; LS, DSR-UDK, S7C1T, S8C1T
     steps=(61, 64),

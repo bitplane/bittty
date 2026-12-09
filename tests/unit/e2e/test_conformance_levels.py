@@ -8,7 +8,7 @@ each one's manual: the VT220 RM (ch. 4), EK-VT3XX-TP-002 (table 4-1), the VT420 
 
 import pytest
 
-from bittty import Board, MemoryConnection
+from bittty import Board, KeyEvent, KeyModifiers, MemoryConnection
 from bittty.model import VT220, VT320, VT340, VT420, VT510, XTERM
 
 E = "\x1b"
@@ -165,3 +165,77 @@ def test_vt100_mode_sets_the_8th_bit_of_received_characters_to_zero(model, level
 
 def test_the_8th_bit_comes_back_with_the_next_character_after_vt100_mode():
     assert _screen(VT340, f'{E}[61"p\u00e4{E}[63;1"p\u00e4') == "dä"
+
+
+def _keys(model, setup, *events):
+    """What each key sends, in turn."""
+    board = Board(width=80, height=24, model=model)
+    board.feed_host_data(setup.encode())
+    return [board.keyboard.sends(event).decode() for event in events]
+
+
+# The editing keys, F6-F20 with Help (F15) and Do (F16), and a typed DEC Supplemental character;
+# then the arrows and PF keys, which every mode has.
+KEYS = [
+    *(KeyEvent(key) for key in ("find", "insert", "delete", "select", "pageup", "pagedown", "home", "end")),
+    *(KeyEvent(f"f{n}") for n in range(6, 21)),
+    KeyEvent("help"),
+    KeyEvent("menu"),
+    KeyEvent("e", text="\u00e9"),
+    KeyEvent("up"),
+    KeyEvent("pf1"),
+]
+VT100_MODE_KEYS = [""] * 13 + [E, "\b", "\n"] + [""] * 10 + [f"{E}[A", f"{E}OP"]
+VT420_VT100_MODE_KEYS = [*VT100_MODE_KEYS[:-3], "\u00e9", *VT100_MODE_KEYS[-2:]]  # its guide doesn't say ASCII only
+VT52_MODE_KEYS = [""] * 13 + [E, "\b", "\n"] + [""] * 9 + ["\u00e9", f"{E}A", f"{E}P"]
+FULL_KEYBOARD = [
+    *(f"{E}[{n}~" for n in (1, 2, 3, 4, 5, 6, 1, 4, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34)),
+    f"{E}[28~",
+    f"{E}[29~",
+    "\u00e9",
+    f"{E}[A",
+    f"{E}OP",
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "setup", "sent"),
+    [
+        (VT220, f'{E}[62;1"p', FULL_KEYBOARD),
+        (VT220, f'{E}[61"p', VT100_MODE_KEYS),
+        (VT340, f'{E}[61"p', VT100_MODE_KEYS),
+        (VT420, f'{E}[61"p', VT420_VT100_MODE_KEYS),
+        (VT220, f"{E}[?2l", VT52_MODE_KEYS),  # VT52 mode from VT200 mode
+        (VT420, f"{E}[?2l", VT52_MODE_KEYS),
+        (VT510, f'{E}[61"p', FULL_KEYBOARD),  # its RM doesn't say
+    ],
+)
+def test_vt100_mode_keyboard(model, setup, sent):
+    """VT220 RM table 4-3, EK-VT3XX-TP-002 ("LEVEL 1 (VT100 Mode)" and table 3-4) and the VT420 user
+    guide (ch. 9): in VT100 mode the keyboard sends ASCII only, and a key for a DEC Supplemental
+    character transfers nothing. In VT100 and VT52 modes the editing keys and the special function
+    keys send nothing, except F11, F12 and F13, which send ESC, BS and LF."""
+    assert _keys(model, setup, *KEYS) == sent
+
+
+@pytest.mark.parametrize("model", [VT220, VT340, VT420])
+def test_user_defined_keys_only_operate_above_vt100_mode(model):
+    """ "User-defined keys (UDKs) are only available in VT300 mode. UDKs do not work in VT100 and VT52
+    modes." (EK-VT3XX-TP-002)"""
+    shift_f6 = KeyEvent("f6", KeyModifiers.SHIFT)
+    level = f'{E}[{model.conformance_level};1"p'
+    assert _keys(model, f"{E}P0;1|17/4142{E}\\", shift_f6) == ["AB"]
+    assert _keys(model, f'{E}P0;1|17/4142{E}\\{E}[61"p', shift_f6) == [""]
+    assert _keys(model, f'{E}P0;1|17/4142{E}\\{E}[61"p{level}', shift_f6) == ["AB"]
+    assert _keys(model, f"{E}P0;1|17/4142{E}\\{E}[?2l", shift_f6) == [""]
+
+
+def test_vt100_mode_keeps_a_paste_whole():
+    """A paste is the chrome's, not a key's, so VT100 mode's ASCII-only keyboard leaves it alone."""
+    board = Board(width=80, height=24, model=VT220)
+    wire = MemoryConnection()
+    board.host.attach(wire)
+    board.feed_host_data(f'{E}[61"p'.encode())
+    board.keyboard.input_text("café")
+    board.keyboard.input_paste("café")
+    assert wire.text == "café"

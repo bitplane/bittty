@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 
 from .. import constants
 from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
-from ..keyboard.keymap import KEYPAD_POSITIONS, PF_KEYS, KeyMap, apply_modifier, vt52_keymap
+from ..keyboard.keymap import (
+    KEYPAD_POSITIONS,
+    PF_KEYS,
+    KeyMap,
+    apply_modifier,
+    vt52_keymap,
+    vt100_mode_keymap,
+)
 from ..keyboard.keys import (
     COMMAND_MODIFIERS,
     LEGACY_MODIFIERS,
@@ -83,6 +90,10 @@ def _x_control(char: str) -> str:
     """What Ctrl makes of a character in X: '@'-'~' become C0, a few aliases too, the rest are unchanged."""
     code = ord(char)
     return chr(code & 0x1F) if 0x40 <= code <= 0x7E else _X_CONTROL_ALIASES.get(char, char)
+
+
+def _beyond_ascii(parts: tuple[str | bytes, ...]) -> bool:
+    return any(isinstance(part, str) and not part.isascii() for part in parts)
 
 
 def _is_control(char: str) -> bool:
@@ -345,11 +356,16 @@ class KeyboardDevice(Device):
                     mods &= ~(mask | M.CTRL)
         return mods
 
-    def transmit(self, *parts: str | bytes, local_text: str | None = None, margin_key: bool = False) -> None:
+    def transmit(
+        self, *parts: str | bytes, local_text: str | None = None, margin_key: bool = False, typed: bool = True
+    ) -> None:
         """Send keyboard data to the host, unless locked; echo it locally (SRM) and ring the margin bell.
 
-        Bytes are already on the wire's terms: user-defined keys, and controls under S8C1T.
+        Bytes are already on the wire's terms: user-defined keys, and controls under S8C1T. A DEC
+        terminal in VT100 mode sends ASCII only: a key for any other character transfers nothing.
         """
+        if typed and not self.board.has_feature("EIGHT_BIT_CHARACTERS") and _beyond_ascii(parts):
+            return
         if self._kept is not None:
             self._kept.extend(parts)
             return
@@ -426,9 +442,21 @@ class KeyboardDevice(Device):
 
     @property
     def keymap(self) -> KeyMap:
-        """The active keymap: an xterm keyboard selection, else the model's own; in VT52 mode, its VT52 form."""
+        """The active keymap: an xterm keyboard selection, else the model's own; in VT52 mode, its VT52 form;
+        and on DEC's terminals in VT100 or VT52 mode, without their function and editing keys."""
         keymap = STYLE_KEYMAPS.get(self.style, self.board.model.keymap)
-        return keymap if self.board.modes.ansi_mode else vt52_keymap(keymap)
+        if not self.board.modes.ansi_mode:
+            keymap = vt52_keymap(keymap)
+        return vt100_mode_keymap(keymap) if self.vt100_mode_keys else keymap
+
+    @property
+    def vt100_mode_keys(self) -> bool:
+        """Whether a DEC terminal's keyboard is in VT100 or VT52 mode, which goes without its function
+        and editing keys: it has them only at the level that gives them, and not in VT52 mode."""
+        levels = self.board.model.levels
+        if levels is None or "FUNCTION_KEYS" not in levels.features:
+            return False
+        return not (self.board.modes.ansi_mode and self.board.has_feature("FUNCTION_KEYS"))
 
     def _legacy_escape_prefix(self, mods: KeyModifiers) -> bool:
         """Whether legacy Alt/Meta policy prefixes this input with ESC."""
@@ -660,7 +688,7 @@ class KeyboardDevice(Device):
         if XTERM_PASTE in self.board.model.provides:
             self._paste_as_xterm(prefix, text, suffix)
         elif prefix or text or suffix:
-            self.transmit(prefix, text, suffix, local_text=text)
+            self.transmit(prefix, text, suffix, local_text=text, typed=False)
 
     def _paste_as_xterm(self, prefix: str | bytes, text: str, suffix: str | bytes) -> None:
         """Newlines as carriage returns (unless mode 2006), disallowed controls as spaces, and
@@ -671,10 +699,10 @@ class KeyboardDevice(Device):
             pasted = pasted.replace("\n", "\r")
         if not modes.readline_quoting:
             if prefix or pasted or suffix:
-                self.transmit(prefix, pasted, suffix, local_text=text)
+                self.transmit(prefix, pasted, suffix, local_text=text, typed=False)
             return
         quoted = b"".join(b"\x16" + bytes([byte]) for byte in pasted.encode())
-        self.transmit(prefix, quoted, suffix, local_text=text)
+        self.transmit(prefix, quoted, suffix, local_text=text, typed=False)
 
     def input(self, data: str) -> None:
         """Raw keystrokes from the chrome's venue, already encoded: translated per DECCKM and sent.

@@ -133,6 +133,26 @@ def vt52_keymap(keymap: KeyMap) -> KeyMap:
     )
 
 
+# DEC's keyboards in VT100 and VT52 modes (VT220 RM table 4-3, EK-VT3XX-TP-002 table 3-4, the VT420
+# guide): the editing keys, F6-F20, Help and Do send nothing, except F11, F12 and F13; no UDKs.
+_VT100_MODE_KEEPS = frozenset({*ARROWS, *PF_KEYS, *SS3_FUNCTION_KEYS})
+VT100_MODE_KEYS = {"f11": ESC, "f12": "\b", "f13": "\n"}
+
+
+def vt100_mode_keymap(keymap: KeyMap) -> KeyMap:
+    """What a DEC keyboard sends in VT100 or VT52 mode: its arrows, PF keys and keypad, F11-F13 as
+    ESC, BS and LF, and nothing for its other function keys or editing keys.
+    """
+    keep = _VT100_MODE_KEEPS.__contains__
+    return replace(
+        keymap,
+        keys={key: sent for key, sent in keymap.keys.items() if keep(key)} | VT100_MODE_KEYS,
+        application={key: sent for key, sent in keymap.application.items() if keep(key)},
+        modified={key: sent for key, sent in keymap.modified.items() if keep(key)},
+        user_keys=False,
+    )
+
+
 # The VT220 function-key codes for F1-F20; xterm continues from F21 as n + 21.
 DEC_FUNCTION_CODES = (11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34)
 DEC_EDITING = {"find": "1~", "insert": "2~", "delete": "3~", "select": "4~", "pageup": "5~", "pagedown": "6~"}
