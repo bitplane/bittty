@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import codecs
 from collections.abc import Callable
 from dataclasses import replace
@@ -27,6 +29,17 @@ if TYPE_CHECKING:
 # 0x9B, which is a continuation byte inside characters such as Û (C3 9B).
 _ENTRY_BYTES = ("\x1b[5i".encode(), "\x9b5i".encode())
 _EXIT_BYTES = ("\x1b[4i".encode(), "\x9b4i".encode())
+# In VT100 mode a DEC terminal sets the 8th bit of received characters to 0: no U+009B, so no 8-bit MC.
+_SEVEN_BIT_PATTERNS = (_ENTRY_BYTES[0], _EXIT_BYTES[0])
+# U+0080..U+00FF, as UTF-8, to the byte the 8th bit's loss leaves; and a first half still waiting.
+_EIGHT_BIT = re.compile(b"[\xc2\xc3][\x80-\xbf]")
+_HALF = (b"\xc2", b"\xc3")
+
+
+def _seven_bits(data: bytes) -> bytes:
+    return _EIGHT_BIT.sub(lambda pair: bytes((((pair[0][0] & 1) << 6) | (pair[0][1] & 0x3F),)), data)
+
+
 _FLOW_CONTROL_DELETE = b"\x00\x11\x13"
 
 
@@ -291,18 +304,20 @@ class PrinterDevice(Device):
         self._byte_pending = b""
         while data:
             if self.controller_mode:
-                patterns = _ENTRY_BYTES + _EXIT_BYTES
+                seven_bit = self.board.parser.seven_bit
+                patterns = _SEVEN_BIT_PATTERNS if seven_bit else _ENTRY_BYTES + _EXIT_BYTES
                 found = _first_pattern(data, patterns)
                 if found is None:
-                    keep = _partial_suffix_length(data, patterns)
+                    keep = _partial_suffix_length(data, patterns) or int(seven_bit and data.endswith(_HALF))
                     body = data[:-keep] if keep else data
                     if body:
-                        self.emit_bytes(self._filter_printer_data(body))
+                        self.emit_bytes(self._filter_printer_data(_seven_bits(body) if seven_bit else body))
                     self._byte_pending = data[-keep:] if keep else b""
                     return
                 index, pattern = found
                 if index:
-                    self.emit_bytes(self._filter_printer_data(data[:index]))
+                    body = data[:index]
+                    self.emit_bytes(self._filter_printer_data(_seven_bits(body) if seven_bit else body))
                 data = data[index + len(pattern) :]
                 if pattern in _EXIT_BYTES:
                     normal_sink(pattern.decode())

@@ -1,6 +1,6 @@
 """Media Copy (MC): the printer device and the cable plugged into its port."""
 
-from bittty import Board, MemoryConnection, MemoryPrinter, PrinterStatus
+from bittty import VT220, Board, MemoryConnection, MemoryPrinter, PrinterStatus
 
 
 def _term(width=6, height=3):
@@ -243,3 +243,32 @@ def test_composed_output_encoding_is_configurable():
     board.printer.attach(printer, encoding="utf-16-le")
     parser.feed("\N{BALLOT X}\x1b[?1i")
     assert bytes(printer.data) == "\N{BALLOT X}\r\n".encode("utf-16-le")
+
+
+def _vt100_mode():
+    board = Board(width=20, height=3, model=VT220)
+    printer = MemoryPrinter()
+    board.printer.attach(printer)
+    board.feed_host_data(b'\x1b[61"p')
+    return board, printer
+
+
+def test_vt100_mode_has_no_eight_bit_csi_to_enter_controller_mode():
+    """VT100 mode sets the 8th bit of all received characters to 0 (VT220 RM table 4-3), so U+009B
+    is ESC, and ESC 5 i is not MC."""
+    board, printer = _vt100_mode()
+    board.feed_host_data("\u009b5iA".encode())
+    assert board.printer.controller_mode is False
+    assert bytes(printer.data) == b""
+    assert board.capture_text() == "iA"
+
+
+def test_vt100_mode_sets_the_8th_bit_of_controller_data_to_zero():
+    """All received characters, those for the printer too. U+009B is ESC there as well, so the
+    8-bit MC 4 doesn't leave the mode; characters past U+00FF are none of DEC's and stay."""
+    board, printer = _vt100_mode()
+    data = "\x1b[5i\u00e4\u009b4i\u4e00\x1b[4iB".encode()
+    for byte in data:  # ä is two bytes, and may come apart
+        board.feed_host_data(bytes((byte,)))
+    assert bytes(printer.data) == b"d\x1b4i" + "\u4e00".encode()
+    assert board.capture_text() == "B"
