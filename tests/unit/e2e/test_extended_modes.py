@@ -22,7 +22,6 @@ def _term(model=None):
     "mode",
     [
         20,
-        68,
         1001,
         7786,
     ],

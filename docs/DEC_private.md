@@ -28,26 +28,26 @@ know the mode, and DECRQM answers 0.
 
 | Mode | Origin | Description | Supported | bittty | xterm | vt100 | vt102 | vt220 | vt320 | vt340 | vt420 | vt510 | linux | screen | tmux | rxvt-unicode | gnome | kitty |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | ECMA-48 | GATM - Guarded Area Transfer Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 1 | ECMA-48 | GATM - Guarded Area Transfer Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
 | 2 | ECMA-48 | KAM - Keyboard Action Mode (locks the keyboard) | ✅ | off | off |  |  | off | off | off | off | off |  |  |  |  | =4 |  |
 | 3 | ECMA-48 | CRM - Control Representation Mode (show controls; DEC: Set-Up only) | X |  | =2 |  |  |  | =2 | =2 | =2 | =2 |  |  |  |  | =4 |  |
 | 3 | Linux | Display controls: C0 controls shown as characters, bytes read without UTF-8 | ✅ |  |  |  |  |  |  |  |  |  | off |  |  |  |  |  |
 | 4 | ECMA-48 | IRM - Insertion Replacement Mode | ✅ | off | off |  | off | off | off | off | off | off | off | off | off | off | off | off |
-| 5 | ECMA-48 | SRTM - Status Report Transfer Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 5 | ECMA-48 | SRTM - Status Report Transfer Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
 | 6 | ECMA-48 | ERM - Erasure Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
-| 7 | ECMA-48 | VEM - Line Editing Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 7 | ECMA-48 | VEM - Line Editing Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
 | 8 | ECMA-48 | BDSM - Bi-Directional Support Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 9 | ECMA-48 | DCSM - Device Component Select Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =3 |  |
-| 10 | ECMA-48 | HEM - Character Editing Mode | X |  | =4 |  |  |  | =4 | =4 | =4 | =4 |  |  |  |  | =4 |  |
-| 11 | ECMA-48 | PUM - Positioning Unit Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 10 | ECMA-48 | HEM - Character Editing Mode | X | =4 | =4 |  |  |  | =4 | =4 | =4 | =4 |  |  |  |  | =4 |  |
+| 11 | ECMA-48 | PUM - Positioning Unit Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
 | 12 | ECMA-48 | SRM - Send/Receive Mode (reset: local echo) | ✅ | on | on |  |  | on | on | on | on | on |  |  |  |  | =3 |  |
-| 13 | ECMA-48 | FEAM - Format Effector Action Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
-| 14 | ECMA-48 | FETM - Format Effector Transfer Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
-| 15 | ECMA-48 | MATM - Multiple Area Transfer Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
-| 16 | ECMA-48 | TTM - Transfer Termination Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
-| 17 | ECMA-48 | SATM - Selected Area Transfer Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
-| 18 | ECMA-48 | TSM - Tabulation Stop Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
-| 19 | ECMA-48 | EBM - Editing Boundary Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 13 | ECMA-48 | FEAM - Format Effector Action Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 14 | ECMA-48 | FETM - Format Effector Transfer Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 15 | ECMA-48 | MATM - Multiple Area Transfer Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 16 | ECMA-48 | TTM - Transfer Termination Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 17 | ECMA-48 | SATM - Selected Area Transfer Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 18 | ECMA-48 | TSM - Tabulation Stop Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 19 | ECMA-48 | EBM - Editing Boundary Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
 | 20 | ECMA-48 | LNM - Line Feed/New Line Mode | ✅ | off | off | off | off | off | off | off | off | off | off | off |  |  | =4 | off |
 | 20 | urxvt | LNM, for the keyboard only: Return sends CR LF | ✅ |  |  |  |  |  |  |  |  |  |  |  |  | off |  |  |
 | 21 | ECMA-48 | GRCM - Graphic Rendition Combination Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =3 |  |
@@ -72,15 +72,15 @@ know the mode, and DECRQM answers 0.
 | 9 | DEC | DECINLM - Interlace Mode (VT100; the chrome carries it out) | ✅ |  |  | off |  |  |  |  |  |  |  |  |  |  |  |  |
 | 9 | xterm | X10 Mouse Tracking (presses only) | ✅ | off | off |  |  |  |  |  |  |  | off | off |  | off | off |  |
 | 10 | DEC | DECEDM - Editing Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
-| 10 | rxvt | Show toolbar | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 11 | DEC | DECLTM - Line Transmit Mode | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
+| 10 | rxvt | Show toolbar | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 11 | DEC | DECLTM - Line Transmit Mode | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 12 | DEC | DECKANAM - Katakana Shift Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 12 | xterm | Blinking cursor | ✅ | off | off |  |  |  |  |  |  |  |  |  | off | off | =4 | off |
 | 13 | DEC | DECSCFDM - Space Compression/Field Delimiter Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 13 | xterm | Start blinking cursor (the cursorBlink resource) | X | =2 | =2 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 14 | DEC | DECTEM - Transmit Execution Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 14 | xterm | Enable XOR of blinking cursor control sequence and menu | X |  | =3 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
-| 16 | DEC | DECEKEM - Edit Key Execution Mode | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
+| 16 | DEC | DECEKEM - Edit Key Execution Mode | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 18 | DEC | DECPFF - Print Form Feed | ✅ | off | off |  | off | off | off | off | off | off |  |  |  |  | =4 |  |
 | 19 | DEC | DECPEX - Printer Extent | ✅ | off | off |  | off | off | off | off | off | off |  |  |  |  | =4 |  |
 | 20 | DEC | OV1 - Overstrike | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -104,29 +104,29 @@ know the mode, and DECRQM answers 0.
 | 45 | VT340 | DECGPCS - Graphics Print Color Syntax | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 45 | xterm | Reverse-wraparound mode | ✅ | off | off |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 46 | VT340 | DECGPBM - Graphics Print Background Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 46 | xterm | Start logging | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
+| 46 | xterm | Start logging | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 47 | VT340 | DECGRPM - Graphics Rotated Print Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 47 | xterm | Use Alternate Screen Buffer | ✅ | off | off |  |  |  |  |  |  |  |  |  | off | off | off | off |
 | 49 | DEC | DECTHAIM - Thai Input Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 50 | DEC | DECTHAICM - Thai Cursor Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 51 | DEC | DECBWRM - Black/White Reversal Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 52 | DEC | DECOPM - Origin Placement Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| 53 | DEC | DEC131TM - VT131 Transmit Mode | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
+| 53 | DEC | DEC131TM - VT131 Transmit Mode | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 55 | DEC | DECBPM - Bold Page Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 57 | DEC | DECNAKB - Greek/N-A Keyboard Mapping Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
-| 59 | DEC | DECKKDM - Kanji/Katakana Display Mode | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  | =3 |  |
-| 60 | DEC | DECHCCM - Horizontal Cursor Coupling Mode | X |  | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
-| 61 | DEC | DECVCCM - Vertical Cursor Coupling Mode | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  | =3 |  |
-| 64 | DEC | DECPCCM - Page Cursor Coupling Mode | ✅ |  | =4 |  |  |  |  |  | on | on |  |  |  |  | =3 |  |
+| 59 | DEC | DECKKDM - Kanji/Katakana Display Mode | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  | =3 |  |
+| 60 | DEC | DECHCCM - Horizontal Cursor Coupling Mode | X | =4 | =4 |  |  |  |  |  | =4 | =4 |  |  |  |  | =4 |  |
+| 61 | DEC | DECVCCM - Vertical Cursor Coupling Mode | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  | =3 |  |
+| 64 | DEC | DECPCCM - Page Cursor Coupling Mode | ✅ | =4 | =4 |  |  |  |  |  | on | on |  |  |  |  | =3 |  |
 | 65 | DEC | DECBCMM - Business Color Matching Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 66 | DEC | DECNKM - Numeric Keypad Mode | ✅ | off | off |  |  |  | off | off | off | off |  |  |  | off | off |  |
 | 67 | DEC | DECBKM - Backarrow Key Mode | ✅ | off | off |  |  |  |  |  | off | off |  |  |  | off | =4 |  |
-| 68 | DEC | DECKBUM - Keyboard Usage Mode | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
+| 68 | DEC | DECKBUM - Keyboard Usage Mode | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 69 | DEC | DECLRMM - Left Right Margin Mode (the VT420's DECVSSM, Vertical Split Screen Mode) | ✅ | off | off |  |  |  |  |  | off | off |  |  |  |  | off |  |
 | 70 | DEC | DECFPM - Force Plot Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 73 | DEC | DECXRLM - Transmission Rate Limiting (held with the host line's settings and offered to its connection) | ✅ | off | =4 |  |  |  |  |  |  | off |  |  |  |  | =4 |  |
 | 80 | DEC | DECSDM - Sixel Display Mode (set: images at the top left, and no scrolling) | ✅ | off | =2 |  |  |  |  | off |  |  |  |  |  |  |  |  |
-| 81 | DEC | DECKPM - Key Position Mode | X |  | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
+| 81 | DEC | DECKPM - Key Position Mode | X | =4 | =4 |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 83 | WY-370 | 52 line | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 84 | WY-370 | Erasable/nonerasable WYENAT Off attribute select | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 85 | WY-370 | Replacement character color | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |

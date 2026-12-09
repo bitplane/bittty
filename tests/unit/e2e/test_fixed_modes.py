@@ -28,6 +28,14 @@ def test_xterm_fixed_modes(mode, status):
     assert _status(XTERM, mode) == [f"\x1b[{mode};{status}$y"] * 2  # and setting it changes nothing
 
 
+@pytest.mark.parametrize(
+    "mode", [mode for mode, status in XTERM_FIXED.items() if status == 4 and mode not in ("?8", "?73")]
+)
+def test_bittty_reports_what_it_lacks_as_xterm_does(mode):
+    """The modes xterm knows but cannot change, less DECARM and DECXRLM, which BITTTY has."""
+    assert _status(BITTTY, mode) == [f"\x1b[{mode};4$y"] * 2
+
+
 @pytest.mark.parametrize("mode", ["?95", "?1052", "?1053"])
 def test_modes_xterm_does_not_know(mode):
     assert _status(XTERM, mode) == [f"\x1b[{mode};0$y"] * 2

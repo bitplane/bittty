@@ -395,6 +395,12 @@ XTERM_READ_ONLY_RESOURCES = _fixed(2, XTERM_START_BLINK, XTERM_CJK_WIDTH, XTERM_
     1, XTERM_UTF8, XTERM_PRIVATE_WIDTH
 )
 
+# The modes xterm 407 knows but has nothing behind, permanently reset; less DECARM and DECXRLM,
+# which BITTTY has.
+XTERM_ABSENT_MODES = UNIMPLEMENTED_ANSI_MODES | _fixed(
+    4, RXVT_TOOLBAR, DECLTM, DECEKEM, XTERM_LOGGING, DEC131TM, DECKKDM, DECHCCM, DECVCCM, DECPCCM, DECKBUM, DECKPM
+)
+
 # The modes VTE knows but the host cannot change, which DECRQM reports permanently set (3) or
 # reset (4): those of modes.py without WRITABLE, by their defaults (VTE 0.84), less the Wyse ANSI
 # modes, ?58, ?2016, ?2017 and ?8428, which bittty has no spec for.
@@ -807,9 +813,8 @@ XTERM = Model(
         XTERM_MODES,
         power_on=frozenset({XTERM_EIGHT_BIT_INPUT}),
         # Captured from xterm 407: DEC modes it knows but cannot change, and its one permanent set.
-        fixed=UNIMPLEMENTED_ANSI_MODES
-        | _fixed(4, DECARM, RXVT_TOOLBAR, DECLTM, DECEKEM, XTERM_LOGGING, DEC131TM, DECKKDM, DECHCCM, DECVCCM)
-        | _fixed(4, DECPCCM, DECKBUM, DECXRLM, DECKPM)
+        fixed=XTERM_ABSENT_MODES
+        | _fixed(4, DECARM, DECXRLM)
         | _fixed(3, XTERM_BLINK_XOR)
         | _fixed(2, CRM, DECSDM, SIXEL_SCROLL_RIGHT)  # CRM, and the sixel modes of a build without sixel
         | _fixed(1, XTERM_PRIVATE_COLOR_REGISTERS)
@@ -885,7 +890,7 @@ BITTTY = Model(
     modes=Repertoire(
         BITTTY_MODES,
         power_on=frozenset({XTERM_META_ESCAPE, XTERM_ALT_ESCAPE, TEXT_REFLOW, XTERM_PRIVATE_COLOR_REGISTERS}),
-        fixed=XTERM_READ_ONLY_RESOURCES,
+        fixed=XTERM_ABSENT_MODES | XTERM_READ_ONLY_RESOURCES,
     ),
     macro_space=6144,
     upss="%5",
