@@ -650,6 +650,9 @@ class Model:
     da1_response: str  # Primary Device Attributes (answer to CSI c)
     da2_response: str | None = None  # Secondary DA (CSI > c); None if unsupported
     da3_response: str | None = "\033P!|00000000\033\\"  # Tertiary DA (CSI = c); None if unsupported
+    # The primary DA in VT100 mode, as Set-Up's Terminal ID chooses it (VT220 RM 4.17.1.1): "\033[?1;2c"
+    # for the VT100 ID, "\033[?1;0c" the VT101, "\033[?6c" the VT102. None: da1_response, the VT220 ID.
+    vt100_mode_da1: str | None = None
     # DECSCL's level at power-on, which RIS leaves alone (xterm 407: decTerminalID's).
     conformance_level: int = 62
     # What DECSCL's lower levels take away; None: nothing, and it selects any level.

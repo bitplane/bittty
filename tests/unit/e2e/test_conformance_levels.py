@@ -6,6 +6,8 @@ DEC's terminals have two levels, VT100 mode and their own, and what VT100 mode i
 each one's manual: the VT220 RM (ch. 4), EK-VT3XX-TP-002 (table 4-1), the VT420 user guide
 (ch. 9) and the VT510 RM ("Available in: VT Level 4 mode only")."""
 
+from dataclasses import replace
+
 import pytest
 
 from bittty import Board, KeyEvent, KeyModifiers, MemoryConnection
@@ -131,6 +133,22 @@ REQUESTS = f'{E}[?6$p{E}[?69$p{E}P$q"p{E}\\{E}[?26n{E}[=c{E}[?6h{E}[!p{E}[?6$p'
 )
 def test_what_vt100_mode_answers(model, replies):
     assert _replies(model, f'{E}[61"p{REQUESTS}') == replies
+
+
+@pytest.mark.parametrize(
+    ("terminal_id", "level", "answer"),
+    [
+        (None, "61", VT220.da1_response),  # the VT220 ID
+        (f"{E}[?1;2c", "61", f"{E}[?1;2c"),  # VT100: "a VT100 terminal with AVO"
+        (f"{E}[?1;0c", "61", f"{E}[?1;0c"),  # VT101
+        (f"{E}[?6c", "61", f"{E}[?6c"),  # VT102
+        (f"{E}[?6c", "62", VT220.da1_response),  # only in VT100 mode
+    ],
+)
+def test_the_vt220s_terminal_id_answers_da_in_vt100_mode(terminal_id, level, answer):
+    """The VT220 RM, 4.17.1.1: Set-Up's Terminal ID chooses the primary DA in VT100 mode. DECID asks the same."""
+    model = replace(VT220, vt100_mode_da1=terminal_id)
+    assert _replies(model, f'{E}[{level};1"p{E}[c{E}Z') == answer * 2
 
 
 def test_the_vt510_resets_hard_on_a_change_of_level():

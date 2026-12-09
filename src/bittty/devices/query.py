@@ -264,7 +264,10 @@ class QueryDevice(Device):
         self.board.reply("\033[0n")
 
     def report_primary_device_attributes(self, operation: Operation) -> None:
-        self.board.reply(self.board.model.da1_response)
+        """DA1 and DECID. In VT100 mode a Terminal ID other than the model's own answers instead."""
+        model = self.board.model
+        vt100_mode = model.vt100_mode_da1 is not None and self.board.conformance_level == 61
+        self.board.reply(model.vt100_mode_da1 if vt100_mode else model.da1_response)
 
     def report_secondary_device_attributes(self, operation: Operation) -> None:
         response = self.board.model.da2_response
