@@ -186,7 +186,7 @@ class KeyboardDevice(Device):
         if DEC_KEY_POSITION in board.model.provides:
             self.handlers["DECSMKR"] = self.select_modifier_keys
         self.modifier_functions = dict(MODIFIER_FUNCTIONS)  # DECSMKR's, for each modifier key
-        self._held: set[str] = set()  # the modifier keys down, as their own key events said
+        self._held: set[str] = set()  # the modifier keys down, as their own key events said, whatever they do
         self._reported_state: int | None = None  # the modifier state the host last heard (DECEKBD)
         self._last_position: str | None = None  # the open report's last keystroke, for a repeat
         if DEC_KEY_PROGRAMMING in board.model.provides:
@@ -415,7 +415,6 @@ class KeyboardDevice(Device):
                 continue
             for number in range(1, 9) if key == 0 else (key,):
                 self.modifier_functions[number] = function or MODIFIER_FUNCTIONS[number]
-        self._held = {name for name in self._held if self.modifier_functions[MODIFIER_KEYS[name].number] == 1}
 
     def end_position_report(self) -> None:
         """End the open key position report; the next one starts with the modifier state."""
@@ -433,11 +432,11 @@ class KeyboardDevice(Device):
         if modifier is not None:
             function = self.modifier_functions[modifier.number]
             mods = event.modifiers & ~modifier.flag
+            if event.event_type == "release":
+                self._held.discard(key)
+            else:
+                self._held.add(key)
             if function == 1 and event.event_type != "repeat":
-                if event.event_type == "release":
-                    self._held.discard(key)
-                else:
-                    self._held.add(key)
                 if self._modifier_state(mods) != self._reported_state:
                     self._keystroke(modifier.position, self._modifier_state(mods))
             elif function == 2:
@@ -461,6 +460,7 @@ class KeyboardDevice(Device):
         return state
 
     def _held_flag(self, flag: KeyModifiers) -> bool:
+        """Whether a key of this flag is down, so the flag is that key's, not the left one's."""
         return any(MODIFIER_KEYS[name].flag == flag for name in self._held)
 
     def _keystroke(self, position: str, state: int, repeat: bool = False) -> None:
@@ -728,9 +728,9 @@ class KeyboardDevice(Device):
         self.modify_keys.reset()
         self.format_keys.reset()
         self.end_position_report()  # DECKPM resets with DECSTR
-        if hard:
+        if hard or self.board.model.decstr_restores_modifier_keys:
             self.modifier_functions = dict(MODIFIER_FUNCTIONS)
-            self._held.clear()
+        if hard:
             # Xterm keyboard selection survives RIS, unlike its saved slot.
             self.saved_style = KeyboardStyle.DEFAULT
             self.saved_delete_mode = None  # the setting itself survives, like the keyboard selection

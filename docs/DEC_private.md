@@ -126,7 +126,7 @@ know the mode, and DECRQM answers 0.
 | 70 | DEC | DECFPM - Force Plot Mode | X |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 73 | DEC | DECXRLM - Transmission Rate Limiting (held with the host line's settings and offered to its connection) | ✅ | off | =4 |  |  |  |  |  |  | off |  |  |  |  | =4 |  |
 | 80 | DEC | DECSDM - Sixel Display Mode (set: images at the top left, and no scrolling) | ✅ | off | =2 |  |  |  |  | off |  |  |  |  |  |  |  |  |
-| 81 | DEC | DECKPM - Key Position Mode (set: keys send their positions, DECEKBD) | ✅ | =4 | =4 |  |  |  |  |  |  | off |  |  |  |  | =4 |  |
+| 81 | DEC | DECKPM - Key Position Mode (set: keys send their positions, DECEKBD) | ✅ | =4 | =4 |  |  |  |  |  | off | off |  |  |  |  | =4 |  |
 | 83 | WY-370 | 52 line | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 84 | WY-370 | Erasable/nonerasable WYENAT Off attribute select | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |
 | 85 | WY-370 | Replacement character color | X |  |  |  |  |  |  |  |  |  |  |  |  |  | =4 |  |

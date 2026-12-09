@@ -315,9 +315,9 @@ VT100_MODES = _DEC_BASE_MODES | {DECINLM}  # its successors never list interlace
 VT102_MODES = _DEC_BASE_MODES | {IRM}
 VT220_MODES = VT102_MODES | {KAM, SRM, DECTCEM, DECNRCM}
 VT320_MODES = VT220_MODES | {DECNKM}
-VT420_MODES = VT320_MODES | {DECBKM, DECLRMM, DECPCCM}
+VT420_MODES = VT320_MODES | {DECBKM, DECKPM, DECLRMM, DECPCCM}
 VT510_MODES = VT420_MODES | {
-    DECKPM, DECRLM, DECNCSM, DECCRTSM, DECAAM, DECCANSM, DECNULM, DECOSCNM, DECNUMLK, DECCAPSLK, DECKLHIM,
+    DECRLM, DECNCSM, DECCRTSM, DECAAM, DECCANSM, DECNULM, DECOSCNM, DECNUMLK, DECCAPSLK, DECKLHIM,
 }  # fmt: skip
 
 # xterm as Debian builds it (xterm 407): no HP or SCO function keys, and no DECNCSM.
@@ -660,6 +660,8 @@ class Model:
     vt100_mode_da1: str | None = None
     # DECTID's choices, by its Ps: the primary DA each Terminal ID answers with. Empty: no DECTID.
     terminal_ids: Mapping[int, str] = field(default_factory=dict)
+    # Whether DECSTR restores DECSMKR's defaults, as the VT420's table 13-1 has it (the VT510's has no row).
+    decstr_restores_modifier_keys: bool = False
     # DECSCL's level at power-on, which RIS leaves alone (xterm 407: decTerminalID's).
     conformance_level: int = 62
     # What DECSCL's lower levels take away; None: nothing, and it selects any level.
@@ -1044,6 +1046,7 @@ VT420 = Model(
     options=frozenset({DEC_PRINTER_PORT}),
     control_capabilities=VT420_CONTROLS
     | {
+        DEC_KEY_POSITION,
         DEC_USER_KEYS,
         DEC_STATUS_LINE,
         DEC_UPSS,
@@ -1053,6 +1056,7 @@ VT420 = Model(
         DEC_COMM_REPORTS,
         DEC_SCREEN_LINES,
     },
+    decstr_restores_modifier_keys=True,
     decrqss_valid_is_one=False,
     window_ops=frozenset({24}),  # DECSLPP
     upss="%5",
