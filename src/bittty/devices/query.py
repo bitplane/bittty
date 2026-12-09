@@ -128,6 +128,7 @@ class QueryDevice(Device):
     def __init__(self, board: Board) -> None:
         self.board = board
         self.modes = board.modes
+        self.da1 = board.model.da1_response  # the Terminal ID's, which DECTID chooses
         self.handlers = {
             "CPR": self.report_cursor_position,
             "DSR": self.report_device_status,
@@ -147,6 +148,8 @@ class QueryDevice(Device):
             "DECRQCRA": self.request_checksum,
         }
         provides = board.model.provides
+        if board.model.terminal_ids:
+            self.handlers["DECTID"] = self.select_terminal_id
         if board.model.version is not None:
             self.handlers["XTVERSION"] = self.report_version
         if TMUX_CONTROLS in provides:
@@ -263,11 +266,20 @@ class QueryDevice(Device):
     def report_device_status(self, operation: Operation) -> None:
         self.board.reply("\033[0n")
 
+    def reset(self, hard: bool = True) -> None:
+        """RIS recalls Set-Up, and the Terminal ID with it (VT510 RM); DECSTR leaves it."""
+        if hard:
+            self.da1 = self.board.model.da1_response
+
+    def select_terminal_id(self, operation: Operation) -> None:
+        """DECTID: the primary DA of the terminal it names. An ID the model does not list changes nothing."""
+        self.da1 = self.board.model.terminal_ids.get(operation.args[0], self.da1)
+
     def report_primary_device_attributes(self, operation: Operation) -> None:
-        """DA1 and DECID. In VT100 mode a Terminal ID other than the model's own answers instead."""
+        """DA1 and DECID. In VT100 mode a VT220's Set-Up Terminal ID other than its own answers instead."""
         model = self.board.model
         vt100_mode = model.vt100_mode_da1 is not None and self.board.conformance_level == 61
-        self.board.reply(model.vt100_mode_da1 if vt100_mode else model.da1_response)
+        self.board.reply(model.vt100_mode_da1 if vt100_mode else self.da1)
 
     def report_secondary_device_attributes(self, operation: Operation) -> None:
         response = self.board.model.da2_response

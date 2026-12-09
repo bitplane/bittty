@@ -653,6 +653,8 @@ class Model:
     # The primary DA in VT100 mode, as Set-Up's Terminal ID chooses it (VT220 RM 4.17.1.1): "\033[?1;2c"
     # for the VT100 ID, "\033[?1;0c" the VT101, "\033[?6c" the VT102. None: da1_response, the VT220 ID.
     vt100_mode_da1: str | None = None
+    # DECTID's choices, by its Ps: the primary DA each Terminal ID answers with. Empty: no DECTID.
+    terminal_ids: Mapping[int, str] = field(default_factory=dict)
     # DECSCL's level at power-on, which RIS leaves alone (xterm 407: decTerminalID's).
     conformance_level: int = 62
     # What DECSCL's lower levels take away; None: nothing, and it selects any level.
@@ -1054,9 +1056,21 @@ VT420 = Model(
     soft_fonts=VT420_FONTS,
 )
 
+VT510_DA1 = "\033[?64;1;2;7;8;9;15;18;21;44;45;46c"
+
 VT510 = Model(
     name="vt510",
-    da1_response="\033[?64;1;2;7;8;9;15;18;21;44;45;46c",
+    da1_response=VT510_DA1,
+    # DECTID's (VT510 RM), the North American terminal's.
+    terminal_ids={
+        0: "\033[?1;2c",  # VT100
+        1: "\033[?1;0c",  # VT101
+        2: "\033[?6c",  # VT102
+        5: "\033[?62;1;2;7;8c",  # VT220
+        7: "\033[?63;1;2;7;8c",  # VT320
+        9: "\033[?64;1;2;7;8;9;15;18;21c",  # VT420
+        10: VT510_DA1,
+    },
     da2_response="\033[>61;10;0c",
     da3_response=None,
     conformance_level=64,

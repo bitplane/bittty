@@ -193,6 +193,8 @@ CSI_CONTROLS = {
     ("#", "{"): ("XTPUSHSGR", listed),  # push SGR attributes
     ("#", "|"): ("XTREPORTSGR", listed),  # report the rendition common to a rectangle
     ("#", "}"): ("XTPOPSGR", listed),  # pop SGR attributes
+    # --- , intermediate ---
+    (",", "q"): ("DECTID", lambda params: (param(params, 0),)),  # Select Terminal ID; missing selects none
     # --- $ intermediate ---
     ("$", "p"): ("DECRQM_ANSI", lambda params: (param(params, 0, 0), False)),  # Request ANSI Mode
     ("?$", "p"): ("DECRQM", lambda params: (param(params, 0, 0), True)),  # Request DEC Private Mode

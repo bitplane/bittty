@@ -322,6 +322,7 @@ class Board:
         self.console.reset(hard=hard)
         self.notifications.reset(hard=hard)
         self.termprops.reset(hard=hard)
+        self.query.reset(hard=hard)
         self.charset.reset()
         self.fonts.reset(hard=hard)
         if hard:
