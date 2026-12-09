@@ -86,11 +86,29 @@ class HostPort:
         self._pump_token: object | None = None
         self.line: SerialLine | None = None  # the host line's settings, on a terminal that has them
         self.tap: LineTap = _NoTap()
+        self._string_end: str | bytes | None = None  # the end of a string left open on the line
+
+    @property
+    def string_open(self) -> bool:
+        return self._string_end is not None
+
+    def transmit_open(self, *parts: str | bytes, end: str | bytes) -> None:
+        """Send the parts and leave the string they are in open: anything else sent ends it first
+        with end. The VT510's key position reports stay open between keystrokes (DECEKBD)."""
+        self._send(parts)
+        self._string_end = end
+
+    def close_string(self) -> None:
+        """End the string left open, if there is one."""
+        end, self._string_end = self._string_end, None
+        if end is not None:
+            self._send((end,))
 
     def attach(self, connection: Connection) -> None:
         """Plug a cable in to transmit on, retiring the last one, and offer it the line's settings."""
         self.disconnect()
         self.connection = connection
+        self._string_end = None
         self._offer_line()
 
     def configure(self, line: SerialLine) -> None:
@@ -190,24 +208,41 @@ class HostPort:
         """Write data to the attached connection."""
         if self.connection is None:
             return None
+        self.close_string()
         self.tap.sent(data)
         result = self.connection.write(data)
         if flush:
             self.connection.flush()
         return result
 
+    def _send(self, parts: tuple[str | bytes, ...]) -> None:
+        """The parts as they are, with no string to end first."""
+        if self.connection is None:
+            return
+        data = "".join(parts) if all(isinstance(part, str) for part in parts) else _as_bytes(parts)
+        self.tap.sent(data)
+        if isinstance(data, str):
+            self.connection.write(data)
+        else:
+            self.connection.write_bytes(data)
+
     def transmit(self, *parts: str | bytes, flush: bool = False):
         """Send the parts as one write: text, unless a part is already bytes on the wire's terms."""
         if all(isinstance(part, str) for part in parts):
             return self.write("".join(parts), flush=flush)
-        return self.write_bytes(b"".join(part if isinstance(part, bytes) else part.encode() for part in parts), flush)
+        return self.write_bytes(_as_bytes(parts), flush)
 
     def write_bytes(self, data: bytes, flush: bool = False):
         """Write protocol bytes without passing them through UTF-8 encoding."""
         if self.connection is None:
             return None
+        self.close_string()
         self.tap.sent(data)
         result = self.connection.write_bytes(data)
         if flush:
             self.connection.flush()
         return result
+
+
+def _as_bytes(parts: tuple[str | bytes, ...]) -> bytes:
+    return b"".join(part if isinstance(part, bytes) else part.encode() for part in parts)

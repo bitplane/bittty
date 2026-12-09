@@ -198,6 +198,7 @@ CSI_CONTROLS = {
     ("+", "p"): ("DECSR", lambda params: (param(params, 0),)),  # Secure Reset; with Pr, confirmed
     # --- , intermediate ---
     (",", "q"): ("DECTID", lambda params: (param(params, 0),)),  # Select Terminal ID; missing selects none
+    ("+", "r"): ("DECSMKR", listed),  # Select Modifier Key Reporting
     (",", "u"): ("DECRQKT", ps),  # Key Type Inquiry
     (",", "w"): ("DECRQKD", pair),  # Request Key Definition
     # --- $ intermediate ---

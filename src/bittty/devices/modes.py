@@ -585,7 +585,13 @@ DECXRLM = ModeSpec(
 DECSDM = ModeSpec(
     80, "DEC", "DECSDM - Sixel Display Mode (set: images at the top left, and no scrolling)", "sixel_display"
 )
-DECKPM = ModeSpec(81, "DEC", "DECKPM - Key Position Mode")
+DECKPM = ModeSpec(
+    81,
+    "DEC",
+    "DECKPM - Key Position Mode (set: keys send their positions, DECEKBD)",
+    "key_position",
+    apply_fn=lambda device, on: device.board.keyboard.end_position_report(),
+)
 WY_52_LINE = ModeSpec(83, "WY-370", "52 line")
 WY_ENAT = ModeSpec(84, "WY-370", "Erasable/nonerasable WYENAT Off attribute select")
 WY_REPLACEMENT_COLOR = ModeSpec(85, "WY-370", "Replacement character color")
@@ -909,6 +915,7 @@ class ModeDevice(Device):
             self.left_right_margin_mode = False  # DEC STD 070
             self.cursor_visible = True
             self.keyboard_locked = False
+            self.key_position = False  # character codes (VT510 table 5-9)
         if reconcile:
             self.reconcile_all()
 
