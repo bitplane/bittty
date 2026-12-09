@@ -137,3 +137,31 @@ def test_the_vt510_resets_hard_on_a_change_of_level():
     """ "When you change the conformance level, the terminal performs a hard reset (RIS)" (VT510 RM)."""
     assert _screen(VT510, f'abc{E}[61"p') == ""
     assert _screen(VT340, f'abc{E}[61"p') == "abc"  # DECSTR, which leaves the screen
+
+
+# ä and £, the multinational set's 0xE4 and 0xA3; CSI 1 m as the one-character CSI; IND as C1;
+# then a character past the 8-bit code table.
+EIGHT_BIT = "ä£\u009b1mX\u0084Y一"
+
+
+@pytest.mark.parametrize(
+    ("model", "level", "line"),
+    [
+        (VT220, "62", "ä£X"),  # bold, and IND takes Y to the next line
+        (VT220, "61", "d#mXY一"),  # ESC 1 is nothing, and so is EOT
+        (VT340, "63", "ä£X"),
+        (VT340, "61", "d#mXY一"),
+        (VT420, "61", "ä£X"),  # its guide and the VT510 RM don't say
+        (VT510, "61", "ä£X"),
+        (XTERM, "61", "ä£X"),  # nor does xterm
+    ],
+)
+def test_vt100_mode_sets_the_8th_bit_of_received_characters_to_zero(model, level, line):
+    """VT220 RM table 4-3 and EK-VT3XX-TP-002, level 1: "The terminal sets the eighth bit of all
+    received characters to 0." bittty's host sends UTF-8, so the characters are code points; those
+    above U+00FF are none of DEC's and stay."""
+    assert _screen(model, f'{E}[{level};1"p{EIGHT_BIT}') == line
+
+
+def test_the_8th_bit_comes_back_with_the_next_character_after_vt100_mode():
+    assert _screen(VT340, f'{E}[61"p\u00e4{E}[63;1"p\u00e4') == "dä"

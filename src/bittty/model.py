@@ -587,6 +587,7 @@ VT220_LEVELS = OperatingLevels(  # VT220 RM ch. 4: "(VT200 mode only)", and no G
     steps=(61, 62),
     controls=_at(62, "ICH", "ECH", "DECSED", "DECSEL", "DECSCA", "SCS_G2", "SCS_G3", *_VT100_MODE_LOCKING_SHIFTS),
     charsets=_at(62, *_BEYOND_VT100_MODE),
+    features=_at(62, "EIGHT_BIT_CHARACTERS"),  # table 4-3: "The 8th bit of all received characters is set to zero"
 )
 VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Functions Ignored in Level 1"
     steps=(61, 63),
@@ -596,6 +597,7 @@ VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Function
     | _at(63, "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
     charsets=_at(63, *_BEYOND_VT100_MODE),
     renditions=_at(63, 22, 24, 25, 27, 28),  # table 7-1
+    features=_at(63, "EIGHT_BIT_CHARACTERS"),  # "sets the eighth bit of all received characters to 0"
 )
 VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only"
     steps=(61, 64),

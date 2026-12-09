@@ -178,6 +178,7 @@ class Board:
         self.conformance_level = level
         if self.model.levels is not None:
             self.modes.select_level(level)
+            self.parser.seven_bit = not self.has_feature("EIGHT_BIT_CHARACTERS")
             self.registry.clear()  # the parser holds this dict
             self.registry.update(self._build_registry())
             self.parser.forget_dispatch()

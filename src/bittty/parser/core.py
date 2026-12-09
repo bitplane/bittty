@@ -195,6 +195,8 @@ _VT52_OPS = {
 }
 
 PAIRED = {"osc", "dcs", "apc", "pm", "sos", "csi"}
+# VT100 mode on DEC's terminals: each character of the 8-bit code table loses its 8th bit.
+_SEVEN_BITS = {code: code & 0x7F for code in range(0x80, 0x100)}
 
 # One shared frozen Operation per C0 control (a scroll flood is mostly CR/LF).
 _BEL_OP = Operation("C0_BEL", raw="\x07")
@@ -299,6 +301,7 @@ class Parser:
         self._vt52 = False
         self._tek: Callable[[str, int], int | None] | None = None
         self._switched = False
+        self._sent: str | None = None  # under seven_bit, the buffer as it was sent
 
     @property
     def ground(self) -> re.Pattern:
@@ -332,6 +335,25 @@ class Parser:
         self._tek = reader
         self._switched = True
 
+    @property
+    def seven_bit(self) -> bool:
+        """VT100 mode on a DEC terminal: the 8th bit of each character received, U+0080 to U+00FF,
+        is zero. A change takes over from the next character, which is read as it was sent."""
+        return self._sent is not None
+
+    @seven_bit.setter
+    def seven_bit(self, on: bool) -> None:
+        if on == self.seven_bit:
+            return
+        pos = self.pos
+        if on:
+            self._sent = self.buffer
+            self.buffer = self.buffer[:pos] + self.buffer[pos:].translate(_SEVEN_BITS)
+        else:
+            self.buffer = self.buffer[:pos] + self._sent[pos:]
+            self._sent = None
+        self._switched = True
+
     # ---- internal helpers ----
     def _set_seq_bounds(self, start: int) -> None:
         """Begin a paired sequence at start; the scan for its end begins after the introducer."""
@@ -355,6 +377,9 @@ class Parser:
             self._feed(chunk)
 
     def _feed(self, chunk: str) -> None:
+        if self._sent is not None:
+            self._sent += chunk
+            chunk = chunk.translate(_SEVEN_BITS)
         self.buffer += chunk
 
         handle = self._handle
@@ -443,6 +468,8 @@ class Parser:
                     control = m.group()
                     self.dispatch("bel" if control == "\x07" else "ctrl", control)
                     self.buffer = self.buffer[: m.start()] + self.buffer[end:]
+                    if self._sent is not None:
+                        self._sent = self._sent[: m.start()] + self._sent[end:]
                     self._scan_from = m.start()
                     continue
                 if m.lastgroup in ("cancel", "esc"):
@@ -583,6 +610,8 @@ class Parser:
         if self.pos > 0:
             delta = self.pos
             self.buffer = self.buffer[self.pos :]
+            if self._sent is not None:
+                self._sent = self._sent[self.pos :]
             self.pos = 0
             # if we were mid-sequence, keep bounds consistent after compaction
             if self.mode is not None:
