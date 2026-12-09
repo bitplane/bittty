@@ -1,6 +1,8 @@
 """Media Copy (MC): the printer device and the cable plugged into its port."""
 
-from bittty import VT220, Board, MemoryConnection, MemoryPrinter, PrinterStatus
+import pytest
+
+from bittty import VT220, VT420, VT510, Board, MemoryConnection, MemoryPrinter, PrinterStatus
 
 
 def _term(width=6, height=3):
@@ -272,3 +274,26 @@ def test_vt100_mode_sets_the_8th_bit_of_controller_data_to_zero():
         board.feed_host_data(bytes((byte,)))
     assert bytes(printer.data) == b"d\x1b4i" + "\u4e00".encode()
     assert board.capture_text() == "B"
+
+
+@pytest.mark.parametrize(
+    ("model", "level", "busy", "assigned"),
+    [
+        (VT510, "64", "18", "19"),
+        (VT510, "61", "11", "13"),  # not ready, and no printer
+        (VT420, "61", "18", "19"),  # its guide doesn't say
+    ],
+)
+def test_what_vt100_mode_says_of_a_printer_the_other_session_has(model, level, busy, assigned):
+    """VT510 RM, DSR-PP: for printer busy "In VT Level 1, the terminal sends the printer not ready
+    sequence", and for printer assigned to the other session "In VT100 mode, the terminal sends the
+    no printer sequence"."""
+    replies = []
+    for status in (PrinterStatus.BUSY, PrinterStatus.ASSIGNED):
+        board = Board(width=20, height=3, model=model)
+        host = MemoryConnection()
+        board.host.attach(host)
+        board.printer.attach(MemoryPrinter(status=status))
+        board.feed_host_data(f'\x1b[{level};1"p\x1b[?15n'.encode())
+        replies.append(host.text)
+    assert replies == [f"\x1b[?{busy}n", f"\x1b[?{assigned}n"]

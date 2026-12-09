@@ -41,6 +41,8 @@ def _seven_bits(data: bytes) -> bytes:
 
 
 _FLOW_CONTROL_DELETE = b"\x00\x11\x13"
+# VT510 RM, DSR-PP: in VT100 mode, a printer busy is not ready, and one the other session has is none.
+_VT100_MODE_STATUS = {PrinterStatus.BUSY: PrinterStatus.NOT_READY, PrinterStatus.ASSIGNED: PrinterStatus.OFFLINE}
 
 
 def _first_pattern(data, patterns):
@@ -190,7 +192,10 @@ class PrinterDevice(Device):
     def report_status(self, operation: Operation) -> None:
         if not self.capabilities.media_copy:
             return
-        self.board.reply(f"\x1b[?{int(self.status)}n")
+        status = self.status
+        if not self.board.has_feature("SESSION_PRINTER_STATUS"):
+            status = _VT100_MODE_STATUS.get(status, status)
+        self.board.reply(f"\x1b[?{int(status)}n")
 
     def configure(self, **changes) -> None:
         if not self.capabilities.configuration:
