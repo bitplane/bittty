@@ -39,6 +39,7 @@ def _run(sequence, model=VT510):
         (RTL + "\x1b[1;5Hab\x1b[2Cc\x1b[3Dd", ["d  bc", "", ""], (1, 1)),  # CUF and CUB as ever
         ("abcdef\x1b[1;2H" + RTL + "\x1b[P\x1b[@\x1b[K", ["a", "", ""], (1, 2)),  # editing as ever
         (RTL + "\x1b[1;5Hab\x1b[?34lcd\r", ["  cda", "", ""], (1, 1)),  # reset: left to right again
+        (RTL + "\x1b[!p\x1b[1;2Hab", [" ab", "", ""], (1, 4)),  # DECSTR resets it too (table 5-9)
         (RTL + "\x1b[1;6H中a", ["   a中", "", ""], (1, 3)),  # a wide character takes two columns
         ("\x1b[?69h\x1b[4;9s" + RTL + "\x1b[1;5Habc", ["   ba", "        c", ""], (2, 8)),  # margins
     ],

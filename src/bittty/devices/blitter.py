@@ -1120,10 +1120,11 @@ class Blitter(Device):
         self.reset_grapheme_state()
         self.set_scroll_region(0, self.rows - 1)
         self.left_margin, self.right_margin = 0, self.width - 1  # a pending wrap survives DECSTR
+        if self.right_to_left:  # DECSTR too, "regardless of NVR setting" (VT510 table 5-9)
+            self.set_right_to_left(False)
         if not hard:
             return
         self.restore_width_policy()
-        self.set_right_to_left(False)
         self.in_alt_screen = False
         self.page = self.shown_page = 0
         self.current_page = self.primary_page
