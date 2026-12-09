@@ -57,6 +57,12 @@ DEC_SCREEN_LINES = "dec.screen-lines"  # DECSNLS: the host sets the lines per sc
 VT100_LINE_REPORT = "dec.line-report"  # DECREQTPARM: the VT100's report of its line settings
 DEC_HOST_LINE = "dec.host-line"  # the host line's settings: DECSCS, DECSFC, DECSPP, DECSCP and DECSTRL
 XTERM_PASTE = "xterm.paste"  # pastes go with newlines as CR and disallowed controls as spaces
+# DECTST, the confidence tests: the VT100's and VT102's ESC [ 2 ; Ps y, Ps a sum of weights, and from
+# the VT220 on CSI 4 ; Ps ; ... y, each Ps a test.
+VT100_CONFIDENCE_TEST = "dec.vt100-confidence-test"
+DEC_CONFIDENCE_TEST = "dec.confidence-test"
+DEC_SECURE_RESET = "dec.secure-reset"  # DECSR and its DECSRC confirmation (VT420)
+DEC_ANSWERBACK = "dec.answerback"  # DECLANS: the host loads the answerback message (VT510)
 DEC_UPSS = "dec.upss"  # DECAUPSS: the host assigns the user-preferred supplemental set
 XTERM_EXTRAS = "xterm.extras"  # title modes, pointer mode, XTREPORTSGR, and HP's memory lock
 SD_CARET = "ecma.sd-caret"  # CSI Pn ^ as SD, the final ECMA-48's fifth edition misprinted, which xterm and screen keep
@@ -165,6 +171,10 @@ CONTROLS: dict[str, frozenset[str]] = {
     DEC_G2_G3: frozenset({"SCS_G2", "SCS_G3", "LS2", "LS3"}),
     DEC_GR_SHIFTS: frozenset({"LS1R", "LS2R", "LS3R"}),
     DEC_SOFT_RESET: frozenset({"DECSTR"}),
+    VT100_CONFIDENCE_TEST: frozenset({"DECTST"}),
+    DEC_CONFIDENCE_TEST: frozenset({"DECTST"}),
+    DEC_SECURE_RESET: frozenset({"DECSR"}),
+    DEC_ANSWERBACK: frozenset({"DECLANS"}),
     DEC_CONFORMANCE: frozenset({"DECSCL", "S7C1T", "S8C1T"}),
     DEC_PROTECTION: frozenset({"DECSCA"}),
     DEC_SELECTIVE_ERASE: frozenset({"DECSED", "DECSEL"}),
@@ -202,16 +212,18 @@ CONTROLS: dict[str, frozenset[str]] = {
 }
 
 # The DEC generations, each with its predecessor's.
-VT100_CONTROLS = frozenset({DEC_DOUBLE_SIZE})
+VT100_CONTROLS = frozenset({DEC_DOUBLE_SIZE, VT100_CONFIDENCE_TEST})
 VT102_CONTROLS = VT100_CONTROLS | {DEC_LINE_EDITING, DEC_SINGLE_SHIFTS}
-VT220_CONTROLS = VT102_CONTROLS | {DEC_CHARACTER_EDITING, DEC_G2_G3, DEC_GR_SHIFTS, DEC_SOFT_RESET, DEC_CONFORMANCE}
-VT220_CONTROLS |= {DEC_PROTECTION, DEC_SELECTIVE_ERASE}
+VT220_CONTROLS = VT102_CONTROLS - {VT100_CONFIDENCE_TEST} | {DEC_CONFIDENCE_TEST, DEC_CHARACTER_EDITING, DEC_G2_G3}
+VT220_CONTROLS |= {DEC_GR_SHIFTS, DEC_SOFT_RESET, DEC_CONFORMANCE, DEC_PROTECTION, DEC_SELECTIVE_ERASE}
 VT320_CONTROLS = VT220_CONTROLS | {DEC_ANSI_LEVELS, DEC_MODE_REPORTS, DEC_SETTING_REPORTS, DEC_PRESENTATION_STATE}
 VT320_CONTROLS |= {DEC_PAGE_WIDTH}
 VT420_CONTROLS = VT320_CONTROLS | {ECMA_SCROLL, DEC_RECTANGLES, DEC_RECTANGLE_ATTRIBUTES, DEC_CHECKSUM, DEC_COLUMNS}
+VT420_CONTROLS |= {DEC_SECURE_RESET}
 VT510_CONTROLS = VT420_CONTROLS | {ECMA_CURSOR, ECMA_RELATIVE, ECMA_TABS, DEC_TAB_EVERY_8, DEC_CURSOR_STYLE}
 # xterm 407 at its default VT420 level (charproc.c's parse tables, misc.c's do_osc).
-XTERM_CONTROLS = (VT420_CONTROLS - {DEC_CHECKSUM}) | {ECMA_CURSOR, ECMA_RELATIVE, ECMA_TABS, ECMA_SHIFT}
+XTERM_CONTROLS = VT420_CONTROLS - {DEC_CHECKSUM, DEC_CONFIDENCE_TEST, DEC_SECURE_RESET}
+XTERM_CONTROLS |= {ECMA_CURSOR, ECMA_RELATIVE, ECMA_TABS, ECMA_SHIFT}
 XTERM_CONTROLS |= {ECMA_REPEAT, ECMA_PROTECTION, DEC_CURSOR_STYLE, XTERM_SAVE_MODES, XTERM_SGR_STACK}
 XTERM_CONTROLS |= {XTERM_COLOUR_STACK, XTERM_MODIFY_OTHER_KEYS, XTERM_TITLES, XTERM_COLOUR_TABLE}
 XTERM_CONTROLS |= {XTERM_SPECIAL_COLOURS, XTERM_POINTER_SHAPE, XTERM_FONT}

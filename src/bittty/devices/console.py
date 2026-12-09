@@ -10,11 +10,13 @@ off the display port when it arms its timers.
 from __future__ import annotations
 
 import base64
+import re
 from typing import TYPE_CHECKING
 
 from .. import constants
 from ..options import (
     URXVT_CONTROLS,
+    DEC_ANSWERBACK,
     DEC_SCREEN_LINES,
     FOOT_WINDOW,
     KITTY_POINTER_SHAPES,
@@ -141,6 +143,7 @@ class ConsoleDevice(Device):
         self.margin_bell_columns = margin_bell_columns
         self._margin_bell_latch: tuple[int, int] | None = None
         self._answerback: str = board.model.answerback
+        self._saved_answerback = self._answerback  # Set-Up's, which RIS recalls
         self._answerback_concealed = False
         self.handlers = {
             "C0_BEL": lambda op: self.bell(),
@@ -173,6 +176,8 @@ class ConsoleDevice(Device):
             self.handlers["LINUX_SETTERM"] = self.handle_setterm
         if DEC_SCREEN_LINES in board.model.provides:
             self.handlers["DECSNLS"] = self.set_screen_lines
+        if DEC_ANSWERBACK in board.model.provides:
+            self.handlers["DECLANS"] = self.load_answerback
         if FOOT_WINDOW in board.model.provides:
             self.handlers["OSC_APP_ID"] = self.set_app_id
             self.handlers["OSC_FLASH"] = lambda op: board.present(WindowRequest("flash"))
@@ -246,8 +251,16 @@ class ConsoleDevice(Device):
     def answerback(self, value: str) -> None:
         if not isinstance(value, str):
             raise TypeError("answerback must be a string")
-        self._answerback = value
+        self._answerback = self._saved_answerback = value
         self._answerback_concealed = False
+
+    def load_answerback(self, operation: Operation) -> None:
+        """DECLANS — the host loads a message of up to 30 characters, as hex pairs (VT510 RM). Any
+        encoding but 1 is ignored, and so is a message that is not one."""
+        encoding, data = operation.args
+        if encoding == 1 and re.fullmatch(r"(?:[0-9A-Fa-f]{2}){0,30}", data):
+            self._answerback = bytes.fromhex(data).decode("latin-1")
+            self._answerback_concealed = False
 
     @property
     def answerback_concealed(self) -> bool:
@@ -317,6 +330,7 @@ class ConsoleDevice(Device):
         sets setterm's bell back (vt.c, reset_terminal)."""
         if hard:
             self.bell_hz, self.bell_ms = _BELL_HZ, _BELL_MS
+            self._answerback = self._saved_answerback
         for stack in self._pointers:
             stack.clear()
         self.show_pointer()

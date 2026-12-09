@@ -139,6 +139,7 @@ CSI_CONTROLS = {
     ("", "t"): ("XTWINOPS", listed),  # xterm window manipulation and reports
     ("", "u"): ("RESTORE", none),  # Restore Cursor (SCORC)
     ("", "x"): ("DECREQTPARM", ps),  # Request Terminal Parameters (VT100)
+    ("", "y"): ("DECTST", listed),  # Invoke Confidence Test
     ("", "]"): ("LINUX_SETTERM", listed),  # linux console setterm hardware directives
     ("", "^"): ("SD_MISPRINT", count),  # SD as ECMA-48's fifth edition misprinted it; xterm keeps it
     # --- DEC private (?) ---
@@ -193,6 +194,8 @@ CSI_CONTROLS = {
     ("#", "{"): ("XTPUSHSGR", listed),  # push SGR attributes
     ("#", "|"): ("XTREPORTSGR", listed),  # report the rendition common to a rectangle
     ("#", "}"): ("XTPOPSGR", listed),  # pop SGR attributes
+    # --- + intermediate ---
+    ("+", "p"): ("DECSR", lambda params: (param(params, 0),)),  # Secure Reset; with Pr, confirmed
     # --- , intermediate ---
     (",", "q"): ("DECTID", lambda params: (param(params, 0),)),  # Select Terminal ID; missing selects none
     # --- $ intermediate ---

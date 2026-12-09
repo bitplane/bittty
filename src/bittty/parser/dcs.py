@@ -56,6 +56,9 @@ def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
     match = re.fullmatch(r"([01])!u([ -/]?[0-~])", string_buffer)
     if match is not None:  # DECAUPSS - Assign User-Preferred Supplemental Set
         return Operation("DECAUPSS", (int(match[1]), match[2]), raw)
+    match = re.fullmatch(r"([0-9]*)v(.*)", string_buffer, re.DOTALL)
+    if match is not None:  # DECLANS - Load Answerback Message
+        return Operation("DECLANS", (int(match[1] or 0), match[2]), raw)
     match = _DECDLD.fullmatch(string_buffer)
     if match is not None:  # DECDLD - Dynamically Redefinable Character Set
         return Operation("DECDLD", (_numbers(match[1]), match[2]), raw)

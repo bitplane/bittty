@@ -14,7 +14,9 @@ from ..operations import Operation, param
 from ..marks import Mark
 from ..options import (
     DEC_CHARACTER_EDITING,
+    DEC_CONFIDENCE_TEST,
     DEC_LINE_EDITING,
+    DEC_SECURE_RESET,
     DEC_STATUS_LINE,
     FRESH_LINE,
     KITTY_SCROLLBACK,
@@ -23,6 +25,7 @@ from ..options import (
     SCREEN_CONTROLS,
     SD_CARET,
     URXVT_CONTROLS,
+    VT100_CONFIDENCE_TEST,
     XTERM_EXTRAS,
 )
 from ..present import MarkPlaced, RowsScrolledOff, ScrollbackCleared, StatusLineChanged
@@ -147,6 +150,12 @@ class Blitter(Device):
             "DECDWL": lambda op: self.set_line_attribute(constants.LINE_DOUBLE_WIDTH),
             "DECSWL": lambda op: self.set_line_attribute(constants.LINE_SINGLE),
         }
+        if VT100_CONFIDENCE_TEST in board.model.provides:
+            self.handlers["DECTST"] = self.vt100_confidence_test
+        if DEC_CONFIDENCE_TEST in board.model.provides:
+            self.handlers["DECTST"] = self.confidence_test
+        if DEC_SECURE_RESET in board.model.provides:
+            self.handlers["DECSR"] = self.secure_reset
         if DEC_LINE_EDITING in board.model.provides:
             self.handlers["IL"] = lambda op: self.insert_lines(op.args[0])
             self.handlers["DL"] = lambda op: self.delete_lines(op.args[0])
@@ -1114,6 +1123,28 @@ class Blitter(Device):
         left = param(params, 0)
         right = param(params, 1)
         self.set_left_right_margins(left, right)
+
+    def secure_reset(self, operation: Operation) -> None:
+        """DECSR — the power-up state, as RIS, and with a number, DECSRC to confirm it (VT510 RM)."""
+        self.board.reset(hard=True)
+        number = operation.args[0]
+        if number is not None:
+            self.board.reply(f"\033[{number}*q")
+
+    def vt100_confidence_test(self, operation: Operation) -> None:
+        """DECTST, ESC [ 2 ; Ps y: Ps sums the tests' weights. The power-up self-test (1) resets the
+        terminal, and so does Ps 0, which runs none. The loopback tests (2, 4, 16) need connectors."""
+        params = operation.args[0]
+        tests = param(params, 1, 0)
+        if param(params, 0) == 2 and (tests == 0 or tests & 1):
+            self.board.reset(hard=True)
+
+    def confidence_test(self, operation: Operation) -> None:
+        """DECTST, CSI 4 ; Ps ; ... y: each Ps a test. The power-up self-test (1, and 0, all of them)
+        resets the terminal; the loopback tests need connectors."""
+        params = operation.args[0]
+        if param(params, 0) == 4 and {0, 1} & set(params[1:]):
+            self.board.reset(hard=True)
 
     def reset(self, hard: bool = True) -> None:
         """Restore the full scroll region; a hard reset also clears both pages to primary."""

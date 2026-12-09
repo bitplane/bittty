@@ -3,7 +3,7 @@
 import pytest
 
 from bittty import Board, KeyEvent, MemoryConnection
-from bittty.model import VT220, VT510
+from bittty.model import VT220, VT510, XTERM
 from bittty.present import Bell
 from tests.unit.helpers import Recorder
 
@@ -30,6 +30,45 @@ def test_enq_sends_nothing_when_unset():
 
     parser.feed("\x05")  # ENQ with the default empty answerback
     assert transport.data == []
+
+
+def _answerback(model, data, answerback=""):
+    board = Board(width=10, height=3, model=model)
+    board.console.answerback = answerback  # Set-Up's, saved
+    wire = MemoryConnection()
+    board.host.attach(wire)
+    board.feed_host_data(data.encode())
+    return "".join(wire.data)
+
+
+@pytest.mark.parametrize(
+    ("declans", "sent"),
+    [
+        ("\x1bP1v626974747479\x1b\\", "bittty"),  # hex pairs
+        ("\x1bP1v4f6B\x1b\\", "Ok"),  # either case
+        ("\x1bP1v\x1b\\", ""),  # no message at all
+        ("\x1bP1v" + "41" * 30 + "\x1b\\", "A" * 30),  # 30 characters at most
+        ("\x1bP1v" + "41" * 31 + "\x1b\\", "saved"),  # more is ignored
+        ("\x1bP2v41\x1b\\", "saved"),  # "ignored if any number other than 1 is specified"
+        ("\x1bPv41\x1b\\", "saved"),
+        ("\x1bP1v4\x1b\\", "saved"),  # not hex pairs
+        ("\x1bP1v4G\x1b\\", "saved"),
+    ],
+)
+def test_declans_loads_the_answerback_message(declans, sent):
+    """DCS 1 v D...D ST (VT510 RM): from 0 to 30 characters, as hex pairs."""
+    assert _answerback(VT510, declans + "\x05", "saved") == sent
+
+
+def test_ris_recalls_the_saved_answerback_and_decstr_keeps_the_loaded_one():
+    """RIS "replaces all set-up features with their saved settings"."""
+    loaded = "\x1bP1v4F4B\x1b\\"
+    assert _answerback(VT510, loaded + "\x1b[!p\x05\x1bc\x05", "saved") == "OKsaved"
+
+
+@pytest.mark.parametrize("model", [VT220, XTERM])
+def test_terminals_without_declans_keep_their_answerback(model):
+    assert _answerback(model, "\x1bP1v4F4B\x1b\\\x05", "saved") == "saved"
 
 
 def test_scroll_left_pans_data_left():

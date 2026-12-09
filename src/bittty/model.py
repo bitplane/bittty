@@ -203,6 +203,9 @@ from .keyboard.keymap import (
 from .options import (
     CONEMU_PROGRESS,
     DEC_CHECKSUM,
+    DEC_ANSWERBACK,
+    DEC_CONFIDENCE_TEST,
+    DEC_SECURE_RESET,
     DEC_COLUMNS,
     DEC_COMM_REPORTS,
     DEC_CURSOR_STYLE,
@@ -852,6 +855,9 @@ BITTTY = Model(
     | frozenset(
         {
             DEC_CHECKSUM,
+            DEC_CONFIDENCE_TEST,
+            DEC_SECURE_RESET,
+            DEC_ANSWERBACK,
             ECMA_BACKWARD,
             ECMA_TAB_CONTROL,
             DEC_TAB_EVERY_8,
@@ -1085,6 +1091,7 @@ VT510 = Model(
     control_capabilities=VT510_CONTROLS
     | frozenset(
         {
+            DEC_ANSWERBACK,
             DEC_KEYBOARD_LEDS,
             DEC_USER_KEYS,
             DEC_STATUS_LINE,
