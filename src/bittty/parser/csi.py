@@ -198,6 +198,8 @@ CSI_CONTROLS = {
     ("+", "p"): ("DECSR", lambda params: (param(params, 0),)),  # Secure Reset; with Pr, confirmed
     # --- , intermediate ---
     (",", "q"): ("DECTID", lambda params: (param(params, 0),)),  # Select Terminal ID; missing selects none
+    (",", "u"): ("DECRQKT", ps),  # Key Type Inquiry
+    (",", "w"): ("DECRQKD", pair),  # Request Key Definition
     # --- $ intermediate ---
     ("$", "p"): ("DECRQM_ANSI", lambda params: (param(params, 0, 0), False)),  # Request ANSI Mode
     ("?$", "p"): ("DECRQM", lambda params: (param(params, 0, 0), True)),  # Request DEC Private Mode

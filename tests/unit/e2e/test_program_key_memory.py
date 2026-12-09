@@ -40,14 +40,14 @@ def test_free_memory_report(sequence, reply):
 
 def test_locking_stops_definitions():
     board, wire = _run("\x1b[1+z" + UDK("17/41") + "\x1b[?25n")
-    assert board.keyboard.user_keys.keys == {}
+    assert board.keyboard.sends(KeyEvent("f6", KeyModifiers.SHIFT)) != b"A"
     assert wire.data == ["\x1b[?21n"]
 
 
 def test_no_action_does_nothing():
     board, _ = _run(UDK("17/41") + "\x1b[0+z\x1b[+z")
     board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
-    assert board.keyboard.user_keys.keys == {6: b"A"}
+    assert board.keyboard.sends(KeyEvent("f6", KeyModifiers.SHIFT)) == b"A"
 
 
 def test_bittty_shares_the_vt510s_key_actions():

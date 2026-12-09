@@ -48,7 +48,7 @@ def test_decudk_redefines_a_function_key():
     # DECUDK: define key 17 (F6) to send "HELLO"; St is the hex of the string.
     hexstr = "HELLO".encode("latin-1").hex().upper()
     parser.feed(f"\x1bP0;0|17/{hexstr}\x1b\\")
-    assert board.keyboard.user_keys.keys[6] == b"HELLO"
+    assert board.keyboard.sends(KeyEvent("f6", KeyModifiers.SHIFT)) == b"HELLO"
 
     board.display.input_key(
         KeyEvent("f6", KeyModifiers.SHIFT)

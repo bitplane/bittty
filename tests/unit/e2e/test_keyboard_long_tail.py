@@ -24,6 +24,13 @@ def define(board, body, params="0;1"):
     board.feed_host_data(f"\x1bP{params}|{body}\x1b\\".encode())
 
 
+def programmed(board):
+    """What each shifted F6-F20 sends where it no longer sends its default."""
+    plain = Board(model=board.model).keyboard
+    keys = {n: KeyEvent(f"f{n}", KeyModifiers.SHIFT) for n in range(6, 21)}
+    return {n: sent for n, key in keys.items() if (sent := board.keyboard.sends(key)) != plain.sends(key)}
+
+
 def test_udk_clear_merge_delete_and_shift():
     board, wire = driver()
     define(board, "17/4142;18/43")
@@ -31,11 +38,11 @@ def test_udk_clear_merge_delete_and_shift():
     board.display.input_key(KeyEvent("f6", KeyModifiers.SHIFT))
     assert wire.data == ["\x1b[17~", b"AB"]
     define(board, "17/44", "1;1")
-    assert board.keyboard.user_keys.keys == {6: b"D", 7: b"C"}
+    assert programmed(board) == {6: b"D", 7: b"C"}
     define(board, "17/", "1;1")
-    assert board.keyboard.user_keys.keys == {7: b"C"}
+    assert programmed(board) == {7: b"C"}
     define(board, "19/45")
-    assert board.keyboard.user_keys.keys == {8: b"E"}
+    assert programmed(board) == {8: b"E"}
 
 
 def test_udk_lock_status_operator_unlock_and_resets():
@@ -46,13 +53,13 @@ def test_udk_lock_status_operator_unlock_and_resets():
     assert wire.text == "\x1b[?20n\x1b[?21n"
     define(board, "17/42", "1;1")  # cannot unlock from DECUDK
     board.feed_host_data(b"\x1b[!p")
-    assert board.keyboard.user_keys.keys == {6: b"A"}
+    assert programmed(board) == {6: b"A"}
     assert board.keyboard.user_keys.locked
     board.keyboard.user_keys.locked = False
     define(board, "17/42")
-    assert board.keyboard.user_keys.keys == {6: b"B"}
+    assert programmed(board) == {6: b"B"}
     board.feed_host_data(b"\x1bc")
-    assert board.keyboard.user_keys.keys == {}
+    assert programmed(board) == {}
     assert not board.keyboard.user_keys.locked
 
 
@@ -70,9 +77,9 @@ def test_udk_bytes_and_keyboard_lock():
 def test_udk_capacity_is_sequential_and_released_by_deletion():
     board, _ = driver(VT220)
     define(board, "17/" + "41" * 250 + ";18/" + "42" * 7)
-    assert board.keyboard.user_keys.keys == {6: b"A" * 250}
+    assert programmed(board) == {6: b"A" * 250}
     define(board, "17/;18/" + "42" * 256, "1;1")
-    assert board.keyboard.user_keys.keys == {7: b"B" * 256}
+    assert programmed(board) == {7: b"B" * 256}
 
 
 def test_udk_fragmented_bytes_and_screen_switch():
@@ -88,12 +95,12 @@ def test_udk_fragmented_bytes_and_screen_switch():
         assert wire.data == [b"\xff\x00\x80"] * 2
 
 
-@pytest.mark.parametrize("params", ["2;1", "1;2", "1;1;1", "$q", "+1", "99"])
+@pytest.mark.parametrize("params", ["2;1", "1;2", "1;1;5", "$q", "+1", "99"])
 def test_invalid_udk_header_does_not_clear_or_lock(params):
     board, _ = driver()
     define(board, "17/41")
     define(board, "17/42", params)
-    assert board.keyboard.user_keys.keys == {6: b"A"}
+    assert programmed(board) == {6: b"A"}
     assert not board.keyboard.user_keys.locked
 
 
@@ -101,7 +108,7 @@ def test_udk_bad_entries_do_not_become_text_or_replace_valid_keys():
     board, _ = driver()
     define(board, "17/41")
     define(board, "17/GG;18/4;19/4 1;999/43;20/44", "1;1")
-    assert board.keyboard.user_keys.keys == {6: b"A", 9: b"D"}
+    assert programmed(board) == {6: b"A", 9: b"D"}
     assert board.capture_text() == ""
 
 
@@ -112,7 +119,9 @@ def test_udk_repertoire(model, supported):
     board, wire = driver(model)
     define(board, "17/41")
     board.feed_host_data(b"\x1b[?25n")
-    assert bool(board.keyboard.user_keys.keys) == supported
+    if model is XTERM:
+        board.feed_host_data(b"\x1b[?1061h")  # xterm sends them from its VT220 keyboard only
+    assert bool(programmed(board)) == supported
     assert wire.text == ("\x1b[?20n" if supported else "")
 
 

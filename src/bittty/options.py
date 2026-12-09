@@ -62,6 +62,7 @@ XTERM_PASTE = "xterm.paste"  # pastes go with newlines as CR and disallowed cont
 VT100_CONFIDENCE_TEST = "dec.vt100-confidence-test"
 DEC_CONFIDENCE_TEST = "dec.confidence-test"
 DEC_SECURE_RESET = "dec.secure-reset"  # DECSR and its DECSRC confirmation (VT420)
+DEC_KEY_PROGRAMMING = "dec.key-programming"  # DECPFK, DECPAK, DECCKD, DECRQKD, DECRQKT (VT510)
 DEC_ANSWERBACK = "dec.answerback"  # DECLANS: the host loads the answerback message (VT510)
 DEC_UPSS = "dec.upss"  # DECAUPSS: the host assigns the user-preferred supplemental set
 XTERM_EXTRAS = "xterm.extras"  # title modes, pointer mode, XTREPORTSGR, and HP's memory lock
@@ -175,6 +176,7 @@ CONTROLS: dict[str, frozenset[str]] = {
     DEC_CONFIDENCE_TEST: frozenset({"DECTST"}),
     DEC_SECURE_RESET: frozenset({"DECSR"}),
     DEC_ANSWERBACK: frozenset({"DECLANS"}),
+    DEC_KEY_PROGRAMMING: frozenset({"DECPFK", "DECPAK", "DECCKD", "DECRQKD", "DECRQKT"}),
     DEC_CONFORMANCE: frozenset({"DECSCL", "S7C1T", "S8C1T"}),
     DEC_PROTECTION: frozenset({"DECSCA"}),
     DEC_SELECTIVE_ERASE: frozenset({"DECSED", "DECSEL"}),

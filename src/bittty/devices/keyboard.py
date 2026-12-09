@@ -25,7 +25,16 @@ from ..keyboard.keys import (
 )
 from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KittyFlags, KittyStack, encode_key
 from ..keyboard.styles import STYLE_KEYMAPS, KeyboardStyle
-from ..keyboard.udk import UserKeys
+from ..keyboard.keystations import PC_STATIONS, SHIFTED, VT_STATIONS, is_graphic, modifier_number, modifiers_of
+from ..keyboard.udk import (
+    LOCAL,
+    LOCAL_FUNCTIONS,
+    SEQUENCE,
+    UDK_KEYS,
+    Definition,
+    GraphicDefinition,
+    UserKeys,
+)
 from ..keyboard.xterm import (
     CTRL_FKEYS,
     EDITING_KEYPAD,
@@ -40,6 +49,7 @@ from ..keyboard.xterm import (
 from ..operations import param
 from ..options import (
     DEC_KEY_MEMORY,
+    DEC_KEY_PROGRAMMING,
     DEC_KEYBOARD_DIALECT,
     DEC_KEYBOARD_LEDS,
     DEC_USER_KEYS,
@@ -96,6 +106,16 @@ def _beyond_ascii(parts: tuple[str | bytes, ...]) -> bool:
     return any(isinstance(part, str) and not part.isascii() for part in parts)
 
 
+def _definition(function: str, sequence: str | None, direction: str | None) -> Definition | None:
+    """DECPFK's and DECPAK's Function/UDS/Direction, or None if they are not one of Table 8-5's
+    local functions, or a sequence of 255 bytes at most with a direction from 0 to 2."""
+    function, direction = int(function), int(direction or 0)
+    sequence = bytes.fromhex(sequence or "")
+    if function not in LOCAL_FUNCTIONS or direction > 2 or len(sequence) > 255:
+        return None
+    return Definition(function, sequence if function == SEQUENCE else b"", direction)
+
+
 def _is_control(char: str) -> bool:
     code = ord(char)
     return code < 0x20 or 0x7F <= code <= 0x9F
@@ -140,7 +160,7 @@ class KeyboardDevice(Device):
         if self.programmable_leds:
             self.handlers["DECLL"] = self.load_programmable_leds
         if DEC_USER_KEYS in board.model.provides:
-            self.handlers["DECUDK"] = lambda op: self.user_keys.load(*op.args)
+            self.handlers["DECUDK"] = self.load_user_keys
             self.handlers["DSR_USER_KEYS"] = self.report_user_keys
         if self.leds_fitted:
             self.handlers["DECLL"] = self.load_leds
@@ -151,6 +171,12 @@ class KeyboardDevice(Device):
             self.handlers["DECRQPKFM"] = self.report_key_memory
         if DEC_KEYBOARD_DIALECT in board.model.provides:
             self.handlers["DECKBD"] = self.select_keyboard
+        if DEC_KEY_PROGRAMMING in board.model.provides:
+            self.handlers["DECPFK"] = self.program_function_keys
+            self.handlers["DECPAK"] = self.program_alphanumeric_keys
+            self.handlers["DECCKD"] = self.copy_key_defaults
+            self.handlers["DECRQKD"] = self.report_key_definition
+            self.handlers["DECRQKT"] = self.report_key_type
         if KITTY_KEYBOARD in board.model.provides:
             # A terminal that does not speak the protocol does not answer its
             # negotiation at all — real xterm never replies to CSI ? u.
@@ -177,6 +203,187 @@ class KeyboardDevice(Device):
         """DECRQPKFM — DECPKFMR: the programmable keys' memory, total and free, in bytes."""
         keys = self.user_keys
         self.board.reply(f"\x1b[{keys.capacity};{keys.free}+y")
+
+    # --- programmed keys: DECUDK, and the VT510's DECPFK, DECPAK and DECCKD --- #
+
+    @property
+    def stations(self) -> dict[int, str]:
+        """The keystation numbers of the keyboard's layout, the VT or the enhanced PC (DECKBD)."""
+        return PC_STATIONS if self.pc_layout else VT_STATIONS
+
+    def load_user_keys(self, operation: Operation) -> None:
+        """DECUDK. The VT220's defines shifted F6-F20. The VT510's defines F1-F20, unshifted (Ps3 1)
+        or shifted (0, 2 or none), and with Alt (3, 4) on the PC layout only, each with a direction."""
+        clear, lock, entries, modifier = operation.args
+        vt510 = DEC_KEY_PROGRAMMING in self.board.model.provides
+        if vt510:
+            modifier = {None: 2, 0: 2, 1: 1, 2: 2, 3: 3, 4: 4}.get(modifier)
+            if modifier is None or (modifier > 2 and not self.pc_layout):
+                return
+        elif modifier is not None:
+            return
+        definitions = []
+        for code, sequence, direction in entries:
+            key = UDK_KEYS.get(code)
+            if key is None or direction not in (None, 0, 1, 2):
+                continue
+            if not vt510 and (direction is not None or int(key[1:]) < 6):
+                continue
+            definitions.append((key, modifier or 2, Definition(SEQUENCE, sequence, direction or 0)))
+        self.user_keys.load(clear, lock, definitions)
+
+    def program_function_keys(self, operation: Operation) -> None:
+        """DECPFK — Key/Modifier/Function/UDS/Direction;... A malformed entry is left out."""
+        if self.user_keys.locked:
+            return
+        for entry in operation.args[0].split(";"):
+            match = re.fullmatch(r"([0-9]+)/([0-9]*)/([0-9]+)(?:/((?:[0-9A-Fa-f]{2})*)(?:/([0-9]*))?)?", entry)
+            if match is None:
+                continue
+            station, modifier, *action = match.groups()
+            key = self.stations.get(int(station))
+            definition = _definition(*action)
+            modifier = int(modifier or 0) or 1
+            if key is not None and not is_graphic(key) and definition is not None and modifier <= 8:
+                self.user_keys.define(key, modifier, definition)
+
+    def program_alphanumeric_keys(self, operation: Operation) -> None:
+        """DECPAK — Key/the seven states' codes/Alt's Function/UDS/Direction;..."""
+        if self.user_keys.locked:
+            return
+        for entry in operation.args[0].split(";"):
+            match = re.fullmatch(
+                r"([0-9]+)/((?:-?[0-9A-Fa-f]{2}|\.)*)(?:/([0-9]*)(?:/((?:[0-9A-Fa-f]{2})*)(?:/([0-9]*))?)?)?", entry
+            )
+            if match is None:
+                continue
+            station, codes, function, sequence, direction = match.groups()
+            key = self.stations.get(int(station))
+            codes = [code.upper() for code in re.findall(r"-?[0-9A-Fa-f]{2}|\.", codes)]
+            alt = _definition(function, sequence, direction) if function else None
+            if key is None or not is_graphic(key) or len(codes) > 7 or (function and alt is None):
+                continue
+            self.user_keys.define_graphic(key, GraphicDefinition((*codes, *"." * (7 - len(codes))), alt))
+
+    def copy_key_defaults(self, operation: Operation) -> None:
+        """DECCKD — Source/Destination;... : the destination does what the source does by default."""
+        if self.user_keys.locked:
+            return
+        for entry in operation.args[0].split(";"):
+            match = re.fullmatch(r"([0-9]+)/([0-9]+)", entry)
+            if match is not None:
+                source, destination = (self.stations.get(int(station)) for station in match.groups())
+                if source is not None and destination is not None:
+                    self.user_keys.copy_default(source, destination)
+
+    def report_key_type(self, operation: Operation) -> None:
+        """DECRQKT — DECRPKT: the key's keystation number, and 0 if it is alphanumeric, 1 a function key."""
+        station = operation.args[0]
+        key = self.stations.get(station)
+        if key is not None:
+            self.board.reply(f"\x1b[{station};{0 if is_graphic(key) else 1},v")
+
+    def report_key_definition(self, operation: Operation) -> None:
+        """DECRQKD — DECRPAK for an alphanumeric key, in all its states; DECRPFK for a function key
+        with a modifier: its function, skipped while it sends its default, and what it sends."""
+        station, modifier = operation.args
+        key = self.stations.get(station)
+        if key is None:
+            return
+        if is_graphic(key):
+            self.board.reply(f'\x1bP"~{station}/{self._graphic_report(key)}\x1b\\')
+            return
+        modifier = modifier or 1
+        if modifier > 8:
+            return
+        definition = self.user_keys.definitions.get((key, modifier))
+        if definition is None:
+            sent = self.sends(KeyEvent(key, modifiers_of(modifier))).hex().upper()
+            definition_text = f"/{sent}/0"
+        else:
+            definition_text = f"{definition.function}/{definition.sequence.hex().upper()}/{definition.direction}"
+        self.board.reply(f'\x1bP"}}{station}/{modifier}/{definition_text}\x1b\\')
+
+    def _graphic_report(self, key: str) -> str:
+        """DECRPAK's string after the key: the seven states' codes, then Alt's definition if it has one."""
+        programmed = self.user_keys.graphic.get(key)
+        codes = list(programmed.codes) if programmed else ["."] * 7
+        shifted = SHIFTED.get(key, key.upper())
+        for state, event in (
+            (0, KeyEvent(key, text=key)),
+            (1, KeyEvent(key, M.SHIFT, text=shifted)),
+            (6, KeyEvent(key, M.CTRL)),
+        ):
+            if codes[state] == ".":
+                sent = self.sends(event)
+                codes[state] = sent.hex().upper() if len(sent) == 1 else "."
+        alt = programmed.alt if programmed else None
+        tail = f"/{alt.function}/{alt.sequence.hex().upper()}/{alt.direction}" if alt else ""
+        return "".join(codes) + tail
+
+    def _programmed(self, event: KeyEvent) -> bool:
+        """Do what the host programmed the key to, if it did; False leaves the key to its default."""
+        keys = self.user_keys
+        if not (keys.definitions or keys.graphic or keys.copies):
+            return False
+        key = ALIASES.get(event.key, event.key)
+        mods = event.modifiers & (M.SHIFT | M.ALT | M.CTRL)
+        definition = keys.definitions.get((key, modifier_number(mods)))
+        graphic = keys.graphic.get(key)
+        source = keys.copies.get(key)
+        if definition is None and graphic is None and source is None:
+            return False
+        if event.event_type == "release":
+            return True
+        if definition is not None:
+            self._perform(definition)
+        elif graphic is not None:
+            return self._send_graphic(graphic, mods)
+        else:  # DECCKD: the source key's default
+            text = (SHIFTED.get(source, source.upper()) if mods & M.SHIFT else source) if is_graphic(source) else None
+            self._encode_key(KeyEvent(source, event.modifiers, event.event_type, text=text))
+        return True
+
+    def _send_graphic(self, graphic: GraphicDefinition, mods: KeyModifiers) -> bool:
+        """DECPAK's code for the state the modifiers select: unshifted, Shift, or Ctrl, which without
+        a code of its own is the control of the unshifted one. Alt performs its function. A
+        diacritical's key is dead: bittty has no compose to give it to."""
+        modifier = modifier_number(mods)
+        if modifier == 3:
+            if graphic.alt is None:
+                return False
+            self._perform(graphic.alt)
+            return True
+        state = {1: 0, 2: 1, 5: 6}.get(modifier)
+        if state is None:
+            return False
+        code = graphic.codes[state]
+        control = state == 6 and code == "."
+        if control:
+            code = graphic.codes[0]
+        if code == ".":
+            return False
+        if not code.startswith("-"):
+            char = chr(int(code, 16))
+            char = _x_control(char) if control else char
+            self.transmit(char, local_text=char, margin_key=char.isprintable())
+        return True
+
+    def _perform(self, definition: Definition) -> None:
+        """A programmed key's function: its sequence, where its direction says; Hard Reset (7) and
+        Send Answerback (10). Table 8-5's other local functions are Set-Up's and the chrome's, which
+        bittty does not have. Asked what a key sends (sends()), only a sequence for the host counts."""
+        if definition.function == SEQUENCE:
+            if definition.direction != LOCAL:
+                self.transmit(definition.sequence)
+            elif self._kept is None:
+                self._echo(definition.sequence.decode("latin-1"))
+        elif self._kept is not None:
+            return
+        elif definition.function == 7:
+            self.board.reset(hard=True)
+        elif definition.function == 10:
+            self.board.console.send_answerback()
 
     def report_user_keys(self, operation: Operation) -> None:
         """DSR 25 reports the download lock, not the keyboard action lock."""
@@ -568,9 +775,8 @@ class KeyboardDevice(Device):
         if mods & M.CTRL and keymap.ctrl_function_offset:  # xterm ctrlFKeys: a second bank, unmodified
             num += keymap.ctrl_function_offset
             mods &= ~M.CTRL
-        if keymap.user_keys and mods == M.SHIFT and num in self.user_keys.keys:
-            self.transmit(self.user_keys.keys[num])
-            return
+            if keymap.user_keys and self._programmed(KeyEvent(f"f{num}", mods)):  # Shift: the bank's UDK
+                return
         self._named_key(f"f{num}", mods)
 
     def _legacy_numpad(self, key: str, mods: KeyModifiers, *, numeric: bool = False) -> None:
@@ -592,9 +798,22 @@ class KeyboardDevice(Device):
             self._send_key(sequence, mods, keypad=True)
 
     def input_key(self, event: KeyEvent) -> None:
-        """Encode a key the chrome saw, by the child's active keyboard policy."""
+        """Encode a key the chrome saw, by the child's active keyboard policy, unless the host
+        programmed it."""
         if event.event_type == "repeat" and not self.board.modes.auto_repeat:
             return
+        self._encode_key(event, programmed=self.programmable)
+
+    @property
+    def programmable(self) -> bool:
+        """Whether programmed keys do what they were programmed to. A VT220's keyboard in VT100 mode
+        drops them with its function keys; a VT510's keeps them in every mode but VT52."""
+        if DEC_KEY_PROGRAMMING in self.board.model.provides and not self.keyboard_selected:
+            return self.board.modes.ansi_mode
+        return self.keymap.user_keys
+
+    def _encode_key(self, event: KeyEvent, *, programmed: bool = False) -> None:
+        """A key as kitty's protocol, then the host's programming (if asked), then its default sends it."""
         flags = self.kitty_flags
         # Extended modifiers have no legacy encoding. Kitty-capable models can
         # express them even before an application opts into enhancements.
@@ -611,6 +830,8 @@ class KeyboardDevice(Device):
                     key = ALIASES.get(event.key, event.key)
                     local_text = {"enter": "\r", "kp_enter": "\r", "tab": "\t", "backspace": "\x08"}.get(key)
                 self.transmit(self.board.c1(sequence), local_text=local_text, margin_key=bool(text))
+            return
+        if programmed and self._programmed(event):
             return
         key = ALIASES.get(event.key, event.key)
         bits = event.modifiers

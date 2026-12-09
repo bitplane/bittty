@@ -205,6 +205,7 @@ from .options import (
     DEC_CHECKSUM,
     DEC_ANSWERBACK,
     DEC_CONFIDENCE_TEST,
+    DEC_KEY_PROGRAMMING,
     DEC_SECURE_RESET,
     DEC_COLUMNS,
     DEC_COMM_REPORTS,
@@ -858,6 +859,7 @@ BITTTY = Model(
             DEC_CONFIDENCE_TEST,
             DEC_SECURE_RESET,
             DEC_ANSWERBACK,
+            DEC_KEY_PROGRAMMING,
             ECMA_BACKWARD,
             ECMA_TAB_CONTROL,
             DEC_TAB_EVERY_8,
@@ -1092,6 +1094,7 @@ VT510 = Model(
     | frozenset(
         {
             DEC_ANSWERBACK,
+            DEC_KEY_PROGRAMMING,
             DEC_KEYBOARD_LEDS,
             DEC_USER_KEYS,
             DEC_STATUS_LINE,

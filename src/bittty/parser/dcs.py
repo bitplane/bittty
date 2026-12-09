@@ -14,6 +14,8 @@ DCS_HEADER = re.compile(r"([0-9:;<=>?]*)([ -/]*)(.?)", re.DOTALL)
 # The functions whose data goes to the device as it arrives (see `StringReceiver`), by
 # intermediates and final: sixel graphics, Ps1 (aspect);Ps2 (background);Ps3 (grid) q.
 _HOOKED = {("", "q"): "SIXEL"}
+# The VT510's key programming, by intermediate and final.
+_KEY_PROGRAMMING = {'"x': "DECPFK", '"y': "DECPAK", '"z': "DECCKD"}
 # DECDLD: Pfn;Pcn;Pe;Pcmw;Pss;Pt;Pcmh;Pcss { Dscs and the characters' sixels
 _DECDLD = re.compile(r"([0-9;]*)\{(.*)", re.DOTALL)
 # DECCIR: row;column;page;Srend;Satt;Sflag;Pgl;Pgr;Scss;Sdesig
@@ -66,22 +68,28 @@ def parse_dcs_operation(string_buffer: str, raw: str) -> Operation:
     if match is not None:  # DECDMAC - Define Macro
         pid, pdt, pen, body = match.groups()
         return Operation("DECDMAC", (int(pid or 0), int(pdt or 0), int(pen or 0), body), raw)
-    match = re.fullmatch(r"([0-9]*)(?:;([0-9]*))?\|(.*)", string_buffer, re.DOTALL)
+    match = re.fullmatch(r"([0-9]*)(?:;([0-9]*))?(?:;([0-9]*))?\|(.*)", string_buffer, re.DOTALL)
     if match is not None:
-        clear, lock, body = match.groups()
+        clear, lock, modifier, body = match.groups()
         clear, lock = int(clear or 0), int(lock or 0)
-        if clear in (0, 1) and lock in (0, 1):
-            return Operation("DECUDK", (clear, lock, _parse_decudk(body)), raw)
+        if clear in (0, 1) and lock in (0, 1):  # the VT510's modifier, if any, is the keyboard's to judge
+            modifier = None if modifier is None else int(modifier or 0)
+            return Operation("DECUDK", (clear, lock, _parse_decudk(body), modifier), raw)
+    name = _KEY_PROGRAMMING.get(string_buffer[:2])
+    if name is not None:  # DECPFK, DECPAK, DECCKD: their entries are keystations, the keyboard's to read
+        return Operation(name, (string_buffer[2:],), raw)
     return Operation("DCS_UNHANDLED", (string_buffer,), raw)
 
 
-def _parse_decudk(body: str) -> tuple[tuple[int, bytes], ...]:
-    """Parse DECUDK key definitions into (key-code, decoded-string) pairs."""
+def _parse_decudk(body: str) -> tuple[tuple[int, bytes, int | None], ...]:
+    """DECUDK's key definitions as (key code, the string, the VT510's direction or None); a
+    malformed one is left out."""
     result = []
-    for pair in body.split(";"):
-        key, sep, hexstr = pair.partition("/")
-        if sep and re.fullmatch(r"[0-9]+", key) and re.fullmatch(r"(?:[0-9a-fA-F]{2})*", hexstr):
-            result.append((int(key), bytes.fromhex(hexstr)))
+    for entry in body.split(";"):
+        match = re.fullmatch(r"([0-9]+)/((?:[0-9a-fA-F]{2})*)(?:/([0-9]*))?", entry)
+        if match is not None:
+            key, hexstr, direction = match.groups()
+            result.append((int(key), bytes.fromhex(hexstr), None if direction is None else int(direction or 0)))
     return tuple(result)
 
 
