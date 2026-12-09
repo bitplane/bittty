@@ -544,7 +544,7 @@ def test_japanese_roman_charset():
     parser.feed("Price: \\100~")
 
     # Check the result
-    assert board.blitter.current_page.get_line_text(0).rstrip() == "Price: ¥100¯"
+    assert board.blitter.current_page.get_line_text(0).rstrip() == "Price: ¥100\u203e"
 
 
 def test_swiss_national_charset():

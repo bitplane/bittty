@@ -106,7 +106,6 @@ FRENCH_NATIONAL = _chart(_ISO646_NATIONAL, "£à°ç§^_`éùè¨")  # ESC ( R o
 FRENCH_CANADIAN = _chart(_ISO646_NATIONAL, "#àâçêî_ôéùèû")  # ESC ( Q or 9
 GERMAN_NATIONAL = _chart(_ISO646_NATIONAL, "#§ÄÖÜ^_`äöüß")  # ESC ( K
 ITALIAN_NATIONAL = _chart(_ISO646_NATIONAL, "£§°çé^_ùàòèì")  # ESC ( Y
-JAPANESE_ROMAN = _chart(_ISO646_NATIONAL, "#@[¥]^_`{|}¯")  # ESC ( J
 DANISH_NORWEGIAN = _chart(_ISO646_NATIONAL, "#ÄÆØÅÜ_äæøåü")  # ESC ( E, 6 or `
 PORTUGUESE_NATIONAL = _chart(_ISO646_NATIONAL, "#@ÃÇÕ^_`ãçõ~")  # ESC ( % 6
 SPANISH_NATIONAL = _chart(_ISO646_NATIONAL, "£§¡Ñ¿^_`°ñç~")  # ESC ( Z
@@ -134,7 +133,6 @@ NATIONAL_SETS = {
     "9": FRENCH_CANADIAN,
     "K": GERMAN_NATIONAL,
     "Y": ITALIAN_NATIONAL,
-    "J": JAPANESE_ROMAN,
     "E": DANISH_NORWEGIAN,
     "6": DANISH_NORWEGIAN,
     "`": DANISH_NORWEGIAN,
@@ -150,6 +148,13 @@ NATIONAL_SETS = {
     "&5": RUSSIAN_NATIONAL,
 }
 
+# The VT382's JIS X 0201 sets, as xterm 407 has them (charsets.h; it takes neither for a national set).
+# Katakana has nothing past 0x5F but the tilde, which xterm shows as reserved (␦), as it does DEC's.
+JIS_ROMAN = {"\\": "¥", "~": "\u203e"}  # ESC ( J
+JIS_KATAKANA = {chr(code): chr(code - 0x21 + 0xFF61) for code in range(0x21, 0x60)} | dict.fromkeys(
+    map(chr, range(0x60, 0x7E)), "\u2426"
+)  # ESC ( I
+
 CHARSETS = {
     "B": {},  # US ASCII (no changes)
     "0": DEC_SPECIAL_GRAPHICS,
@@ -163,6 +168,8 @@ CHARSETS = {
     '"?': DEC_GREEK_SUPPLEMENTAL,
     '"4': DEC_HEBREW_SUPPLEMENTAL,
     "%0": DEC_TURKISH_SUPPLEMENTAL,
+    "I": JIS_KATAKANA,
+    "J": JIS_ROMAN,
     **NATIONAL_SETS,
     **ISO_SETS,
 }

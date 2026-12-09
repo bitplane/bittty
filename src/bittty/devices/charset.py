@@ -95,7 +95,9 @@ class CharsetDevice(Device):
         levels = board.model.levels
         if not self._recognizes(designator):
             return False
-        if levels is not None and levels.charsets.get(designator, 61) > board.conformance_level:
+        if levels is not None and not (
+            levels.charsets.get(designator, 61) <= board.conformance_level <= levels.charsets_until.get(designator, 99)
+        ):
             return False
         return not (
             designator in NATIONAL_SETS

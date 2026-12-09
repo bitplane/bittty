@@ -56,10 +56,8 @@ def test_what_xterm_designates_at_each_level(level, national):
     got = _kinds(_shown(XTERM, level, national, DESIGNATIONS), graphics)
     want = list(XTERM_DESIGNATIONS[level, national])
     # From level 3, xterm's "<" is ISO Latin-1, and it draws a GL-invoked ISO set as ASCII, or British in
-    # national mode, where bittty follows ISO 2022 (see test_96_character_sets). Its JIS sets, at level
-    # 3 alone, bittty doesn't have.
+    # national mode, where bittty follows ISO 2022 (see test_96_character_sets).
     skip = {"<", "96A"} if level >= "63" else set()
-    skip |= {"I", "J"} if level == "63" else set()
     assert [k for d, k in zip(DESIGNATIONS, got) if d not in skip] == [
         k for d, k in zip(DESIGNATIONS, want) if d not in skip
     ]
@@ -68,6 +66,18 @@ def test_what_xterm_designates_at_each_level(level, national):
 def test_xterm_designates_dec_supplemental_at_level_2():
     """Below level 3 there is no user-preferred set: "<" is DEC Supplemental."""
     assert _shown(XTERM, "62", False, ["<"]) == _shown(VT510, "64", False, ["%5"])
+
+
+# Captured from xterm 407 at level 3: the VT382's JIS Katakana (ESC ( I), with nothing past 0x5F
+# but the tilde, and JIS Roman (ESC ( J), in national mode or out of it.
+JIS_KATAKANA = "".join(chr(c) for c in range(0xFF61, 0xFFA0)) + "\u2426" * 30 + "~"
+JIS_ROMAN = GL.replace("\\", "\u00a5").replace("~", "\u203e")
+
+
+@pytest.mark.parametrize("national", [False, True])
+def test_xterm_has_the_jis_sets_at_level_3_alone(national):
+    assert _shown(XTERM, "63", national, ["I", "J"]) == [JIS_KATAKANA, JIS_ROMAN]
+    assert _shown(XTERM, "64", national, ["I", "J"]) == [GL, GL]
 
 
 def test_xterm_shows_the_uk_set_at_level_1_out_of_national_mode():

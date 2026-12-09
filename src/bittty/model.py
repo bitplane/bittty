@@ -530,13 +530,14 @@ class OperatingLevels:
     """What DECSCL takes away. Asked for a level from 61 up to the highest of `steps`, it selects the
     lowest step at or above it, and resets. Below a control's level the terminal ignores it; below a
     mode's level the host can't change it and DECRQM doesn't know it; below a character set's level
-    a designation of it is ignored; below an SGR parameter's level it does nothing; below a feature's
+    a designation of it is ignored, and above its last level too; below an SGR parameter's level it does nothing; below a feature's
     level the terminal goes without it."""
 
     steps: tuple[int, ...]  # the levels it has
     controls: Mapping[str, int]
     modes: Mapping[ModeSpec, int] = field(default_factory=dict)
     charsets: Mapping[str, int] = field(default_factory=dict)
+    charsets_until: Mapping[str, int] = field(default_factory=dict)  # the last level some sets are at
     renditions: Mapping[int, int] = field(default_factory=dict)
     features: Mapping[str, int] = field(default_factory=dict)
     hard_reset: bool = False  # RIS rather than DECSTR
@@ -574,6 +575,8 @@ XTERM_LEVELS = OperatingLevels(
     | _at(62, "<", "4", "5", "6", "7", "=", "C", "E", "H", "I", "J", "K", "Q", "R", "Y", "Z", "f")
     | _at(63, "9", "`", ">", "%0", "%2", "%3", "%5", "%6", "%=", "96A")
     | _at(65, '"4', '">', '"?', "&4", "&5", "96B", "96F", "96H", "96L", "96M"),
+    charsets=_at(63, "I", "J"),  # the VT382's JIS sets, at level 3 alone
+    charsets_until=_at(63, "I", "J"),
 )
 
 # DEC's terminals have VT100 mode, level 1, and their own level, which includes those between. What
@@ -812,11 +815,11 @@ XTERM = Model(
         | _fixed(1, XTERM_PRIVATE_COLOR_REGISTERS)
         | XTERM_READ_ONLY_RESOURCES,
     ),
-    # The sets of xterm's default VT4xx level (charproc.c scs_table): not the VT100's
-    # alternate ROMs nor JIS Roman, nor the VT5xx sets.
+    # The sets of xterm's VT4xx (charproc.c scs_table): not the VT100's alternate ROMs, nor the VT5xx
+    # sets; and the JIS sets, which its levels keep to level 3.
     charsets=frozenset(
         {"B", "A", "0", "<", "%5", ">", "96A", "%6", "4", "5", "C", "R", "f", "Q", "9", "K", "Y", "E", "6", "`"}
-        | {"Z", "7", "H", "="}
+        | {"Z", "7", "H", "=", "I", "J"}
     ),
     macro_space=0,  # xterm 407 reports no macro space
     keyboard_types=(0, 0),
@@ -945,9 +948,9 @@ VT220 = Model(
     modes=Repertoire(VT220_MODES),
     levels=VT220_LEVELS,
     # VT220 adds DEC Supplemental ("<") and the national replacement sets over
-    # the VT100, but DEC Technical (">") is a later (VT240/VT330) charset.
+    # the VT100, but DEC Technical (">") is a later (VT240/VT330) charset, and JIS Roman the VT382's.
     charsets=frozenset(
-        {"B", "A", "0", "1", "2", "<", "4", "5", "6", "7", "=", "C", "E", "H", "J", "K", "Q", "R", "Y", "Z", "%6"}
+        {"B", "A", "0", "1", "2", "<", "4", "5", "6", "7", "=", "C", "E", "H", "K", "Q", "R", "Y", "Z", "%6"}
     ),
     renditions=VT220_RENDITIONS,
     color_depth="monochrome",
