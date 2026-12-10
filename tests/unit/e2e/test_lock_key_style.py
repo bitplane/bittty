@@ -5,8 +5,8 @@ character." Shift Lock (2): "All keys on the main key array send their shifted c
 Lock (3): "Pressing Shift temporarily reverses the effect of Caps Lock; that is, unshifted or
 lowercase alphabetic characters are transmitted." DECRQSS reports the style.
 
-The chrome reports the lock as KeyModifiers.CAPS_LOCK, and the key's unshifted and shifted
-characters as key and shifted_key.
+The chrome reports its lock as KeyModifiers.CAPS_LOCK, which sets the terminal's (DECCAPSLK),
+and the key's unshifted and shifted characters as key and shifted_key.
 """
 
 import pytest
@@ -27,8 +27,12 @@ def _board(model=VT510, style=b""):
 
 
 def _types(board, key, shifted, mods, text):
-    """What a main-array key sends, given the text the chrome's own lock and Shift made of it."""
-    return board.keyboard.sends(KeyEvent(key, mods, text=text, shifted_key=shifted)).decode()
+    """What a main-array key sends, pressed, given the text the chrome's own lock and Shift made of
+    it: the chrome's lock reaches the terminal's (DECCAPSLK) from real keys."""
+    wire = board.host.connection
+    wire.data.clear()
+    board.display.input_key(KeyEvent(key, mods, text=text, shifted_key=shifted))
+    return "".join(wire.data)
 
 
 # (key, shifted, modifiers, the chrome's text) as a PC's keyboard types it: its Shift reverses the lock.
@@ -74,8 +78,9 @@ def test_ris_restores_caps_lock():
 
 
 def test_ctrl_keys_are_left_alone():
-    board, _ = _board(style=b"\x1b[2 v")
-    assert board.keyboard.sends(KeyEvent("a", LOCK | M.CTRL)) == b"\x01"
+    board, wire = _board(style=b"\x1b[2 v")
+    board.display.input_key(KeyEvent("a", LOCK | M.CTRL))
+    assert "".join(wire.data) == "\x01"
 
 
 def test_the_vt420_has_no_decslck():

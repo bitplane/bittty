@@ -137,6 +137,9 @@ def _is_control(char: str) -> bool:
     return code < 0x20 or 0x7F <= code <= 0x9F
 
 
+_LOCKS = KeyModifiers.CAPS_LOCK | KeyModifiers.NUM_LOCK
+
+
 class KeyboardDevice(Device):
     """Encodes keyboard input into terminal control sequences."""
 
@@ -191,6 +194,7 @@ class KeyboardDevice(Device):
             self.handlers["DECLFKC"] = self.control_local_function_keys
         self.local_function_keys = dict(board.model.keymap.declfkc)  # DECLFKC's, for F1-F4
         self.lock_style: int | None = None  # DECSLCK's: 1 Caps Lock, 2 Shift Lock, 3 Reverse Lock
+        self._chrome_locks = M.NONE  # the chrome's Caps Lock and Num Lock, as its last key said
         if DEC_LOCK_KEY_STYLE in board.model.provides:
             self.handlers["DECSLCK"] = self.set_lock_style
             self.lock_style = 1
@@ -974,12 +978,30 @@ class KeyboardDevice(Device):
         programmed it."""
         if event.event_type == "repeat" and not self.board.modes.auto_repeat:
             return
+        chrome_caps = event.modifiers & M.CAPS_LOCK
+        if self.board.modes.recognizes(True, 109):  # DECCAPSLK: the locks are the terminal's
+            event = self._board_locks(event)
         if self.board.modes.key_position and self._kept is None:  # what a key sends is its codes
             self._report_position(event)
             return
-        if self.lock_style and event.modifiers & M.CAPS_LOCK:
+        if self.lock_style and (chrome_caps or event.modifiers & M.CAPS_LOCK):
             event = self._locked(event)
         self._encode_key(event, programmed=self.programmable)
+
+    def _board_locks(self, event: KeyEvent) -> KeyEvent:
+        """The VT510 keeps its own Caps Lock and Num Lock, DECCAPSLK's and DECNUMLK's: the chrome's
+        lock changing sets the terminal's, as the host's control does, and the key goes by the
+        terminal's. Asking what a key sends changes neither."""
+        modes = self.board.modes
+        reported = event.modifiers & _LOCKS
+        if self._kept is None:
+            for flag, number in ((M.CAPS_LOCK, 109), (M.NUM_LOCK, 108)):
+                if (reported ^ self._chrome_locks) & flag:
+                    modes.set_mode(number, bool(reported & flag), private=True)
+            self._chrome_locks = reported
+        locks = (M.CAPS_LOCK if modes.caps_lock_mode else M.NONE) | (M.NUM_LOCK if modes.num_lock_mode else M.NONE)
+        mods = M(int(event.modifiers) & ~int(_LOCKS)) | locks
+        return event if mods == event.modifiers else replace(event, modifiers=mods)
 
     def set_lock_style(self, operation: Operation) -> None:
         """DECSLCK — the Lock key's style: Caps Lock (0, 1 or none), Shift Lock (2) or Reverse Lock (3)."""
@@ -988,15 +1010,20 @@ class KeyboardDevice(Device):
             self.lock_style = style
 
     def _locked(self, event: KeyEvent) -> KeyEvent:
-        """A main-array key's text under the Lock key, by DECSLCK's style (VT510 RM 8.4.2), made
+        """A main-array key's text by the terminal's Lock and DECSLCK's style (VT510 RM 8.4.2), made
         again from its unshifted and shifted characters: the chrome's text is its own lock's. Caps
         Lock shifts the letters, Shift or no; Shift Lock shifts every key; Reverse Lock shifts the
-        letters unless Shift is down. A key without text (Ctrl's, a named key's) is left alone."""
+        letters unless Shift is down; unlocked, Shift shifts. A key without text (Ctrl's, a named
+        key's), or whose text is neither of its characters (AltGr's, a compose's), is left alone."""
         if event.text is None or len(event.key) != 1:
             return event
         shifted = event.shifted_key or event.key.upper()
+        if event.text not in (event.key, shifted):
+            return event
         shift = bool(event.modifiers & M.SHIFT)
-        if event.key.isalpha():
+        if not event.modifiers & M.CAPS_LOCK:
+            shifts = shift
+        elif event.key.isalpha():
             shifts = not shift if self.lock_style == 3 else True
         else:
             shifts = shift or self.lock_style == 2
