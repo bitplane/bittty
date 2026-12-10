@@ -98,6 +98,8 @@ class KeyMap:
     # The VT510's DECFNK: function, editing and cursor keys code their modifiers as CSI n ; m ~, and
     # its F1-F5 and Ctrl with the up and down arrows, Prev and Next are local function keys.
     decfnk: bool = False
+    # Local function keys: (key, modifier as DECPFK numbers it) -> the local function it performs (udk.py).
+    local_keys: Mapping[tuple[str, int], int] = field(default_factory=dict)
 
 
 def apply_modifier(sequence: str, modifier: int, *, keypad: bool = False, placement: int = 2) -> str:
@@ -125,7 +127,8 @@ def vt52_keymap(keymap: KeyMap) -> KeyMap:
     as ESC P-S, ESC ? keypad codes, and no modifiers; its other keys are unchanged.
     """
     keys = {key: ESC + final for key, final in ARROWS.items()} | {"home": ESC + "H", "end": ESC + "F"}
-    keys |= {f"{bank}{n}": ESC + final for bank in ("f", "pf") for n, final in enumerate("PQRS", 1)}
+    keys |= {f"pf{n}": ESC + final for n, final in enumerate("PQRS", 1)}
+    keys |= {f"f{n}": ESC + final for n, final in enumerate("PQRS", 1) if f"f{n}" in keymap.keys}
     return replace(
         keymap,
         keys={**keymap.keys, **keys},
@@ -241,12 +244,31 @@ VT100_KEYMAP = KeyMap(
     modifiers=False,
 )
 
-# VT220: PF1-PF4, F6-F20 (F1-F5 are local keys; F15 is Help and F16 is Do), the six-key
+# The VT220's local function keys, F1-F5: Hold Screen, Print Screen, Set-Up, Data/Talk and Break (VT220
+# RM 3.2.4), with the VT320 and VT420 user guides' Ctrl-Print Screen (Toggle Autoprint), Shift-Break
+# (Disconnect) and Ctrl-Break (Send Answerback). Data/Talk is the VT220's alone: on the VT320 F4 "is
+# disabled", on the VT420 it is Session.
+VT220_LOCAL_KEYS = {
+    ("f1", 1): 1, ("f2", 1): 2, ("f2", 5): 8, ("f3", 1): 3, ("f5", 1): 5, ("f5", 2): 9, ("f5", 5): 10,
+}  # fmt: skip
+
+# The VT510's local function keys (table 8-5, the VT keyboard), by key and modifier as DECPFK
+# numbers them (1 none, 2 Shift, 5 Ctrl, 7 Alt+Ctrl), to their local function. F1-F4 perform
+# theirs "either shifted, unshifted, or with the Ctrl key" (DECLFKC); F4's, Session, is the VT420's.
+VT510_LOCAL_KEYS = {
+    ("f1", 1): 1, ("f1", 2): 1, ("f1", 5): 1, ("f1", 7): 47,  # Hold; Primary keyboard language
+    ("f2", 1): 2, ("f2", 2): 11, ("f2", 5): 8, ("f2", 7): 48,  # Print, Print Composed, Toggle Autoprint
+    ("f3", 1): 3, ("f3", 2): 3, ("f3", 5): 7,  # Set-Up; Hard Reset
+    ("f4", 1): 4, ("f4", 2): 4, ("f4", 5): 4,  # Session
+    ("f5", 1): 5, ("f5", 2): 9, ("f5", 5): 10,  # Break, Disconnect, Send Answerback
+    ("up", 5): 20, ("down", 5): 21, ("pageup", 5): 24, ("pagedown", 5): 25,  # the pans
+}  # fmt: skip
+
+# VT220: PF1-PF4, F6-F20 (F1-F5 are local function keys; F15 is Help and F16 is Do), the six-key
 # editing keypad (Find, Insert Here, Remove, Select, Prev, Next), and no modifier encoding.
 VT220_KEYMAP = KeyMap(
     keys={
         **PF_KEYS,
-        **SS3_FUNCTION_KEYS,
         **dec_function_keys(6, 20),
         **arrows(CSI),
         **DEC_KEYS,
@@ -255,11 +277,14 @@ VT220_KEYMAP = KeyMap(
     },
     modifiers=False,
     user_keys=True,
+    local_keys=VT220_LOCAL_KEYS,
 )
 
 # The VT510's: the VT220's keys with F1-F5 as CSI 11-15 ~, sent when they are not local function
 # keys (DECLFKC), and every key's modifiers as DECFNK codes them.
-VT510_KEYMAP = replace(VT220_KEYMAP, keys={**VT220_KEYMAP.keys, **dec_function_keys(1, 5)}, decfnk=True)
+VT510_KEYMAP = replace(
+    VT220_KEYMAP, keys={**VT220_KEYMAP.keys, **dec_function_keys(1, 5)}, decfnk=True, local_keys=VT510_LOCAL_KEYS
+)
 
 _S, _C, _A = KeyModifiers.SHIFT, KeyModifiers.CTRL, KeyModifiers.ALT
 # DECFNK (VT510 RM table 5-5): each key's code and the modifiers it codes; a modifier it does not
@@ -273,17 +298,6 @@ DECFNK_KEYS: dict[str, tuple[int, KeyModifiers]] = {
     "left": (7, _A), "down": (8, _A), "up": (9, _A), "right": (10, _A),
 }  # fmt: skip
 
-# The VT510's local function keys (table 8-5, the VT keyboard), by key and modifier as DECPFK
-# numbers them (1 none, 2 Shift, 5 Ctrl, 7 Alt+Ctrl), to their local function. F1-F4 perform
-# theirs "either shifted, unshifted, or with the Ctrl key" (DECLFKC); F4's, Session, is the VT420's.
-LOCAL_FUNCTION_KEYS = {
-    ("f1", 1): 1, ("f1", 2): 1, ("f1", 5): 1, ("f1", 7): 47,  # Hold; Primary keyboard language
-    ("f2", 1): 2, ("f2", 2): 11, ("f2", 5): 8, ("f2", 7): 48,  # Print, Print Composed, Toggle Autoprint
-    ("f3", 1): 3, ("f3", 2): 3, ("f3", 5): 7,  # Set-Up; Hard Reset
-    ("f4", 1): 4, ("f4", 2): 4, ("f4", 5): 4,  # Session
-    ("f5", 1): 5, ("f5", 2): 9, ("f5", 5): 10,  # Break, Disconnect, Send Answerback
-    ("up", 5): 20, ("down", 5): 21, ("pageup", 5): 24, ("pagedown", 5): 25,  # the pans
-}  # fmt: skip
 # DECLFKC's F1-F4 at power-on: 1, performing their local function; None, F4's, sending its sequence.
 LOCAL_FUNCTION_KEY_DEFAULTS: dict[str, int | None] = {"f1": 1, "f2": 1, "f3": 1, "f4": None}
 

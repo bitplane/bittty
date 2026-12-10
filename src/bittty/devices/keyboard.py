@@ -10,7 +10,6 @@ from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
 from ..keyboard.keymap import (
     DECFNK_KEYS,
     LOCAL_FUNCTION_KEY_DEFAULTS,
-    LOCAL_FUNCTION_KEYS,
     KEYPAD_POSITIONS,
     PF_KEYS,
     KeyMap,
@@ -414,6 +413,8 @@ class KeyboardDevice(Device):
         if self._kept is not None:
             return
         printer = self.board.printer
+        if function in (2, 11) and printer.controller_mode:
+            return  # "The Print Screen key does not work in printer controller mode" (VT320 UU)
         if function == 2:
             printer.print_screen(respect_extent=True)
         elif function == 7:
@@ -438,12 +439,8 @@ class KeyboardDevice(Device):
                 self.local_function_keys[name] = function or LOCAL_FUNCTION_KEY_DEFAULTS[name]
 
     def _dec_function_key(self, name: str, mods: KeyModifiers) -> bool:
-        """The VT510's function, editing and cursor keys: a local function, or DECFNK's CSI n ; m ~
-        for the modifiers the key codes. False leaves an unmodified key to the keymap."""
-        local = self._local_function(name, mods)
-        if local is not None:
-            self.perform_local_function(local)
-            return True
+        """The VT510's function, editing and cursor keys: DECFNK's CSI n ; m ~ for the modifiers the
+        key codes. False leaves an unmodified key to the keymap."""
         code, coded = DECFNK_KEYS[name]
         mods &= coded
         if not mods:
@@ -452,9 +449,9 @@ class KeyboardDevice(Device):
         return True
 
     def _local_function(self, name: str, mods: KeyModifiers) -> int | None:
-        """The local function a key performs with these modifiers, 0 for none at all, as DECLFKC
-        has F1-F4: performing theirs (1), sending their sequence but not with Shift or Ctrl (2), or
-        disabled (3). None: the key sends."""
+        """The local function a key performs with these modifiers by the keymap, 0 for none at all, as
+        DECLFKC has F1-F4: performing theirs (1), sending their sequence but not with Shift or Ctrl
+        (2), or disabled (3). None: the key sends."""
         setting = self.local_function_keys.get(name, 1)
         if setting is None:
             return None
@@ -462,7 +459,7 @@ class KeyboardDevice(Device):
             return 0
         if setting == 2:
             return 0 if mods & (M.SHIFT | M.CTRL) else None
-        return LOCAL_FUNCTION_KEYS.get((name, modifier_number(mods)))
+        return self.keymap.local_keys.get((name, modifier_number(mods)))
 
     # --- key position mode: DECKPM's DECEKBD reports, and DECSMKR --- #
 
@@ -860,6 +857,10 @@ class KeyboardDevice(Device):
     def _named_key(self, name: str, mods: KeyModifiers) -> None:
         """Encode a named key from the active keymap; names it does not define are ignored."""
         keymap = self.keymap
+        local = self._local_function(name, mods) if keymap.local_keys else None
+        if local is not None:
+            self.perform_local_function(local)
+            return
         if keymap.decfnk and name in DECFNK_KEYS and self._dec_function_key(name, mods):
             return
         resource, code = EXTENDED_KEYS.get(name, (None, None))
