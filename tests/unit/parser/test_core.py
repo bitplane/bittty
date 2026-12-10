@@ -213,7 +213,7 @@ def test_discarded_osc_payload_cannot_become_linux_palette_command(board, payloa
         (["a\x81b\x9cc"], "abc"),
         (["a\x81", "b\x9c", "c"], "abc"),
         (["a\x81\x1b", "[Cb\x9c\x1b", "[Cc"], "a b c"),
-        (["a\x80\x83\x86\x87\x89\x8a\x8c\x91\x99\x9ab"], "ab"),
+        (["a\x80\x83\x86\x87\x89\x8a\x8c\x91\x99b"], "ab"),
     ],
 )
 def test_c1_characters_with_no_meaning_do_nothing(board, chunks, text):

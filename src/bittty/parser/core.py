@@ -69,8 +69,8 @@ GROUND_PATTERNS = {
     # C0 controls and DEL, except BEL and ESC. CAN and SUB cancel a sequence, but here
     # in ground there is none, so they are plain controls.
     "ctrl": r"[\x00-\x06\x08-\x1A\x1C-\x1F\x7F]",
-    # Raw 8-bit C1 format/area controls: IND NEL HTS RI SPA EPA.
-    "c1_ctrl": r"[\x84\x85\x88\x8d\x96\x97]",
+    # Raw 8-bit C1 controls that are an ESC sequence's: IND NEL HTS RI SPA EPA, and DECID (9/10).
+    "c1_ctrl": r"[\x84\x85\x88\x8d\x96\x97\x9a]",
     # Any other C1 character, a stray ST among them: xterm 407 does nothing with it.
     "c1_other": r"[\x80-\x9F]",
     "bel": r"\x07",
