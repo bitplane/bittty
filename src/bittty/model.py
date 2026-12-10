@@ -545,13 +545,15 @@ class Repertoire:
 @dataclass(frozen=True)
 class OperatingLevels:
     """What DECSCL takes away. Asked for a level from 61 up to the highest of `steps`, it selects the
-    lowest step at or above it, and resets. Below a control's level the terminal ignores it; below a
+    lowest step at or above it, and resets. Below a control's level the terminal ignores it, and above
+    its last level too; below a
     mode's level the host can't change it and DECRQM doesn't know it; below a character set's level
     a designation of it is ignored, and above its last level too; below an SGR parameter's level it does nothing; below a feature's
     level the terminal goes without it."""
 
     steps: tuple[int, ...]  # the levels it has
     controls: Mapping[str, int]
+    controls_until: Mapping[str, int] = field(default_factory=dict)  # the last level some controls are at
     modes: Mapping[ModeSpec, int] = field(default_factory=dict)
     charsets: Mapping[str, int] = field(default_factory=dict)
     charsets_until: Mapping[str, int] = field(default_factory=dict)  # the last level some sets are at
@@ -617,6 +619,7 @@ VT300_LEVELS = OperatingLevels(  # EK-VT3XX-TP-002, table 4-1, "Control Function
     | _at(63, "DECRQM", "DECRQM_ANSI", "DECRQSS", "DECSASD", "DECSSDT", "DECSCA", "DECSED", "DECSEL", "DECSTR")
     | _at(63, "DECUDK", "DSR_LOCATOR_STATUS", "DSR_LOCATOR_TYPE", "DSR_USER_KEYS", "DSR_KEYBOARD", "ECH", "ICH")
     | _at(63, "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
+    controls_until=_at(61, "DECID"),  # "In VT300 mode, the terminal ignores DECID."
     charsets=_at(63, *_BEYOND_VT100_MODE),
     renditions=_at(63, 22, 24, 25, 27, 28),  # table 7-1
     # Level 1: "sets the eighth bit of all received characters to 0", "The keyboard only sends 7-bit ASCII
@@ -629,6 +632,7 @@ VT420_LEVELS = OperatingLevels(  # the VT420 user guide, ch. 9: "VT400 mode only
     | _at(64, "DECCARA", "DECRARA", "DECRQCRA", "DECBI", "DECFI", "DECSASD", "DECSSDT", "DA3", "DSR_USER_KEYS")
     | _at(64, "DECRQTSR", "DECRSTS", "DECRQPSR", "DECRSPS_CIR", "DECRSPS_TABS", "DECRQM", "DECRQM_ANSI")
     | _at(64, "DECRQSS", "DECRQDE", "DECSTR", "S7C1T", "S8C1T", *_VT100_MODE_LOCKING_SHIFTS),
+    controls_until=_at(61, "DECID"),  # the VT420 RM: "In VT400 mode, the terminal ignores DECID."
     charsets=_at(64, *_BEYOND_VT100_MODE),
     renditions=_at(64, 22, 24, 25, 27),
     features=_at(64, "FUNCTION_KEYS"),  # "The editing keys do not send codes" in VT100 mode, nor F6-F20 but F11-F13

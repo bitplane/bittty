@@ -239,3 +239,26 @@ def test_vt100_mode_keeps_a_paste_whole():
     board.keyboard.input_text("café")
     board.keyboard.input_paste("café")
     assert wire.text == "café"
+
+
+def _replies(model, data):
+    board = Board(width=80, height=24, model=model)
+    wire = MemoryConnection()
+    board.host.attach(wire)
+    board.feed_host_data(data.encode())
+    return "".join(wire.data)
+
+
+@pytest.mark.parametrize(("model", "level"), [(VT320, "63"), (VT340, "63"), (VT420, "64")])
+def test_decid_is_ignored_at_the_terminals_own_level(model, level):
+    """ "In VT300 mode, the terminal ignores DECID" (EK-VT3XX-TP-002), and "In VT400 mode" (the VT420
+    RM). In VT100 mode it answers as the primary DA does."""
+    assert _replies(model, f'{E}[{level};1"p{E}Z') == ""
+    assert _replies(model, f'{E}[61"p{E}Z{E}[c') == model.da1_response * 2
+
+
+@pytest.mark.parametrize("model", [VT220, VT510])
+def test_decid_answers_at_every_level_of_the_vt220_and_vt510(model):
+    """The VT510 RM's table 4-7 lists ESC Z in its VT510 and VT100 columns."""
+    level = f'{E}[{model.conformance_level};1"p'
+    assert _replies(model, f'{level}{E}Z{E}[61"p{E}Z') == model.da1_response * 2

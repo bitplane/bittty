@@ -165,6 +165,7 @@ class Board:
         ignored = model.ignores | (frozenset().union(*CONTROLS.values()) - has)
         if model.levels is not None:  # and what DECSCL's level takes away
             ignored |= {name for name, level in model.levels.controls.items() if level > self.conformance_level}
+            ignored |= {name for name, last in model.levels.controls_until.items() if last < self.conformance_level}
         for device in self.devices.values():
             for name, handler in device.handlers.items():
                 if name in ignored:

@@ -65,7 +65,8 @@ def _answering(query, *models):
     + _answering(E + "]50;?" + BEL, XTERM, BITTTY, URXVT)
     + _answering(E + "]52;c;?" + BEL, BITTTY, KITTY)
     + _answering(E + "[?15n", XTERM, BITTTY, GNOME, VT102, VT220, VT320, VT340, VT420, VT510)  # the printer
-    + _answering(E + "Z", XTERM, BITTTY, LINUX, SCREEN, URXVT, VT100, VT102, VT220, VT320, VT340, VT420, VT510),
+    # DECID: the VT3xx and VT420 ignore it at their own level
+    + _answering(E + "Z", XTERM, BITTTY, LINUX, SCREEN, URXVT, VT100, VT102, VT220, VT510),
 )
 def test_a_model_answers_what_its_terminal_answers(model, query, answers):
     _, wire = _run(model, query)
