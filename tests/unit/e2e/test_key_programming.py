@@ -94,7 +94,7 @@ def test_local_functions_bittty_has():
     assert "".join(wire.data) == "ab"
     board.display.input_key(KeyEvent("f6"))  # and RIS clears the programmed keys with the rest
     assert board.capture_text().strip() == ""
-    assert _sends(board, "f6", M.SHIFT) == b"\x1b[17~"
+    assert _sends(board, "f6", M.SHIFT) == b"\x1b[17;2~"  # DECFNK's
 
 
 @pytest.mark.parametrize(

@@ -234,6 +234,7 @@ CSI_CONTROLS = {
     ("*", "y"): ("DECRQCRA", listed),  # Request Checksum of Rectangular Area
     ("*", "z"): ("DECINVM", ps),  # Invoke Macro
     ("*", "|"): ("DECSNLS", ps),  # Set Number of Lines per Screen
+    ("*", "}"): ("DECLFKC", listed),  # Local Function Key Control
     ("+", "w"): ("DECSPP", listed),  # Set Port Parameter
     ("+", "x"): ("DECRQPKFM", none),  # Program Key Free Memory Inquiry
     ("+", "z"): ("DECPKA", ps),  # Program Key Action

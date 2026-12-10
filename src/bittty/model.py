@@ -197,6 +197,7 @@ from .keyboard.keymap import (
     URXVT_KEYMAP,
     VT100_KEYMAP,
     VT220_KEYMAP,
+    VT510_KEYMAP,
     XTERM_KEYMAP,
     KeyMap,
 )
@@ -207,6 +208,7 @@ from .options import (
     DEC_CONFIDENCE_TEST,
     DEC_KEY_POSITION,
     DEC_KEY_PROGRAMMING,
+    DEC_LOCAL_FUNCTION_KEYS,
     DEC_SECURE_RESET,
     DEC_COLUMNS,
     DEC_COMM_REPORTS,
@@ -1093,7 +1095,7 @@ VT510 = Model(
     | {"&4", '"?', '"4', "%0", '">', "%=", "&5", "%3", "%2"},  # the VT5xx sets
     renditions=VT300_RENDITIONS,
     color_depth="monochrome",
-    keymap=VT220_KEYMAP,
+    keymap=VT510_KEYMAP,
     options=frozenset({VT510_PRINTER_PORT, VT510_COMM_PORTS}),
     control_capabilities=VT510_CONTROLS
     | frozenset(
@@ -1102,6 +1104,7 @@ VT510 = Model(
             DEC_KEY_POSITION,
             DEC_KEY_PROGRAMMING,
             DEC_KEYBOARD_LEDS,
+            DEC_LOCAL_FUNCTION_KEYS,
             DEC_USER_KEYS,
             DEC_STATUS_LINE,
             DEC_DISPLAYED_EXTENT,

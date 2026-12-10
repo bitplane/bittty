@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING
 from .. import constants
 from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
 from ..keyboard.keymap import (
+    DECFNK_KEYS,
+    LOCAL_FUNCTION_KEY_DEFAULTS,
+    LOCAL_FUNCTION_KEYS,
     KEYPAD_POSITIONS,
     PF_KEYS,
     KeyMap,
@@ -64,6 +67,7 @@ from ..options import (
     DEC_KEY_PROGRAMMING,
     DEC_KEYBOARD_DIALECT,
     DEC_KEYBOARD_LEDS,
+    DEC_LOCAL_FUNCTION_KEYS,
     DEC_USER_KEYS,
     KITTY_KEYBOARD,
     XTERM_MODIFY_KEYS,
@@ -183,6 +187,9 @@ class KeyboardDevice(Device):
             self.handlers["DECRQPKFM"] = self.report_key_memory
         if DEC_KEYBOARD_DIALECT in board.model.provides:
             self.handlers["DECKBD"] = self.select_keyboard
+        if DEC_LOCAL_FUNCTION_KEYS in board.model.provides:
+            self.handlers["DECLFKC"] = self.control_local_function_keys
+        self.local_function_keys = dict(LOCAL_FUNCTION_KEY_DEFAULTS)  # DECLFKC's, for F1-F4
         if DEC_KEY_POSITION in board.model.provides:
             self.handlers["DECSMKR"] = self.select_modifier_keys
         self.modifier_functions = dict(MODIFIER_FUNCTIONS)  # DECSMKR's, for each modifier key
@@ -396,12 +403,66 @@ class KeyboardDevice(Device):
                 self.transmit(definition.sequence)
             elif self._kept is None:
                 self._echo(definition.sequence.decode("latin-1"))
-        elif self._kept is not None:
+        else:
+            self.perform_local_function(definition.function)
+
+    def perform_local_function(self, function: int) -> None:
+        """One of table 8-5's local functions, those bittty has: Print (2) as MC 0 prints, by
+        DECPEX; Hard Reset (7); Toggle Autoprint (8); Send Answerback (10); Print Composed Main
+        Display (11) as MC ?10 prints. Hold, Set-Up, Break, Disconnect, the pans and the rest belong
+        to Set-Up and the line, which bittty does not have. Asked what a key sends, none counts."""
+        if self._kept is not None:
             return
-        elif definition.function == 7:
+        printer = self.board.printer
+        if function == 2:
+            printer.print_screen(respect_extent=True)
+        elif function == 7:
             self.board.reset(hard=True)
-        elif definition.function == 10:
+        elif function == 8:
+            printer.auto_print = not printer.auto_print
+        elif function == 10:
             self.board.console.send_answerback()
+        elif function == 11:
+            printer.print_screen()
+
+    def control_local_function_keys(self, operation: Operation) -> None:
+        """DECLFKC — Pk;Pf pairs: F1-F4 (Pk 1-4, 0 all four) perform their local function (Pf 1),
+        send their sequence unshifted only (2), or nothing (3); 0 restores the default. F5 stays
+        the operator's. A pair that is not one is skipped."""
+        params = operation.args[0]
+        for key, function in zip(params[::2], params[1::2], strict=False):
+            key, function = key or 0, function or 0
+            if key > 4 or function > 3:
+                continue
+            for name in [f"f{n}" for n in range(1, 5)] if key == 0 else [f"f{key}"]:
+                self.local_function_keys[name] = function or LOCAL_FUNCTION_KEY_DEFAULTS[name]
+
+    def _dec_function_key(self, name: str, mods: KeyModifiers) -> bool:
+        """The VT510's function, editing and cursor keys: a local function, or DECFNK's CSI n ; m ~
+        for the modifiers the key codes. False leaves an unmodified key to the keymap."""
+        local = self._local_function(name, mods)
+        if local is not None:
+            self.perform_local_function(local)
+            return True
+        code, coded = DECFNK_KEYS[name]
+        mods &= coded
+        if not mods:
+            return False
+        self.transmit(self.board.c1(f"\x1b[{code};{modifier_number(mods)}~"))
+        return True
+
+    def _local_function(self, name: str, mods: KeyModifiers) -> int | None:
+        """The local function a key performs with these modifiers, 0 for none at all, as DECLFKC
+        has F1-F4: performing theirs (1), sending their sequence but not with Shift or Ctrl (2), or
+        disabled (3). None: the key sends."""
+        setting = self.local_function_keys.get(name, 1)
+        if setting is None:
+            return None
+        if setting == 3:
+            return 0
+        if setting == 2:
+            return 0 if mods & (M.SHIFT | M.CTRL) else None
+        return LOCAL_FUNCTION_KEYS.get((name, modifier_number(mods)))
 
     # --- key position mode: DECKPM's DECEKBD reports, and DECSMKR --- #
 
@@ -728,6 +789,8 @@ class KeyboardDevice(Device):
         self.modify_keys.reset()
         self.format_keys.reset()
         self.end_position_report()  # DECKPM resets with DECSTR
+        if hard:
+            self.local_function_keys = dict(LOCAL_FUNCTION_KEY_DEFAULTS)
         if hard or self.board.model.decstr_restores_modifier_keys:
             self.modifier_functions = dict(MODIFIER_FUNCTIONS)
         if hard:
@@ -797,6 +860,8 @@ class KeyboardDevice(Device):
     def _named_key(self, name: str, mods: KeyModifiers) -> None:
         """Encode a named key from the active keymap; names it does not define are ignored."""
         keymap = self.keymap
+        if keymap.decfnk and name in DECFNK_KEYS and self._dec_function_key(name, mods):
+            return
         resource, code = EXTENDED_KEYS.get(name, (None, None))
         level = self.modify_keys[resource] if resource and keymap.modifiers else 2
         if level < 0 and name not in EDITING_KEYPAD:

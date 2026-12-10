@@ -16,6 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Mapping
 
+from .keys import KeyModifiers
+
 ESC = "\x1b"
 CSI = ESC + "["
 SS3 = ESC + "O"
@@ -93,6 +95,9 @@ class KeyMap:
     # editing legends send keypad codes.
     vt220_keypad: bool = False
     keypad_meta_prefix: bool = False  # Alt/Meta ESC-prefix keypad keys too (tmux)
+    # The VT510's DECFNK: function, editing and cursor keys code their modifiers as CSI n ; m ~, and
+    # its F1-F5 and Ctrl with the up and down arrows, Prev and Next are local function keys.
+    decfnk: bool = False
 
 
 def apply_modifier(sequence: str, modifier: int, *, keypad: bool = False, placement: int = 2) -> str:
@@ -129,6 +134,7 @@ def vt52_keymap(keymap: KeyMap) -> KeyMap:
         modifiers=False,
         modifiers_with_other_keys=False,
         keypad_modifiers=False,
+        decfnk=False,
         keypad={key: ESC + "?" + sequence[len(SS3) :] for key, sequence in keymap.keypad.items()},
     )
 
@@ -150,6 +156,7 @@ def vt100_mode_keymap(keymap: KeyMap) -> KeyMap:
         application={key: sent for key, sent in keymap.application.items() if keep(key)},
         modified={key: sent for key, sent in keymap.modified.items() if keep(key)},
         user_keys=False,
+        decfnk=False,
     )
 
 
@@ -249,6 +256,36 @@ VT220_KEYMAP = KeyMap(
     modifiers=False,
     user_keys=True,
 )
+
+# The VT510's: the VT220's keys with F1-F5 as CSI 11-15 ~, sent when they are not local function
+# keys (DECLFKC), and every key's modifiers as DECFNK codes them.
+VT510_KEYMAP = replace(VT220_KEYMAP, keys={**VT220_KEYMAP.keys, **dec_function_keys(1, 5)}, decfnk=True)
+
+_S, _C, _A = KeyModifiers.SHIFT, KeyModifiers.CTRL, KeyModifiers.ALT
+# DECFNK (VT510 RM table 5-5): each key's code and the modifiers it codes; a modifier it does not
+# is ignored ("Shift is not distinguished for the editing ... keys"). The PC layout's Home and End
+# are Find and Select (table 8-2, VT style).
+DECFNK_KEYS: dict[str, tuple[int, KeyModifiers]] = {
+    **{f"f{n}": (code, _S | _C | _A) for n, code in enumerate(DEC_FUNCTION_CODES, 1)},
+    "help": (28, _S | _C | _A), "menu": (29, _S | _C | _A),
+    "find": (1, _C | _A), "insert": (2, _C | _A), "delete": (3, _C | _A), "select": (4, _C | _A),
+    "home": (1, _C | _A), "end": (4, _C | _A), "pageup": (5, _A), "pagedown": (6, _A),
+    "left": (7, _A), "down": (8, _A), "up": (9, _A), "right": (10, _A),
+}  # fmt: skip
+
+# The VT510's local function keys (table 8-5, the VT keyboard), by key and modifier as DECPFK
+# numbers them (1 none, 2 Shift, 5 Ctrl, 7 Alt+Ctrl), to their local function. F1-F4 perform
+# theirs "either shifted, unshifted, or with the Ctrl key" (DECLFKC); F4's, Session, is the VT420's.
+LOCAL_FUNCTION_KEYS = {
+    ("f1", 1): 1, ("f1", 2): 1, ("f1", 5): 1, ("f1", 7): 47,  # Hold; Primary keyboard language
+    ("f2", 1): 2, ("f2", 2): 11, ("f2", 5): 8, ("f2", 7): 48,  # Print, Print Composed, Toggle Autoprint
+    ("f3", 1): 3, ("f3", 2): 3, ("f3", 5): 7,  # Set-Up; Hard Reset
+    ("f4", 1): 4, ("f4", 2): 4, ("f4", 5): 4,  # Session
+    ("f5", 1): 5, ("f5", 2): 9, ("f5", 5): 10,  # Break, Disconnect, Send Answerback
+    ("up", 5): 20, ("down", 5): 21, ("pageup", 5): 24, ("pagedown", 5): 25,  # the pans
+}  # fmt: skip
+# DECLFKC's F1-F4 at power-on: 1, performing their local function; None, F4's, sending its sequence.
+LOCAL_FUNCTION_KEY_DEFAULTS: dict[str, int | None] = {"f1": 1, "f2": 1, "f3": 1, "f4": None}
 
 # Linux console: the distinctive F1-F5 as ESC [ [ A .. E, F6-F12 as CSI-tilde.
 LINUX_KEYMAP = KeyMap(
