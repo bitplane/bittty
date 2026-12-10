@@ -176,8 +176,8 @@ class KeyboardDevice(Device):
         # default, or VT style.
         self.pc_style = board.model.keymap.pc_local_keys is not None
         # Its Caps Lock key, when the chrome reports it pressed and released: whether it is held, whether
-        # a key extended it while held, and whether the chrome has reported it at all.
-        self._caps_held = self._extended = self._caps_key = False
+        # a key extended it while held, and whether the chrome has reported it at all; and its Num Lock key's.
+        self._caps_held = self._extended = self._caps_key = self._num_key = False
         self._national_keys: dict[int, str] = {}  # what national mode sends for a character
         self.handlers = {
             "XTMODKEYS": lambda op: self.modify_keys.set(op.args[0]),
@@ -428,7 +428,7 @@ class KeyboardDevice(Device):
     def perform_local_function(self, function: int) -> None:
         """One of table 8-5's local functions, those bittty has: Hold (1); Print (2) as MC 0 prints,
         by DECPEX; Hard Reset (7); Toggle Autoprint (8); Send Answerback (10); Print Composed Main
-        Display (11) as MC ?10 prints. Set-Up, Break, Disconnect, the pans and the rest belong to
+        Display (11) as MC ?10 prints; ± VT/IBM Style (53). Set-Up, Break, Disconnect, the pans and the rest belong to
         Set-Up and the line, which bittty does not have. Asked what a key sends, none counts."""
         if self._kept is not None:
             return
@@ -447,6 +447,8 @@ class KeyboardDevice(Device):
             self.board.console.send_answerback()
         elif function == 11:
             printer.print_screen()
+        elif function == 53:
+            self.pc_style = not self.pc_style
 
     def control_local_function_keys(self, operation: Operation) -> None:
         """DECLFKC — Pk;Pf pairs: F1-F4 (Pk 1-4, 0 all four) perform their local function (Pf 1),
@@ -534,8 +536,8 @@ class KeyboardDevice(Device):
 
     def _extension(self, key: str, mods: KeyModifiers) -> bool:
         """A key with Caps Lock held: F1-F10 are F11-F20 (8.3), + is the VT layout's minus but in PC
-        style's numeric mode (table 8-3), and in PC style Print Screen and Pause perform table 8-5's
-        local functions. False: the key is no extension."""
+        style's numeric mode (table 8-3), Num Lock toggles VT and PC style, and in PC style Print Screen
+        and Pause perform table 8-5's other local functions. False: the key is no extension."""
         function = self.keymap.pc_extension_keys.get((key, modifier_number(mods))) if self.pc_style else None
         if function is not None:
             self.perform_local_function(function)
@@ -543,6 +545,8 @@ class KeyboardDevice(Device):
             self._named_key(f"f{int(key[1:]) + 10}", mods)
         elif key == "kp_add" and not (self.pc_style and self.board.modes.numeric_keypad):
             self._legacy_numpad("-", mods)
+        elif key == "num_lock":
+            self.perform_local_function(53)
         else:
             return False
         return True
@@ -1075,8 +1079,10 @@ class KeyboardDevice(Device):
             return
         chrome_caps = event.modifiers & M.CAPS_LOCK
         caps_key = event.key == "caps_lock" and self.pc_keyboard
-        if caps_key and self._kept is None:
-            self._caps_key = True
+        num_key = event.key == "num_lock" and self.pc_keyboard
+        if self._kept is None:
+            self._caps_key |= caps_key
+            self._num_key |= num_key
         if self.board.modes.recognizes(True, 109):  # DECCAPSLK: the locks are the terminal's
             event = self._board_locks(event)
         if self.board.modes.key_position and self._kept is None:  # what a key sends is its codes
@@ -1085,6 +1091,8 @@ class KeyboardDevice(Device):
         if caps_key:
             self._caps_lock_key(event)
             return
+        if num_key and event.event_type == "press" and not self._caps_held and self._kept is None:
+            self.board.modes.set_mode(108, not self.board.modes.num_lock_mode, private=True)  # table 8-5's 52
         if self.lock_style and (chrome_caps or event.modifiers & M.CAPS_LOCK):
             event = self._locked(event)
         self._encode_key(event, programmed=self.programmable)
@@ -1092,10 +1100,12 @@ class KeyboardDevice(Device):
     def _board_locks(self, event: KeyEvent) -> KeyEvent:
         """The VT510 keeps its own Caps Lock and Num Lock, DECCAPSLK's and DECNUMLK's: the chrome's
         lock changing sets the terminal's, as the host's control does, and the key goes by the
-        terminal's. Asking what a key sends changes neither."""
+        terminal's. Once the chrome reports a PC keyboard's lock key, that key sets the lock instead.
+        Asking what a key sends changes neither."""
         modes = self.board.modes
         reported = event.modifiers & _LOCKS
-        follows = M.NUM_LOCK if self._caps_key and self.pc_keyboard else _LOCKS  # the Caps Lock key's own
+        keys = (M.CAPS_LOCK if self._caps_key else M.NONE) | (M.NUM_LOCK if self._num_key else M.NONE)
+        follows = M(int(_LOCKS) & ~int(keys)) if self.pc_keyboard else _LOCKS  # not a lock whose key it has
         if self._kept is None:
             for flag, number in ((M.CAPS_LOCK, 109), (M.NUM_LOCK, 108)):
                 if (reported ^ self._chrome_locks) & flag & follows:

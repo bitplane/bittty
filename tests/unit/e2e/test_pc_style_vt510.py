@@ -253,3 +253,43 @@ def test_the_vt_keyboard_has_no_extension_keys():
     board, wire = _board("")
     _extended(board, KeyEvent("f6"))
     assert "".join(wire.data) == f"{CSI}17~"
+
+
+# --- The Num Lock key (table 8-5: Num Lock State in both styles, VT/IBM Style with Lock) --- #
+
+
+@pytest.mark.parametrize(("pc_style", "sent"), [(True, ""), (False, f"{SS3}P")])
+def test_the_num_lock_key_toggles_the_terminals_lock_in_either_style(pc_style, sent):
+    """In VT style the key is PF1 too (table 8-3). Once the chrome reports the key, the terminal goes by
+    it, not by the chrome's lock: a press toggles it, and neither a release nor the flag does."""
+    board, wire = _board(pc_style=pc_style)
+    board.display.input_key(KeyEvent("num_lock"))
+    board.display.input_key(KeyEvent("num_lock", M.NUM_LOCK, "release"))
+    assert (board.modes.num_lock_mode, "".join(wire.data)) == (True, sent)
+    board.display.input_key(KeyEvent("num_lock", M.NUM_LOCK))
+    board.display.input_key(KeyEvent("kp_end", M.NUM_LOCK))
+    assert board.modes.num_lock_mode is False
+
+
+def test_the_num_lock_key_chooses_the_keypads_legends():
+    board, wire = _board()
+    board.display.input_key(KeyEvent("num_lock"))
+    board.display.input_key(KeyEvent("kp_end"))
+    board.display.input_key(KeyEvent("num_lock", M.NUM_LOCK))
+    board.display.input_key(KeyEvent("kp_end", M.NUM_LOCK))
+    assert "".join(wire.data) == f"1{CSI}4~"
+
+
+@pytest.mark.parametrize("pc_style", [True, False])
+def test_lock_with_num_lock_toggles_vt_and_pc_style(pc_style):
+    """Table 8-5's function 53, ± VT/IBM Style. It is an extension keystroke: neither lock toggles,
+    and Num Lock sends nothing."""
+    board, wire = _board(pc_style=pc_style)
+    _extended(board, KeyEvent("num_lock"))
+    assert board.keyboard.pc_style is not pc_style
+    assert (board.modes.num_lock_mode, board.modes.caps_lock_mode, "".join(wire.data)) == (False, False, "")
+
+
+def test_asking_what_num_lock_sends_toggles_nothing():
+    board, _ = _board(pc_style=False)
+    assert (_sends(board, "num_lock"), board.modes.num_lock_mode) == (f"{SS3}P", False)
