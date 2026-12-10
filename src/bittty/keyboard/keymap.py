@@ -104,6 +104,9 @@ class KeyMap:
     declfkc: Mapping[str, int | None] = field(default_factory=dict)
     # Ctrl-S holds the screen and Ctrl-Q releases it while XOFF support is on (the VT220).
     xoff_keys: bool = False
+    # The enhanced PC keyboard's local function keys in PC style, as local_keys; None: the keymap's
+    # PC keyboard has VT style alone.
+    pc_local_keys: Mapping[tuple[str, int], int] | None = None
 
 
 def apply_modifier(sequence: str, modifier: int, *, keypad: bool = False, placement: int = 2) -> str:
@@ -278,6 +281,33 @@ VT510_LOCAL_KEYS = {
     ("up", 5): 20, ("down", 5): 21, ("pageup", 5): 24, ("pagedown", 5): 25,  # the pans
 }  # fmt: skip
 
+# The VT510's enhanced PC keyboard in PC style (table 8-5): Scroll Lock holds, Print Screen prints, and
+# Ctrl and Shift with it toggle autoprint and print the composed main display; the pans are the VT
+# keyboard's. The rest are Caps Lock held with a key, which the chrome does not send.
+VT510_PC_STYLE_LOCAL_KEYS = {
+    ("scroll_lock", 1): 1, ("print_screen", 1): 2, ("print_screen", 5): 8, ("print_screen", 2): 11,
+    ("up", 5): 20, ("down", 5): 21, ("pageup", 5): 24, ("pagedown", 5): 25,
+}  # fmt: skip
+# PC style's unmodified Home and Delete (table 8-2); DECFNK codes them modified as in VT style.
+PC_STYLE_EDITING = {"home": CSI + "H", "delete": "\x7f"}
+# The PC keypad's keys by the chrome's names for them, as the legends of the keypad tables.
+PC_KEYPAD = {
+    **{f"kp_{legend}": legend for legend in "0123456789"},
+    **{f"kp_{name}": position for name, position in KEYPAD_POSITIONS.items()},
+    "kp_decimal": ".", "kp_divide": "/", "kp_multiply": "*", "kp_subtract": "-", "kp_add": "+",
+    "kp_enter": "Enter", "num_lock": "Num Lock",
+}  # fmt: skip
+# Table 8-3: the PC keypad's keys that are another on the VT layout's: Num Lock, /, * and - are PF1-PF4,
+# and + is the comma, but "+" in numeric mode.
+PC_KEYPAD_VT_KEYS = {"Num Lock": "pf1", "/": "pf2", "*": "pf3", "-": "pf4", "+": ","}
+# Table 8-4: in PC style's numeric mode, with Num Lock off or Shift with it on, the editing legends; 5 has none.
+PC_STYLE_KEYPAD_EDITING = {
+    "0": CSI + "2~", "1": CSI + "4~", "2": CSI + "B", "3": CSI + "6~", "4": CSI + "D", "5": "",
+    "6": CSI + "C", "7": CSI + "H", "8": CSI + "A", "9": CSI + "5~", ".": "\x7f",
+}  # fmt: skip
+# 8.3: in VT style, Print Screen, Scroll Lock and Pause are F13, F14 and F15.
+PC_VT_STYLE_FUNCTION_KEYS = {"print_screen": "f13", "scroll_lock": "f14", "pause": "f15"}
+
 # VT220: PF1-PF4, F6-F20 (F1-F5 are local function keys; F15 is Help and F16 is Do), the six-key
 # editing keypad (Find, Insert Here, Remove, Select, Prev, Next), and no modifier encoding.
 VT220_KEYMAP = KeyMap(
@@ -309,19 +339,20 @@ VT420_KEYMAP = replace(
 )
 
 # The VT510's: the VT220's keys with F1-F5 as CSI 11-15 ~, sent when they are not local function
-# keys (DECLFKC), and every key's modifiers as DECFNK codes them.
+# keys (DECLFKC), and every key's modifiers as DECFNK codes them. Its enhanced PC keyboard has PC style.
 VT510_KEYMAP = replace(
     VT320_KEYMAP,
     keys={**VT320_KEYMAP.keys, **dec_function_keys(1, 5)},
     decfnk=True,
     local_keys=VT510_LOCAL_KEYS,
     declfkc={"f1": 1, "f2": 1, "f3": 1, "f4": None},  # F4 has no local function in table 8-5
+    pc_local_keys=VT510_PC_STYLE_LOCAL_KEYS,
 )
 
 _S, _C, _A = KeyModifiers.SHIFT, KeyModifiers.CTRL, KeyModifiers.ALT
 # DECFNK (VT510 RM table 5-5): each key's code and the modifiers it codes; a modifier it does not
 # is ignored ("Shift is not distinguished for the editing ... keys"). The PC layout's Home and End
-# are Find and Select (table 8-2, VT style).
+# are Find and Select (table 8-2, VT style); PC style changes only the unmodified keys.
 DECFNK_KEYS: dict[str, tuple[int, KeyModifiers]] = {
     **{f"f{n}": (code, _S | _C | _A) for n, code in enumerate(DEC_FUNCTION_CODES, 1)},
     "help": (28, _S | _C | _A), "menu": (29, _S | _C | _A),

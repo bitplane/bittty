@@ -11,6 +11,11 @@ from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
 from ..keyboard.keymap import (
     DECFNK_KEYS,
     KEYPAD_POSITIONS,
+    PC_KEYPAD,
+    PC_KEYPAD_VT_KEYS,
+    PC_STYLE_EDITING,
+    PC_STYLE_KEYPAD_EDITING,
+    PC_VT_STYLE_FUNCTION_KEYS,
     PF_KEYS,
     KeyMap,
     apply_modifier,
@@ -167,6 +172,9 @@ class KeyboardDevice(Device):
         # The keyboard: its language (North American) and whether its layout is enhanced PC.
         self.language = 1
         self.pc_layout = False
+        # Set-Up's style for an enhanced PC keyboard with styles (VT510 RM 8.2): PC style, the factory
+        # default, or VT style.
+        self.pc_style = board.model.keymap.pc_local_keys is not None
         self._national_keys: dict[int, str] = {}  # what national mode sends for a character
         self.handlers = {
             "XTMODKEYS": lambda op: self.modify_keys.set(op.args[0]),
@@ -462,7 +470,9 @@ class KeyboardDevice(Device):
     def _local_function(self, name: str, mods: KeyModifiers) -> int | None:
         """The local function a key performs with these modifiers by the keymap, 0 for none at all, as
         DECLFKC has F1-F4: performing theirs (1), sending their sequence but not with Shift or Ctrl
-        (2), or disabled (3). None: the key sends."""
+        (2), or disabled (3). In PC style F1-F4 are no local function keys. None: the key sends."""
+        if self.pc_keyboard and self.pc_style:
+            return self.keymap.pc_local_keys.get((name, modifier_number(mods)))
         setting = self.local_function_keys.get(name, 1)
         if setting is None:
             return None
@@ -471,6 +481,54 @@ class KeyboardDevice(Device):
         if setting == 2:
             return 0 if mods & (M.SHIFT | M.CTRL) else None
         return self.keymap.local_keys.get((name, modifier_number(mods)))
+
+    # --- the enhanced PC keyboard's styles --- #
+
+    @property
+    def pc_keyboard(self) -> bool:
+        """Whether the keyboard is an enhanced PC one with PC and VT styles (the VT510's)."""
+        return self.pc_layout and self.keymap.pc_local_keys is not None
+
+    def _pc_key(self, key: str, mods: KeyModifiers) -> bool:
+        """The enhanced PC keyboard's keys that are not the VT keyboard's (VT510 RM ch. 8): Shift-Tab is
+        CBT, the keypad is tables 8-3 and 8-4's, and PC style's unmodified Home and Delete table 8-2's.
+        In VT style Print Screen, Scroll Lock and Pause are F13-F15. False: the key is the VT keyboard's."""
+        if key == "tab" and mods & M.SHIFT:
+            self.transmit(self.board.c1("\x1b[Z"))
+            return True
+        legend = PC_KEYPAD.get(key)
+        if legend is not None:
+            self._pc_keypad(legend, mods)
+            return True
+        if not self.pc_style:
+            function = PC_VT_STYLE_FUNCTION_KEYS.get(key)
+            if function is not None:
+                self._named_key(function, mods)
+            return function is not None
+        if key in PC_STYLE_EDITING and not mods & (M.CTRL | M.ALT):
+            self.transmit(self.board.c1(PC_STYLE_EDITING[key]))
+            return True
+        return False
+
+    def _pc_keypad(self, legend: str, mods: KeyModifiers) -> None:
+        """The enhanced PC keyboard's numeric keypad. In PC style's numeric mode (table 8-4), a key sends
+        its numeral with Num Lock or Shift, but not both, else its editing legend's sequence; /, *, -,
+        + and Enter send themselves, and Num Lock nothing. Otherwise its keys are the VT layout's
+        (table 8-3): Num Lock, /, * and - are PF1-PF4, and + the comma, but "+" in numeric mode."""
+        numeric = self.board.modes.numeric_keypad
+        if numeric and self.pc_style:
+            editing = PC_STYLE_KEYPAD_EDITING.get(legend)
+            if editing is not None and self.board.modes.num_lock_mode == bool(mods & M.SHIFT):
+                if editing:
+                    self.transmit(self.board.c1(editing))
+            elif legend != "Num Lock":
+                self._legacy_numpad(legend, M.NONE, numeric=True)
+            return
+        key = PC_KEYPAD_VT_KEYS.get(legend, legend)
+        if key.startswith("pf"):
+            self._named_key(key, mods)
+        else:
+            self._legacy_numpad(legend if numeric else key, mods)
 
     # --- key position mode: DECKPM's DECEKBD reports, and DECSMKR --- #
 
@@ -1062,6 +1120,8 @@ class KeyboardDevice(Device):
         bits = event.modifiers
         mods = bits & LEGACY_MODIFIERS
         if self.keymap.xoff_keys and self._xoff_key(key, mods):
+            return
+        if self.pc_keyboard and self._pc_key(key, mods):
             return
         if key.startswith("f") and key[1:].isdigit():
             self._legacy_fkey(int(key[1:]), mods)

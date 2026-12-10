@@ -47,7 +47,8 @@ def test_decfnk(key, mods, sent):
 
 
 def test_the_pc_layouts_editing_keys_are_the_vt_layouts():
-    """VT style (table 8-2): Home is Find, End is Select."""
+    """Modified, Home is Find and End is Select, as DECFNK codes them: table 8-2's PC style sequences
+    are the unmodified keys'."""
     board, _ = _board()
     board.feed_host_data(f"{E}[2;1 }}".encode())
     assert (_sends(board, "home", C), _sends(board, "end", A)) == (f"{E}[1;5~", f"{E}[4;3~")
