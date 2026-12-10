@@ -100,6 +100,8 @@ class KeyMap:
     decfnk: bool = False
     # Local function keys: (key, modifier as DECPFK numbers it) -> the local function it performs (udk.py).
     local_keys: Mapping[tuple[str, int], int] = field(default_factory=dict)
+    # DECLFKC's F1-F4 at power-on: 1 performs the local function, None sends the key's sequence.
+    declfkc: Mapping[str, int | None] = field(default_factory=dict)
 
 
 def apply_modifier(sequence: str, modifier: int, *, keypad: bool = False, placement: int = 2) -> str:
@@ -144,7 +146,7 @@ def vt52_keymap(keymap: KeyMap) -> KeyMap:
 
 # DEC's keyboards in VT100 and VT52 modes (VT220 RM table 4-3, EK-VT3XX-TP-002 table 3-4, the VT420
 # guide): the editing keys, F6-F20, Help and Do send nothing, except F11, F12 and F13; no UDKs.
-_VT100_MODE_KEEPS = frozenset({*ARROWS, *PF_KEYS, *SS3_FUNCTION_KEYS})
+_VT100_MODE_KEEPS = frozenset({*ARROWS, *PF_KEYS})
 VT100_MODE_KEYS = {"f11": ESC, "f12": "\b", "f13": "\n"}
 
 
@@ -252,6 +254,16 @@ VT220_LOCAL_KEYS = {
     ("f1", 1): 1, ("f2", 1): 2, ("f2", 5): 8, ("f3", 1): 3, ("f5", 1): 5, ("f5", 2): 9, ("f5", 5): 10,
 }  # fmt: skip
 
+# The VT420's (VT420 UU chapter 4): F1 Hold, F2 Print, Ctrl-F2 Toggle Autoprint, F3 Set-Up, F4 Session,
+# and the VT220's Break. F1-F4 perform theirs "either shifted, unshifted, or with the Ctrl key" (DECLFKC),
+# and Alt is no modifier until DECSMKR makes it one, so the keys do the same with Alt.
+_VT420_LOCAL_KEYS = {
+    ("f1", 1): 1, ("f1", 2): 1, ("f1", 5): 1, ("f2", 1): 2, ("f2", 2): 2, ("f2", 5): 8,
+    ("f3", 1): 3, ("f3", 2): 3, ("f3", 5): 3, ("f4", 1): 4, ("f4", 2): 4, ("f4", 5): 4,
+    ("f5", 1): 5, ("f5", 2): 9, ("f5", 5): 10,
+}  # fmt: skip
+VT420_LOCAL_KEYS = {**_VT420_LOCAL_KEYS, **{(key, mods + 2): f for (key, mods), f in _VT420_LOCAL_KEYS.items()}}
+
 # The VT510's local function keys (table 8-5, the VT keyboard), by key and modifier as DECPFK
 # numbers them (1 none, 2 Shift, 5 Ctrl, 7 Alt+Ctrl), to their local function. F1-F4 perform
 # theirs "either shifted, unshifted, or with the Ctrl key" (DECLFKC); F4's, Session, is the VT420's.
@@ -280,10 +292,23 @@ VT220_KEYMAP = KeyMap(
     local_keys=VT220_LOCAL_KEYS,
 )
 
+# The VT420's: the VT220's keys with F1-F4 as CSI 11-14 ~ (VT420 RM table 3-6), sent when DECLFKC has
+# them send, in VT400 mode only.
+VT420_KEYMAP = replace(
+    VT220_KEYMAP,
+    keys={**VT220_KEYMAP.keys, **dec_function_keys(1, 4)},
+    local_keys=VT420_LOCAL_KEYS,
+    declfkc=dict.fromkeys(("f1", "f2", "f3", "f4"), 1),
+)
+
 # The VT510's: the VT220's keys with F1-F5 as CSI 11-15 ~, sent when they are not local function
 # keys (DECLFKC), and every key's modifiers as DECFNK codes them.
 VT510_KEYMAP = replace(
-    VT220_KEYMAP, keys={**VT220_KEYMAP.keys, **dec_function_keys(1, 5)}, decfnk=True, local_keys=VT510_LOCAL_KEYS
+    VT220_KEYMAP,
+    keys={**VT220_KEYMAP.keys, **dec_function_keys(1, 5)},
+    decfnk=True,
+    local_keys=VT510_LOCAL_KEYS,
+    declfkc={"f1": 1, "f2": 1, "f3": 1, "f4": None},  # F4 has no local function in table 8-5
 )
 
 _S, _C, _A = KeyModifiers.SHIFT, KeyModifiers.CTRL, KeyModifiers.ALT
@@ -298,8 +323,6 @@ DECFNK_KEYS: dict[str, tuple[int, KeyModifiers]] = {
     "left": (7, _A), "down": (8, _A), "up": (9, _A), "right": (10, _A),
 }  # fmt: skip
 
-# DECLFKC's F1-F4 at power-on: 1, performing their local function; None, F4's, sending its sequence.
-LOCAL_FUNCTION_KEY_DEFAULTS: dict[str, int | None] = {"f1": 1, "f2": 1, "f3": 1, "f4": None}
 
 # Linux console: the distinctive F1-F5 as ESC [ [ A .. E, F6-F12 as CSI-tilde.
 LINUX_KEYMAP = KeyMap(

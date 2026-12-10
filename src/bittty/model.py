@@ -197,6 +197,7 @@ from .keyboard.keymap import (
     URXVT_KEYMAP,
     VT100_KEYMAP,
     VT220_KEYMAP,
+    VT420_KEYMAP,
     VT510_KEYMAP,
     XTERM_KEYMAP,
     KeyMap,
@@ -1044,11 +1045,12 @@ VT420 = Model(
     levels=VT420_LEVELS,
     renditions=VT220_RENDITIONS,
     color_depth="monochrome",
-    keymap=VT220_KEYMAP,
+    keymap=VT420_KEYMAP,
     options=frozenset({DEC_PRINTER_PORT}),
     control_capabilities=VT420_CONTROLS
     | {
         DEC_KEY_POSITION,
+        DEC_LOCAL_FUNCTION_KEYS,
         DEC_USER_KEYS,
         DEC_STATUS_LINE,
         DEC_UPSS,

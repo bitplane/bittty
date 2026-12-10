@@ -5,6 +5,11 @@ Data/Talk, and Break, do not send codes; they are local function keys", in every
 The VT320 and VT420 user guides give their functions: Print Screen prints and Ctrl-Print Screen
 turns auto print mode on or off; Shift-Break disconnects and Ctrl-Break sends the answerback
 message. "The Print Screen key does not work in printer controller mode" (VT320 UU chapter 6).
+
+The VT420 has DECLFKC (VT420 RM chapter 11): F1-F4 perform their local function "either shifted,
+unshifted, or with the Ctrl key" (Pf 1, the default), the unshifted key sends its sequence, CSI
+11-14 ~ (table 3-6), and nothing with Shift or Ctrl (2), or the key is disabled (3). "Applications
+cannot disable the F5 (Break) key."
 """
 
 import pytest
@@ -80,3 +85,59 @@ def test_ctrl_break_sends_the_answerback_message(model):
     board.display.input_key(KeyEvent("f5", C))
     board.display.input_key(KeyEvent("f5"))
     assert "".join(wire.data) == "ab"
+
+
+# --- the VT420's DECLFKC --- #
+
+
+def test_the_vt420s_f1_to_f4_are_local_with_shift_ctrl_or_alt():
+    """Alt is no modifier on the VT420 unless DECSMKR makes it one."""
+    board, _, paper = _printing(VT420)
+    board.display.input_key(KeyEvent("f2", S))
+    board.display.input_key(KeyEvent("f2", A))
+    assert bytes(paper.data) == b"mid\r\nend\r\n" * 2
+
+
+def test_declfkc_has_the_vt420s_keys_send_unshifted_only():
+    board, _ = _board(VT420)
+    board.feed_host_data(b"\x1b[0;2*}")
+    assert [_sends(board, f"f{n}") for n in range(1, 5)] == [f"\x1b[{code}~" for code in (11, 12, 13, 14)]
+    assert [_sends(board, "f1", mods) for mods in (S, C)] == ["", ""]
+
+
+def test_the_vt420s_f1_to_f4_send_nothing_in_vt100_mode():
+    board, _ = _board(VT420)
+    board.feed_host_data(b'\x1b[0;2*}\x1b[61"p\x1b[0;2*}')
+    assert [_sends(board, f"f{n}") for n in range(1, 5)] == [""] * 4
+
+
+def test_declfkc_disables_print_screen_and_restores_it():
+    board, _, paper = _printing(VT420)
+    board.feed_host_data(b"\x1b[2;3*}")
+    board.display.input_key(KeyEvent("f2"))
+    assert bytes(paper.data) == b""
+    board.feed_host_data(b"\x1b[2;0*}")
+    board.display.input_key(KeyEvent("f2"))
+    assert bytes(paper.data) == b"mid\r\nend\r\n"
+
+
+def test_declfkc_leaves_break_alone():
+    board, wire = _board(VT420)
+    board.console.answerback = "ab"
+    board.feed_host_data(b"\x1b[5;2*}\x1b[5;3*}")
+    assert _sends(board, "f5") == ""
+    board.display.input_key(KeyEvent("f5", C))
+    assert "".join(wire.data) == "ab"
+
+
+def test_ris_restores_the_vt420s_local_function_keys():
+    board, _ = _board(VT420)
+    board.feed_host_data(b"\x1b[0;2*}\x1bc")
+    assert _sends(board, "f1") == ""
+
+
+@pytest.mark.parametrize("older", [VT220, VT320, VT340], ids=lambda model: model.name)
+def test_older_terminals_have_no_declfkc(older):
+    board, _ = _board(older)
+    board.feed_host_data(b"\x1b[0;2*}")
+    assert _sends(board, "f1") == ""

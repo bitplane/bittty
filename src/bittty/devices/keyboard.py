@@ -9,7 +9,6 @@ from .. import constants
 from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
 from ..keyboard.keymap import (
     DECFNK_KEYS,
-    LOCAL_FUNCTION_KEY_DEFAULTS,
     KEYPAD_POSITIONS,
     PF_KEYS,
     KeyMap,
@@ -188,7 +187,7 @@ class KeyboardDevice(Device):
             self.handlers["DECKBD"] = self.select_keyboard
         if DEC_LOCAL_FUNCTION_KEYS in board.model.provides:
             self.handlers["DECLFKC"] = self.control_local_function_keys
-        self.local_function_keys = dict(LOCAL_FUNCTION_KEY_DEFAULTS)  # DECLFKC's, for F1-F4
+        self.local_function_keys = dict(board.model.keymap.declfkc)  # DECLFKC's, for F1-F4
         if DEC_KEY_POSITION in board.model.provides:
             self.handlers["DECSMKR"] = self.select_modifier_keys
         self.modifier_functions = dict(MODIFIER_FUNCTIONS)  # DECSMKR's, for each modifier key
@@ -436,7 +435,7 @@ class KeyboardDevice(Device):
             if key > 4 or function > 3:
                 continue
             for name in [f"f{n}" for n in range(1, 5)] if key == 0 else [f"f{key}"]:
-                self.local_function_keys[name] = function or LOCAL_FUNCTION_KEY_DEFAULTS[name]
+                self.local_function_keys[name] = function or self.board.model.keymap.declfkc[name]
 
     def _dec_function_key(self, name: str, mods: KeyModifiers) -> bool:
         """The VT510's function, editing and cursor keys: DECFNK's CSI n ; m ~ for the modifiers the
@@ -787,7 +786,7 @@ class KeyboardDevice(Device):
         self.format_keys.reset()
         self.end_position_report()  # DECKPM resets with DECSTR
         if hard:
-            self.local_function_keys = dict(LOCAL_FUNCTION_KEY_DEFAULTS)
+            self.local_function_keys = dict(self.board.model.keymap.declfkc)
         if hard or self.board.model.decstr_restores_modifier_keys:
             self.modifier_functions = dict(MODIFIER_FUNCTIONS)
         if hard:
