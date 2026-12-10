@@ -984,11 +984,9 @@ VT220 = Model(
     da3_response=None,
     modes=Repertoire(VT220_MODES),
     levels=VT220_LEVELS,
-    # VT220 adds DEC Supplemental ("<") and the national replacement sets over
-    # the VT100, but DEC Technical (">") is a later (VT240/VT330) charset, and JIS Roman the VT382's.
-    charsets=frozenset(
-        {"B", "A", "0", "1", "2", "<", "4", "5", "6", "7", "=", "C", "E", "H", "K", "Q", "R", "Y", "Z", "%6"}
-    ),
+    # VT220 RM table 4-4: ASCII, DEC Supplemental, DEC Special Graphics and the national replacement
+    # sets. The VT100's alternate ROMs (1 and 2) are no later terminal's, and Portuguese is the VT3xx's.
+    charsets=frozenset({"B", "A", "0", "<", "4", "5", "6", "7", "=", "C", "E", "H", "K", "Q", "R", "Y", "Z"}),
     renditions=VT220_RENDITIONS,
     color_depth="monochrome",
     keymap=VT220_KEYMAP,
@@ -1110,7 +1108,7 @@ VT510 = Model(
     levels=VT510_LEVELS,
     charsets=VT220.charsets
     | {"%5", ">", "f", "9", "`", "96A", "96B", "96F", "96H", "96L", "96M"}
-    | {"&4", '"?', '"4', "%0", '">', "%=", "&5", "%3", "%2"},  # the VT5xx sets
+    | {"%6", "&4", '"?', '"4', "%0", '">', "%=", "&5", "%3", "%2"},  # Portuguese, and the VT5xx sets
     renditions=VT300_RENDITIONS,
     color_depth="monochrome",
     keymap=VT510_KEYMAP,

@@ -12,7 +12,7 @@ G3 set in VT100 mode".
 import pytest
 
 from bittty import Board
-from bittty.model import VT220, VT340, VT510, XTERM
+from bittty.model import VT100, VT220, VT320, VT340, VT420, VT510, XTERM
 
 E = "\x1b"
 GL = "".join(chr(c) for c in range(0x21, 0x7F))
@@ -105,3 +105,16 @@ def test_the_vt220_designates_no_g2_in_vt100_mode(level, shown):
     board = Board(width=20, height=2, model=VT220)
     board.feed_host_data(f'{E}[{level};1"p{E}[?42h{E}*K{E}N{{'.encode())
     assert board.blitter.current_page.get_line_text(0).rstrip() == shown
+
+
+@pytest.mark.parametrize(
+    ("model", "kinds"),
+    [(VT100, "BB-"), (VT220, "---"), (VT320, "--S"), (VT340, "--S"), (VT420, "--S"), (VT510, "--S")],
+)
+def test_the_alternate_roms_are_the_vt100s_and_portuguese_the_vt3xxs(model, kinds):
+    """The VT220 RM's table 4-4 has neither the VT100's alternate ROMs (1 and 2) nor Portuguese (%6). The
+    VT3xx's table 5-2, the VT420's 5-3 and the VT510's SCS have Portuguese and no alternate ROM. The
+    VT100 has its ROMs, which bittty draws as ASCII."""
+    level = str(model.conformance_level)
+    graphics = _shown(model, level, True, ["0"])[0]
+    assert "".join(_kinds(_shown(model, level, True, ["1", "2", "%6"]), graphics)) == kinds
