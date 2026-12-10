@@ -63,11 +63,12 @@ def test_an_id_dectid_does_not_list_changes_nothing(ps):
 
 
 def test_dectid_works_in_vt100_mode():
-    """The VT510 RM: it has no effect in VT52 mode, and no other limit."""
-    assert _replies(VT510, f'{E}[61;1"p{E}[0,q{E}[c') == f"{E}[?1;2c"
+    """The VT510 RM: it has no effect in VT52 mode, and no other limit. The change of level is a RIS,
+    which sends XOFF and XON."""
+    assert _replies(VT510, f'{E}[61;1"p{E}[0,q{E}[c') == f"\x13\x11{E}[?1;2c"
 
 
-@pytest.mark.parametrize(("reset", "answer"), [(f"{E}c", VT510.da1_response), (f"{E}[!p", f"{E}[?1;0c")])
+@pytest.mark.parametrize(("reset", "answer"), [(f"{E}c", "\x13\x11" + VT510.da1_response), (f"{E}[!p", f"{E}[?1;0c")])
 def test_ris_recalls_the_vt510_id_and_decstr_keeps_the_choice(reset, answer):
     """RIS "replaces all set-up features with their saved settings"; DECSTR's table leaves the ID."""
     assert _replies(VT510, f"{E}[1,q{reset}{E}[c") == answer

@@ -40,7 +40,7 @@ from .cursor import CursorDevice
 from .fonts import FontDevice
 from .keyboard import KeyboardDevice
 from .macros import MacroDevice
-from .modes import ModeDevice
+from .modes import ModeDevice, tell_keyboard_lock
 from .mouse import MouseDevice
 from .palette import PaletteDevice
 from .printer import PrinterDevice
@@ -210,8 +210,10 @@ class Board:
         for part in _FLOW_CONTROL.split(data):
             if part == b"\x13" and self.comm.obeys_xoff:
                 self.host.stop()
+                self.modes.reconcile(tell_keyboard_lock)
             elif part == b"\x11" and self.comm.obeys_xoff:
                 self.host.start()
+                self.modes.reconcile(tell_keyboard_lock)
             elif part:
                 self._process(part)
 
@@ -322,8 +324,10 @@ class Board:
         self.focused = focused
         self.keyboard.report_focus(focused)
 
-    def reset(self, hard: bool = True) -> None:
-        """Reset the terminal. hard is RIS (full power-on); soft is DECSTR. Both leave the status line."""
+    def reset(self, hard: bool = True, *, disconnect: bool = True) -> None:
+        """Reset the terminal. hard is RIS (full power-on); soft is DECSTR. Both leave the status line.
+        A hard reset but DECSR's disconnects the line, with XOFF and XON around it on a terminal that
+        sends them."""
         self.blitter.select_active_display(False)
         if hard:
             self.set_vt52(False)
@@ -338,7 +342,7 @@ class Board:
         self.graphics.reset(hard=hard)
         self.kitty_graphics.reset(hard=hard)
         self.iterm2.reset(hard=hard)
-        self.console.reset(hard=hard)
+        self.console.reset(hard=hard, disconnect=disconnect)
         self.notifications.reset(hard=hard)
         self.termprops.reset(hard=hard)
         self.query.reset(hard=hard)

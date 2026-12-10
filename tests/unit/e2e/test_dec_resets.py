@@ -37,10 +37,11 @@ def test_secure_reset_resets_and_confirms_its_number(model, pr, reply):
 
 @pytest.mark.parametrize("model", [VT420, VT510])
 def test_secure_reset_works_in_vt100_mode(model):
-    """ "DECSR works in all conformance levels (level 1 or higher)." """
+    """ "DECSR works in all conformance levels (level 1 or higher)." The VT510's change of level is a
+    RIS, with XOFF and XON; DECSR sends neither."""
     board, replies = _run(model, f'{E}[61;1"p{DIRTY}{E}[7+p')
     assert _was_reset(board)
-    assert replies == f"{E}[7*q"
+    assert replies == ("\x13\x11" if model is VT510 else "") + f"{E}[7*q"
 
 
 @pytest.mark.parametrize("model", [VT220, VT320, XTERM])

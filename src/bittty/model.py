@@ -753,6 +753,11 @@ class Model:
     # The lines a second smooth scroll adds: "6 lines per second" (VT100 UG, at 60 Hz); the VT510's
     # Smooth 2 is 9 (DECSSCLS).
     smooth_scroll_rate: int = 6
+    # Whether the host's XOFF locks the keyboard as well as stopping the line (the VT220 RM, the VT3xx's
+    # Wait indicator); False: keystrokes wait with the rest, as the VT420 keeps them in its buffer.
+    xoff_locks_keyboard: bool = False
+    # Whether RIS sends XOFF as it begins and XON when it is done (the VT420 RM and the VT510 RM).
+    ris_flow_control: bool = False
     # Whether resizing re-wraps soft-wrapped lines (VTE and kitty always do).
     reflows: bool = False
     # Page memory as (lines per page, pages) pairs; a page size not listed has one page (DECSLPP).
@@ -984,6 +989,7 @@ DEC_XOFF_LINE = SerialLine(transmit_flow_control=FlowControl.XON_XOFF)
 VT220 = Model(
     name="vt220",
     serial_line=DEC_XOFF_LINE,
+    xoff_locks_keyboard=True,
     da1_response="\033[?62;1;2;6;7;8;9c",
     da2_response="\033[>1;10;0c",
     da3_response=None,
@@ -1007,6 +1013,7 @@ VT220 = Model(
 VT320 = Model(
     name="vt320",
     serial_line=DEC_XOFF_LINE,
+    xoff_locks_keyboard=True,
     da1_response="\033[?63;1;2;6;7;8;9c",
     da2_response="\033[>24;10;0c",
     conformance_level=63,
@@ -1031,6 +1038,7 @@ VT320 = Model(
 VT340 = Model(
     name="vt340",
     serial_line=DEC_XOFF_LINE,
+    xoff_locks_keyboard=True,
     da1_response="\033[?63;1;2;4;6;7;8;9;15;16c",
     da2_response="\033[>19;10;0c",
     conformance_level=63,
@@ -1057,6 +1065,7 @@ VT340 = Model(
 VT420 = Model(
     name="vt420",
     serial_line=DEC_XOFF_LINE,
+    ris_flow_control=True,
     da1_response="\033[?64;1;2;6;7;8;9;15;18;21c",  # not 19: bittty has one session
     da2_response="\033[>41;10;0c",
     charsets=VT320.charsets,
@@ -1096,6 +1105,7 @@ VT510_DA1 = "\033[?64;1;2;7;8;9;15;18;21;44;45;46c"
 
 VT510 = Model(
     name="vt510",
+    ris_flow_control=True,
     da1_response=VT510_DA1,
     # DECTID's (VT510 RM), the North American terminal's.
     terminal_ids={

@@ -146,7 +146,7 @@ def tell_grapheme_clustering(device: ModeDevice) -> GraphemeClusteringChanged:
 
 
 def tell_keyboard_lock(device: ModeDevice) -> KeyboardLockChanged:
-    return KeyboardLockChanged(device.keyboard_locked)
+    return KeyboardLockChanged(device.board.keyboard.locked)
 
 
 def tell_keyboard_indicators(device: ModeDevice) -> KeyboardIndicatorChanged | None:

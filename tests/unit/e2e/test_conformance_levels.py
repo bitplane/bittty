@@ -12,6 +12,7 @@ from bittty import Board, KeyEvent, KeyModifiers, MemoryConnection
 from bittty.model import VT220, VT320, VT340, VT420, VT510, XTERM
 
 E = "\x1b"
+XOFF_XON = "\x13\x11"  # what the VT420's and VT510's RIS sends
 # ANSI DECRQM (IRM); DECRQM of DECOM, DECLRMM, DECKPM, DECKKDM, DECNCSM and DECNRCM; the keyboard
 # DSR, DECXCPR, the macro space DSR, DA3 and DECRQSS of DECSCL; then DECSLRM and a CPR.
 PROBE = (
@@ -88,8 +89,10 @@ def test_dec_terminals_power_on_at_their_own_level(model, level):
     [(VT320, "62", "63"), (VT420, "62", "64"), (VT420, "63", "64"), (VT510, "63", "64")],
 )
 def test_a_level_between_selects_the_dec_terminals_own(model, asked, selected):
-    """A VT300 has no level 2 and a VT400 no level 2 or 3: those levels select its own, which includes them."""
-    assert _replies(model, f'{E}[{asked};1"p{E}P$q"p{E}\\') == f'{E}P0$r{selected};1"p{E}\\'
+    """A VT300 has no level 2 and a VT400 no level 2 or 3: those levels select its own, which includes them.
+    The VT510's change of level is a RIS, which sends XOFF and XON."""
+    reset = XOFF_XON if model is VT510 else ""
+    assert _replies(model, f'{E}[{asked};1"p{E}P$q"p{E}\\') == f'{reset}{E}P0$r{selected};1"p{E}\\'
 
 
 @pytest.mark.parametrize(("model", "asked"), [(VT320, "64"), (VT420, "65"), (VT510, "65"), (VT510, "60")])
@@ -126,7 +129,7 @@ REQUESTS = f'{E}[?6$p{E}[?69$p{E}P$q"p{E}\\{E}[?26n{E}[=c{E}[?6h{E}[!p{E}[?6$p'
         (VT340, ""),  # no DECRQM, DECRQSS, keyboard DSR or DECSTR
         (VT420, f"{E}[?27;1;0;1n"),  # no DECRQM, DECRQSS, DA3 or DECSTR
         # DECLRMM is level 4's, the keyboard's status only sent there, and DA3 is level 4's.
-        (VT510, f'{E}[?6;2$y{E}[?69;0$y{E}P0$r61;1"p{E}\\{E}[?27;1n{E}[?6;2$y'),
+        (VT510, f'{XOFF_XON}{E}[?6;2$y{E}[?69;0$y{E}P0$r61;1"p{E}\\{E}[?27;1n{E}[?6;2$y'),
     ],
 )
 def test_what_vt100_mode_answers(model, replies):
@@ -253,7 +256,8 @@ def test_decid_is_ignored_at_the_terminals_own_level(model, level):
 def test_decid_answers_at_every_level_of_the_vt220_and_vt510(model):
     """The VT510 RM's table 4-7 lists ESC Z in its VT510 and VT100 columns."""
     level = f'{E}[{model.conformance_level};1"p'
-    assert _replies(model, f'{level}{E}Z{E}[61"p{E}Z') == model.da1_response * 2
+    reset = XOFF_XON if model is VT510 else ""  # each change of level is a RIS
+    assert _replies(model, f'{level}{E}Z{E}[61"p{E}Z') == reset + model.da1_response + reset + model.da1_response
 
 
 @pytest.mark.parametrize("model", [VT220, VT510, XTERM])

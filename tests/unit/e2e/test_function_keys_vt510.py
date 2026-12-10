@@ -110,7 +110,7 @@ def test_ctrl_f3_resets_and_ctrl_f5_answers_back():
     board.feed_host_data(b"hello")
     board.display.input_key(KeyEvent("f5", C))
     board.display.input_key(KeyEvent("f3", C))
-    assert "".join(wire.data) == "ab"
+    assert "".join(wire.data) == "ab\x13\x11"  # a hard reset sends XOFF and XON
     assert board.capture_text().strip() == ""
 
 

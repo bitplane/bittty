@@ -31,13 +31,13 @@ def _run(sequence, model=VT510):
         (VT510, "\x1b[1;0 }", "\x1b[?27;1;0;4n"),  # 0 is North American
         (VT510, "\x1b[;7 }\x1b[;17 }", "\x1b[?27;7;0;4n"),  # not a language: ignored
         (VT510, "\x1b[;7 }\x1b[3;2 }", "\x1b[?27;7;0;4n"),  # not a layout: ignored
-        (VT510, "\x1b[;7 }\x1bc", "\x1b[?27;7;0;4n"),  # a Set-Up choice: RIS keeps it
+        (VT510, "\x1b[;7 }\x1bc", "\x13\x11\x1b[?27;7;0;4n"),  # a Set-Up choice: RIS keeps it
         (BITTTY, "\x1b[;2 }", "\x1b[?27;2;0;4n"),
     ],
 )
 def test_keyboard_status_report(model, sequence, reply):
     _, wire = _run(sequence + "\x1b[?26n", model)
-    assert wire.data == [reply]
+    assert "".join(wire.data) == reply
 
 
 def test_a_terminal_without_the_report_does_not_answer():

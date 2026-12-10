@@ -296,4 +296,5 @@ def test_what_vt100_mode_says_of_a_printer_the_other_session_has(model, level, b
         board.printer.attach(MemoryPrinter(status=status))
         board.feed_host_data(f'\x1b[{level};1"p\x1b[?15n'.encode())
         replies.append(host.text)
-    assert replies == [f"\x1b[?{busy}n", f"\x1b[?{assigned}n"]
+    reset = "\x13\x11" if model is VT510 else ""  # its change of level is a RIS, with XOFF and XON
+    assert replies == [f"{reset}\x1b[?{busy}n", f"{reset}\x1b[?{assigned}n"]

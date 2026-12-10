@@ -180,7 +180,7 @@ def test_ris_restores_the_modifier_keys(model):
     board, wire = _board(model)
     board.feed_host_data(b"\x1b[0;3+r\x1bc\x1b[?81h")
     _press(board, "a", mods=M.SHIFT)
-    assert _wire(wire) == f"{APC}:C0101"
+    assert _wire(wire) == f"\x13\x11{APC}:C0101"  # RIS sends XOFF and XON
 
 
 def test_eight_bit_controls(model):

@@ -490,6 +490,13 @@ class KeyboardDevice(Device):
     # --- the enhanced PC keyboard's styles --- #
 
     @property
+    def locked(self) -> bool:
+        """Whether the keyboard is locked: by KAM, or on a terminal whose XOFF locks it, by the host's XOFF.
+        Each keeps it locked until it is lifted."""
+        board = self.board
+        return board.modes.keyboard_locked or (board.model.xoff_locks_keyboard and board.host.stopped)
+
+    @property
     def pc_keyboard(self) -> bool:
         """Whether the keyboard is an enhanced PC one with PC and VT styles (the VT510's)."""
         return self.pc_layout and self.keymap.pc_local_keys is not None
@@ -633,7 +640,7 @@ class KeyboardDevice(Device):
 
     def _keystroke(self, position: str, state: int, repeat: bool = False) -> None:
         """One keystroke into the open report, or a new report if the state changed or none is open."""
-        if self.board.modes.keyboard_locked:
+        if self.locked:
             return
         host = self.board.host
         if host.string_open and state != self._reported_state:
@@ -840,7 +847,7 @@ class KeyboardDevice(Device):
             self._kept.extend(parts)
             return
         modes = self.board.modes
-        if modes.keyboard_locked:
+        if self.locked:
             return
         tek = self.board.tek
         if tek.gin and parts and parts[0]:  # the 4014's crosshair takes the first character

@@ -93,12 +93,12 @@ def test_xterm_ignores_decaupss(assignment):
         ("\x1bP0!u%5\x1b\\", "\x1bP0!u%5\x1b\\"),
         ("\x1bP0!uB\x1b\\", "\x1bP0!u%5\x1b\\"),  # ASCII is not a supplemental set
         ("\x1bP1!u%5\x1b\\", "\x1bP0!u%5\x1b\\"),  # nor is %5 a 96-character set
-        ("\x1bP0!u%5\x1b\\\x1bc", "\x1bP0!u%5\x1b\\"),
+        ("\x1bP0!u%5\x1b\\\x1bc", "\x13\x11\x1bP0!u%5\x1b\\"),  # RIS sends XOFF and XON
     ],
 )
 def test_decaupss_and_decrqupss(assignment, reply):
     _, wire = _run(assignment + "\x1b[&u")
-    assert wire.data == [reply]
+    assert "".join(wire.data) == reply
 
 
 @pytest.mark.parametrize("model", [LINUX, VT220])

@@ -118,6 +118,9 @@ def _codeset(locale: str) -> str:
 _KONSOLE_CURSORS = {"0": 1, "1": 5, "2": 3}
 
 
+_SOFTWARE = (FlowControl.XON_XOFF, FlowControl.BOTH)  # flow control by XON and XOFF
+
+
 class ConsoleDevice(Device):
     """Keeps the window, bell, answerback and desktop registers, and answers for them."""
 
@@ -372,7 +375,7 @@ class ConsoleDevice(Device):
         self._held += data
         line = self.board.comm.line
         point = 64 if line.flow_threshold == FlowThreshold.LOW else 768
-        software = line.receive_flow_control in (FlowControl.XON_XOFF, FlowControl.BOTH)
+        software = line.receive_flow_control in _SOFTWARE
         if software and not self._xoff_sent and len(self._held) >= point:
             self._xoff_sent = True
             self.board.host.flow_control("\x13")  # XOFF (DC3)
@@ -387,17 +390,24 @@ class ConsoleDevice(Device):
         if indicator is not None:
             self.board.present(indicator)
 
-    def reset(self, hard: bool = True) -> None:
+    def reset(self, hard: bool = True, *, disconnect: bool = True) -> None:
         """kitty empties its pointer stacks at RIS and DECSTR; foot gives the app-id back at both. RIS
         sets setterm's bell back (vt.c, reset_terminal), and clears the transmit buffer and a held
-        screen's input buffer, with XON, as Clear Comm does (VT420 RM appendix B)."""
+        screen's input buffer, with XON, as Clear Comm does (VT420 RM appendix B). The VT420 and VT510,
+        "When performing a RIS, the terminal sends XOFF to the host to stop communication. When the RIS
+        is complete, the terminal sends XON", in the same breath as its disconnect: DECSR's has none."""
         if hard:
             self.bell_hz, self.bell_ms = _BELL_HZ, _BELL_MS
             self._answerback = self._saved_answerback
             self.board.host.clear()
-            if self._held is not None:
-                self._held = None
-                self._send_xon()
+            held, self._held = self._held is not None, None
+            line = self.board.comm.line
+            software = line.receive_flow_control in _SOFTWARE
+            if disconnect and self.board.model.ris_flow_control and software and not self._xoff_sent:
+                self._xoff_sent = True
+                self.board.host.flow_control("\x13")  # XOFF (DC3)
+            self._send_xon()
+            if held:
                 self._tell_hold()
         for stack in self._pointers:
             stack.clear()

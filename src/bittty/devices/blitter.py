@@ -1125,8 +1125,9 @@ class Blitter(Device):
         self.set_left_right_margins(left, right)
 
     def secure_reset(self, operation: Operation) -> None:
-        """DECSR — the power-up state, as RIS, and with a number, DECSRC to confirm it (VT510 RM)."""
-        self.board.reset(hard=True)
+        """DECSR — the power-up state, as RIS, and with a number, DECSRC to confirm it (VT510 RM). It "is
+        similar to RIS, but does not perform a disconnect from the host" (VT420 RM), so it sends no XOFF."""
+        self.board.reset(hard=True, disconnect=False)
         number = operation.args[0]
         if number is not None:
             self.board.reply(f"\033[{number}*q")

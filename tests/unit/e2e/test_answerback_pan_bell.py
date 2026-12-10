@@ -61,9 +61,9 @@ def test_declans_loads_the_answerback_message(declans, sent):
 
 
 def test_ris_recalls_the_saved_answerback_and_decstr_keeps_the_loaded_one():
-    """RIS "replaces all set-up features with their saved settings"."""
+    """RIS "replaces all set-up features with their saved settings", sending XOFF and XON."""
     loaded = "\x1bP1v4F4B\x1b\\"
-    assert _answerback(VT510, loaded + "\x1b[!p\x05\x1bc\x05", "saved") == "OKsaved"
+    assert _answerback(VT510, loaded + "\x1b[!p\x05\x1bc\x05", "saved") == "OK\x13\x11saved"
 
 
 @pytest.mark.parametrize("model", [VT220, XTERM])

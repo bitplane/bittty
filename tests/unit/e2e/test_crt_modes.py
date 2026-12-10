@@ -28,6 +28,7 @@ def _run(sequence, model):
 )
 def test_crt_saver(sequence, timeout, status):
     board, replies = _run(sequence + "\x1b[?97$p", VT510)
+    replies = [reply for reply in replies if reply not in "\x13\x11"]  # RIS's XOFF and XON
     assert board.console.blank_timeout == timeout and replies == [f"\x1b[?97;{status}$y"]
 
 
