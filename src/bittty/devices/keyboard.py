@@ -1034,6 +1034,8 @@ class KeyboardDevice(Device):
         key = ALIASES.get(event.key, event.key)
         bits = event.modifiers
         mods = bits & LEGACY_MODIFIERS
+        if self.keymap.xoff_keys and self._xoff_key(key, mods):
+            return
         if key.startswith("f") and key[1:].isdigit():
             self._legacy_fkey(int(key[1:]), mods)
         elif key in _KEYPAD_KEYS:
@@ -1069,6 +1071,18 @@ class KeyboardDevice(Device):
             elif bits & M.SHIFT and event.shifted_key:
                 char = event.shifted_key
             self._legacy_key(char, mods)
+
+    def _xoff_key(self, key: str, mods: KeyModifiers) -> bool:
+        """The VT220's Ctrl-S, a "hold screen" local function, and Ctrl-Q, "unhold screen", while
+        XOFF support is on (RM table 3-5). True: the key was one."""
+        if not (mods & M.CTRL and key in ("s", "q", "S", "Q")):
+            return False
+        console = self.board.console
+        if not console.can_hold:
+            return False
+        if self._kept is None:
+            console.hold_screen(key in ("s", "S"))
+        return True
 
     def sends(self, event: KeyEvent) -> bytes:
         """What a key sends now, kept rather than sent: no echo, no bell, whatever the keyboard

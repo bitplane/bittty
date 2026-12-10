@@ -102,6 +102,8 @@ class KeyMap:
     local_keys: Mapping[tuple[str, int], int] = field(default_factory=dict)
     # DECLFKC's F1-F4 at power-on: 1 performs the local function, None sends the key's sequence.
     declfkc: Mapping[str, int | None] = field(default_factory=dict)
+    # Ctrl-S holds the screen and Ctrl-Q releases it while XOFF support is on (the VT220).
+    xoff_keys: bool = False
 
 
 def apply_modifier(sequence: str, modifier: int, *, keypad: bool = False, placement: int = 2) -> str:
@@ -290,13 +292,18 @@ VT220_KEYMAP = KeyMap(
     modifiers=False,
     user_keys=True,
     local_keys=VT220_LOCAL_KEYS,
+    xoff_keys=True,
 )
+
+# The VT320's and VT340's: the VT220's, but Ctrl-S and Ctrl-Q send DC3 and DC1, whatever the XOFF support
+# (the VT220 RM table 3-5 footnote is the VT220's alone).
+VT320_KEYMAP = replace(VT220_KEYMAP, xoff_keys=False)
 
 # The VT420's: the VT220's keys with F1-F4 as CSI 11-14 ~ (VT420 RM table 3-6), sent when DECLFKC has
 # them send, in VT400 mode only.
 VT420_KEYMAP = replace(
-    VT220_KEYMAP,
-    keys={**VT220_KEYMAP.keys, **dec_function_keys(1, 4)},
+    VT320_KEYMAP,
+    keys={**VT320_KEYMAP.keys, **dec_function_keys(1, 4)},
     local_keys=VT420_LOCAL_KEYS,
     declfkc=dict.fromkeys(("f1", "f2", "f3", "f4"), 1),
 )
@@ -304,8 +311,8 @@ VT420_KEYMAP = replace(
 # The VT510's: the VT220's keys with F1-F5 as CSI 11-15 ~, sent when they are not local function
 # keys (DECLFKC), and every key's modifiers as DECFNK codes them.
 VT510_KEYMAP = replace(
-    VT220_KEYMAP,
-    keys={**VT220_KEYMAP.keys, **dec_function_keys(1, 5)},
+    VT320_KEYMAP,
+    keys={**VT320_KEYMAP.keys, **dec_function_keys(1, 5)},
     decfnk=True,
     local_keys=VT510_LOCAL_KEYS,
     declfkc={"f1": 1, "f2": 1, "f3": 1, "f4": None},  # F4 has no local function in table 8-5

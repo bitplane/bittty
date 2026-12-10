@@ -7,12 +7,16 @@ reaches the XOFF point (64 characters, or DECSFC's high threshold, 768) and XON 
 F1 (Scroll Lock) Hold key to release the screen". "Selecting No XOFF also disables the F1 (Scroll
 Lock) Hold key function." A hard reset clears the buffer and sends XON (Clear Comm). The Scroll
 Lock LED shows the hold.
+
+On the VT220 (RM table 3-5), Ctrl-S and Ctrl-Q send DC3 and DC1 "only if XOFF support is disabled.
+If XOFF support is enabled, then CTRL-S is a "hold screen" local function and CTRL-Q is an "unhold
+screen" local function." The later manuals do not say so, and theirs send DC3 and DC1.
 """
 
 import pytest
 
 from bittty import Board, KeyEvent, KeyModifiers, MemoryConnection
-from bittty.model import VT220, VT420, VT510
+from bittty.model import VT220, VT320, VT420, VT510, XTERM
 from bittty.present import KeyboardIndicatorChanged
 from tests.unit.helpers import Recorder
 
@@ -115,3 +119,46 @@ def test_the_vt420s_ctrl_f1_holds_the_other_session():
     board.display.input_key(KeyEvent("f1", KeyModifiers.CTRL))
     board.feed_host_data(b"shown")
     assert board.capture_text().strip() == "shown"
+
+
+# --- the VT220's Ctrl-S and Ctrl-Q --- #
+
+CTRL = KeyModifiers.CTRL
+
+
+def _ctrl(board, key, mods=CTRL):
+    board.display.input_key(KeyEvent(key, mods))
+
+
+def test_the_vt220s_ctrl_s_holds_and_ctrl_q_releases():
+    board, wire = _board(VT220)
+    _ctrl(board, "s")
+    _ctrl(board, "s", CTRL | KeyModifiers.SHIFT)
+    board.feed_host_data(b"held")
+    assert board.capture_text().strip() == ""
+    _ctrl(board, "q")
+    assert board.capture_text().strip() == "held"
+    _ctrl(board, "q")
+    assert "".join(wire.data) == ""
+
+
+def test_the_vt220s_ctrl_s_and_hold_screen_are_one_hold():
+    board, wire = _board(VT220)
+    _ctrl(board, "s")
+    board.feed_host_data(b"x" * 64)
+    _hold(board)
+    assert "".join(wire.data) == XOFF + XON
+    assert board.capture_text().startswith("x")
+
+
+def test_the_vt220s_ctrl_s_and_ctrl_q_send_nothing():
+    board, _ = _board(VT220)
+    assert (board.keyboard.sends(KeyEvent("s", CTRL)), board.keyboard.sends(KeyEvent("q", CTRL))) == (b"", b"")
+    board.feed_host_data(b"shown")
+    assert board.capture_text().strip() == "shown"
+
+
+@pytest.mark.parametrize("later", [VT320, VT420, VT510, XTERM], ids=lambda model: model.name)
+def test_later_terminals_send_dc3_and_dc1(later):
+    board, _ = _board(later)
+    assert (board.keyboard.sends(KeyEvent("s", CTRL)), board.keyboard.sends(KeyEvent("q", CTRL))) == (b"\x13", b"\x11")

@@ -335,12 +335,22 @@ class ConsoleDevice(Device):
         """Whether Hold Screen has frozen the screen."""
         return self._held is not None
 
-    def hold_screen(self) -> None:
-        """F1 (Hold): freeze the screen, the host's data waiting in the input buffer, or release it
-        and let the data appear, with XON if an XOFF went. No XOFF (no receive flow control) disables
-        the key (VT420 RM appendix B)."""
-        if self._held is None:
-            if self.board.comm.line.receive_flow_control == FlowControl.NONE:
+    @property
+    def can_hold(self) -> bool:
+        """Whether there is XOFF support to hold with: No XOFF (no receive flow control) disables the
+        hold (VT420 RM appendix B)."""
+        return self.board.comm.line.receive_flow_control != FlowControl.NONE
+
+    def hold_screen(self, hold: bool | None = None) -> None:
+        """Hold Screen: freeze the screen, the host's data waiting in the input buffer, or release it
+        and let the data appear, with XON if an XOFF went. F1 (Hold) toggles; the VT220's Ctrl-S
+        holds (True) and Ctrl-Q releases (False)."""
+        if hold is None:
+            hold = self._held is None
+        if hold == (self._held is not None):
+            return
+        if hold:
+            if not self.can_hold:
                 return
             self._held = bytearray()
         else:
