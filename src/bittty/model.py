@@ -229,6 +229,7 @@ from .options import (
     DEC_RECTANGLE_ATTRIBUTES,
     DEC_RECTANGLES,
     DEC_SCREEN_LINES,
+    DEC_SCROLL_SPEED,
     DEC_SELECTIVE_ERASE,
     DEC_SETTING_REPORTS,
     DEC_SINGLE_SHIFTS,
@@ -748,6 +749,9 @@ class Model:
     keyboard_types: tuple[int, ...] | None = None
     # Minutes without activity before the screen blanks at power-on; 0 never (the VT510's CRT saver).
     blank_timeout: int = 0
+    # The lines a second smooth scroll adds: "6 lines per second" (VT100 UG, at 60 Hz); the VT510's
+    # Smooth 2 is 9 (DECSSCLS).
+    smooth_scroll_rate: int = 6
     # Whether resizing re-wraps soft-wrapped lines (VTE and kitty always do).
     reflows: bool = False
     # Page memory as (lines per page, pages) pairs; a page size not listed has one page (DECSLPP).
@@ -1132,6 +1136,7 @@ VT510 = Model(
             DEC_EXTENDED_CPR,
             DEC_COMM_REPORTS,
             DEC_SCREEN_LINES,
+            DEC_SCROLL_SPEED,
         }
     ),
     decrqss_valid_is_one=False,
@@ -1145,6 +1150,7 @@ VT510 = Model(
     upss="%5",
     keyboard_types=(4, 5),  # LK450, PCXAL
     blank_timeout=30,  # DECCRTSM: the CRT saver is enabled by default
+    smooth_scroll_rate=9,
     udk_capacity=804,  # the programmable keys' memory, which DECUDK shares
     bell_volumes=VT510_BELL_VOLUMES,
     soft_fonts=VT510_FONTS,

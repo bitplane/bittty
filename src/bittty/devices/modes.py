@@ -162,7 +162,13 @@ def tell_chrome_resources(device: ModeDevice) -> ChromeResourcesChanged:
 
 
 def tell_smooth_scroll(device: ModeDevice) -> SmoothScrollChanged:
-    return SmoothScrollChanged(device.smooth_scroll)
+    rate = device.board.model.smooth_scroll_rate
+    return SmoothScrollChanged(device.smooth_scroll, rate * 2 if device.fast_scroll else rate)
+
+
+def _smooth_2(device: ModeDevice, value: bool) -> None:
+    """ "DECSCLM can change the scroll speed between Smooth 2 and Jump scroll" (VT510 RM, DECSSCLS)."""
+    device.fast_scroll = False
 
 
 def tell_crt(device: ModeDevice) -> CrtChanged | None:
@@ -485,7 +491,7 @@ KITTY_DECCOLM = ModeSpec(
 )  # fmt: skip
 DECSCLM = ModeSpec(
     4, "DEC", "DECSCLM - Scrolling Mode (the chrome animates; on_smooth_scroll)", "smooth_scroll",
-    tells=tell_smooth_scroll,
+    apply_fn=_smooth_2, tells=tell_smooth_scroll,
 )  # fmt: skip
 DECSCNM = ModeSpec(
     5, "DEC", "DECSCNM - Screen Mode (light or dark screen)", "reverse_screen", tells=tell_reverse_screen
@@ -890,6 +896,7 @@ class ModeDevice(Device):
 
         # DECKPAM/DECKPNM are escape controls, not SM/RM modes.
         self.application_keypad = False
+        self.fast_scroll = False  # DECSSCLS's Smooth 4, twice the model's smooth speed
 
     def select_level(self, level: int) -> None:
         """Below a mode's DECSCL level the host can't change it and DECRQM doesn't know it."""

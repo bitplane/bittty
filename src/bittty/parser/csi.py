@@ -175,6 +175,7 @@ CSI_CONTROLS = {
     (" ", "P"): ("PPA", count),  # Page Position Absolute
     (" ", "Q"): ("PPR", count),  # Page Position Relative
     (" ", "R"): ("PPB", count),  # Page Position Backward
+    (" ", "p"): ("DECSSCLS", ps),  # Set Scroll Speed
     (" ", "q"): ("DECSCUSR", ps),  # Set Cursor Style
     (" ", "t"): ("DECSWBV", ps),  # Set Warning Bell Volume
     (" ", "u"): ("DECSMBV", ps),  # Set Margin Bell Volume

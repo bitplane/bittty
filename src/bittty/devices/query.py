@@ -18,6 +18,7 @@ from ..options import (
     DEC_PROTECTION,
     DEC_RECTANGLE_ATTRIBUTES,
     DEC_SCREEN_LINES,
+    DEC_SCROLL_SPEED,
     DEC_STATUS_LINE,
     DEC_TERMINAL_STATE,
     DEC_UPSS,
@@ -187,6 +188,7 @@ class QueryDevice(Device):
             ),
             (24 in board.model.window_ops, "t", lambda: str(self.board.height)),  # DECSLPP
             (DEC_SCREEN_LINES in provides, "*|", lambda: str(self.board.height)),  # DECSNLS
+            (DEC_SCROLL_SPEED in provides, " p", lambda: board.console.scroll_speed_status()),  # DECSSCLS
             (DEC_PAGE_WIDTH in provides, "$|", lambda: str(self.board.width)),  # DECSCPP
             (DEC_CURSOR_STYLE in provides, " q", self._cursor_style_status),
             (DEC_LOCK_KEY_STYLE in provides, " v", lambda: str(board.keyboard.lock_style)),  # DECSLCK

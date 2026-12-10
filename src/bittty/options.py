@@ -65,6 +65,7 @@ DEC_SECURE_RESET = "dec.secure-reset"  # DECSR and its DECSRC confirmation (VT42
 DEC_LOCAL_FUNCTION_KEYS = "dec.local-function-keys"  # DECLFKC (VT420, VT510)
 DEC_KEY_POSITION = "dec.key-position"  # DECSMKR, for DECKPM's reports (VT510)
 DEC_LOCK_KEY_STYLE = "dec.lock-key-style"  # DECSLCK: Caps, Shift or Reverse Lock (VT510)
+DEC_SCROLL_SPEED = "dec.scroll-speed"  # DECSSCLS: smooth scroll's speed, or jump (VT510)
 DEC_KEY_PROGRAMMING = "dec.key-programming"  # DECPFK, DECPAK, DECCKD, DECRQKD, DECRQKT (VT510)
 DEC_ANSWERBACK = "dec.answerback"  # DECLANS: the host loads the answerback message (VT510)
 DEC_UPSS = "dec.upss"  # DECAUPSS: the host assigns the user-preferred supplemental set

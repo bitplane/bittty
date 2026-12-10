@@ -19,6 +19,7 @@ from ..options import (
     URXVT_CONTROLS,
     DEC_ANSWERBACK,
     DEC_SCREEN_LINES,
+    DEC_SCROLL_SPEED,
     FOOT_WINDOW,
     KITTY_POINTER_SHAPES,
     KONSOLE_CURSOR,
@@ -44,7 +45,7 @@ from ..present import (
     XPropertyChanged,
 )
 from .base import Device
-from .modes import tell_crt, tell_keyboard_indicators
+from .modes import tell_crt, tell_keyboard_indicators, tell_smooth_scroll
 
 if TYPE_CHECKING:
     from .board import Board
@@ -179,6 +180,8 @@ class ConsoleDevice(Device):
             self.handlers["LINUX_SETTERM"] = self.handle_setterm
         if DEC_SCREEN_LINES in board.model.provides:
             self.handlers["DECSNLS"] = self.set_screen_lines
+        if DEC_SCROLL_SPEED in board.model.provides:
+            self.handlers["DECSSCLS"] = self.set_scroll_speed
         if DEC_ANSWERBACK in board.model.provides:
             self.handlers["DECLANS"] = self.load_answerback
         if FOOT_WINDOW in board.model.provides:
@@ -567,6 +570,21 @@ class ConsoleDevice(Device):
         lines = operation.args[0]
         if 1 <= lines <= 255:
             self._resize_from_host(self.board.width, lines)
+
+    def set_scroll_speed(self, operation: Operation) -> None:
+        """DECSSCLS — Smooth 2 (0 to 3, or none), Smooth 4, twice as fast (4 to 8), or jump (9)."""
+        speed = operation.args[0]
+        if not 0 <= speed <= 9:
+            return
+        modes = self.board.modes
+        modes.set_mode(4, speed < 9, private=True)
+        modes.fast_scroll = 4 <= speed <= 8
+        modes.reconcile(tell_smooth_scroll)
+
+    def scroll_speed_status(self) -> str:
+        """DECSSCLS's setting for DECRQSS: the first parameter of its speed's range."""
+        modes = self.board.modes
+        return "9" if not modes.smooth_scroll else "4" if modes.fast_scroll else "0"
 
     def _text_px(self) -> tuple[int, int]:
         """The text area's size in pixels, (width, height): its cells, when the venue's are known."""

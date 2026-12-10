@@ -298,9 +298,11 @@ class StatusLineChanged:
 
 @dataclass(frozen=True)
 class SmoothScrollChanged:
-    """DECSCLM: scroll smoothly (a DEC terminal's six lines a second) rather than jump."""
+    """DECSCLM: scroll smoothly, adding so many lines a second, rather than jump. The speed is the
+    model's, and the VT510's DECSSCLS doubles it."""
 
     enabled: bool
+    lines_per_second: int
 
 
 @dataclass(frozen=True)
