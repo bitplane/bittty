@@ -175,6 +175,9 @@ class KeyboardDevice(Device):
         # Set-Up's style for an enhanced PC keyboard with styles (VT510 RM 8.2): PC style, the factory
         # default, or VT style.
         self.pc_style = board.model.keymap.pc_local_keys is not None
+        # Its Caps Lock key, when the chrome reports it pressed and released: whether it is held, whether
+        # a key extended it while held, and whether the chrome has reported it at all.
+        self._caps_held = self._extended = self._caps_key = False
         self._national_keys: dict[int, str] = {}  # what national mode sends for a character
         self.handlers = {
             "XTMODKEYS": lambda op: self.modify_keys.set(op.args[0]),
@@ -490,9 +493,14 @@ class KeyboardDevice(Device):
         return self.pc_layout and self.keymap.pc_local_keys is not None
 
     def _pc_key(self, key: str, mods: KeyModifiers) -> bool:
-        """The enhanced PC keyboard's keys that are not the VT keyboard's (VT510 RM ch. 8): Shift-Tab is
-        CBT, the keypad is tables 8-3 and 8-4's, and PC style's unmodified Home and Delete table 8-2's.
-        In VT style Print Screen, Scroll Lock and Pause are F13-F15. False: the key is the VT keyboard's."""
+        """The enhanced PC keyboard's keys that are not the VT keyboard's (VT510 RM ch. 8): a key extended
+        by Caps Lock held, Shift-Tab as CBT, the keypad as tables 8-3 and 8-4 have it, and PC style's
+        unmodified Home and Delete as table 8-2. In VT style Print Screen, Scroll Lock and Pause are
+        F13-F15. False: the key is the VT keyboard's."""
+        if self._caps_held and self._extension(key, mods):
+            if self._kept is None:
+                self._extended = True
+            return True
         if key == "tab" and mods & M.SHIFT:
             self.transmit(self.board.c1("\x1b[Z"))
             return True
@@ -509,6 +517,35 @@ class KeyboardDevice(Device):
             self.transmit(self.board.c1(PC_STYLE_EDITING[key]))
             return True
         return False
+
+    def _caps_lock_key(self, event: KeyEvent) -> None:
+        """The PC keyboard's Caps Lock key. Held, it extends the keyboard; pressed and released with no
+        extension keystroke between, it toggles the terminal's lock (VT510 RM 8.4.2). The terminal goes
+        by the key, then, and not by the chrome's lock."""
+        if self._kept is not None or event.event_type == "repeat":
+            return
+        if event.event_type == "press":
+            self._caps_held, self._extended = True, False
+            return
+        if self._caps_held and not self._extended:
+            modes = self.board.modes
+            modes.set_mode(109, not modes.caps_lock_mode, private=True)
+        self._caps_held = False
+
+    def _extension(self, key: str, mods: KeyModifiers) -> bool:
+        """A key with Caps Lock held: F1-F10 are F11-F20 (8.3), + is the VT layout's minus but in PC
+        style's numeric mode (table 8-3), and in PC style Print Screen and Pause perform table 8-5's
+        local functions. False: the key is no extension."""
+        function = self.keymap.pc_extension_keys.get((key, modifier_number(mods))) if self.pc_style else None
+        if function is not None:
+            self.perform_local_function(function)
+        elif key[0] == "f" and key[1:].isdigit() and 1 <= int(key[1:]) <= 10:
+            self._named_key(f"f{int(key[1:]) + 10}", mods)
+        elif key == "kp_add" and not (self.pc_style and self.board.modes.numeric_keypad):
+            self._legacy_numpad("-", mods)
+        else:
+            return False
+        return True
 
     def _pc_keypad(self, legend: str, mods: KeyModifiers) -> None:
         """The enhanced PC keyboard's numeric keypad. In PC style's numeric mode (table 8-4), a key sends
@@ -1037,10 +1074,16 @@ class KeyboardDevice(Device):
         if event.event_type == "repeat" and not self.board.modes.auto_repeat:
             return
         chrome_caps = event.modifiers & M.CAPS_LOCK
+        caps_key = event.key == "caps_lock" and self.pc_keyboard
+        if caps_key and self._kept is None:
+            self._caps_key = True
         if self.board.modes.recognizes(True, 109):  # DECCAPSLK: the locks are the terminal's
             event = self._board_locks(event)
         if self.board.modes.key_position and self._kept is None:  # what a key sends is its codes
             self._report_position(event)
+            return
+        if caps_key:
+            self._caps_lock_key(event)
             return
         if self.lock_style and (chrome_caps or event.modifiers & M.CAPS_LOCK):
             event = self._locked(event)
@@ -1052,9 +1095,10 @@ class KeyboardDevice(Device):
         terminal's. Asking what a key sends changes neither."""
         modes = self.board.modes
         reported = event.modifiers & _LOCKS
+        follows = M.NUM_LOCK if self._caps_key and self.pc_keyboard else _LOCKS  # the Caps Lock key's own
         if self._kept is None:
             for flag, number in ((M.CAPS_LOCK, 109), (M.NUM_LOCK, 108)):
-                if (reported ^ self._chrome_locks) & flag:
+                if (reported ^ self._chrome_locks) & flag & follows:
                     modes.set_mode(number, bool(reported & flag), private=True)
             self._chrome_locks = reported
         locks = (M.CAPS_LOCK if modes.caps_lock_mode else M.NONE) | (M.NUM_LOCK if modes.num_lock_mode else M.NONE)

@@ -107,6 +107,8 @@ class KeyMap:
     # The enhanced PC keyboard's local function keys in PC style, as local_keys; None: the keymap's
     # PC keyboard has VT style alone.
     pc_local_keys: Mapping[tuple[str, int], int] | None = None
+    # ...and those it has with Caps Lock held (keyboard extension), as local_keys.
+    pc_extension_keys: Mapping[tuple[str, int], int] = field(default_factory=dict)
 
 
 def apply_modifier(sequence: str, modifier: int, *, keypad: bool = False, placement: int = 2) -> str:
@@ -283,10 +285,15 @@ VT510_LOCAL_KEYS = {
 
 # The VT510's enhanced PC keyboard in PC style (table 8-5): Scroll Lock holds, Print Screen prints, and
 # Ctrl and Shift with it toggle autoprint and print the composed main display; the pans are the VT
-# keyboard's. The rest are Caps Lock held with a key, which the chrome does not send.
+# keyboard's.
 VT510_PC_STYLE_LOCAL_KEYS = {
     ("scroll_lock", 1): 1, ("print_screen", 1): 2, ("print_screen", 5): 8, ("print_screen", 2): 11,
     ("up", 5): 20, ("down", 5): 21, ("pageup", 5): 24, ("pagedown", 5): 25,
+}  # fmt: skip
+# ...and with Caps Lock held: Print Screen is Set-Up and with Ctrl Hard Reset; Pause is Break, with Shift
+# Disconnect and with Ctrl Send Answerback.
+VT510_PC_STYLE_EXTENSION_KEYS = {
+    ("print_screen", 1): 3, ("print_screen", 5): 7, ("pause", 1): 5, ("pause", 2): 9, ("pause", 5): 10,
 }  # fmt: skip
 # PC style's unmodified Home and Delete (table 8-2); DECFNK codes them modified as in VT style.
 PC_STYLE_EDITING = {"home": CSI + "H", "delete": "\x7f"}
@@ -347,6 +354,7 @@ VT510_KEYMAP = replace(
     local_keys=VT510_LOCAL_KEYS,
     declfkc={"f1": 1, "f2": 1, "f3": 1, "f4": None},  # F4 has no local function in table 8-5
     pc_local_keys=VT510_PC_STYLE_LOCAL_KEYS,
+    pc_extension_keys=VT510_PC_STYLE_EXTENSION_KEYS,
 )
 
 _S, _C, _A = KeyModifiers.SHIFT, KeyModifiers.CTRL, KeyModifiers.ALT

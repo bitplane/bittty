@@ -176,3 +176,80 @@ def test_shift_tab_is_cbt_on_the_pc_keyboard(setup, sent):
     transmitted. A horizontal tabulation code (HT, 0/9) is transmitted when a VT keyboard is used." """
     for pc_style in (True, False):
         assert _sends(_board(setup, pc_style=pc_style)[0], "tab", S) == sent
+
+
+# --- Caps Lock held: keyboard extension (8.3, 8.4.2, tables 8-3 and 8-5) --- #
+
+CAPS_DOWN, CAPS_UP = KeyEvent("caps_lock"), KeyEvent("caps_lock", M.CAPS_LOCK, "release")
+
+
+def _extended(board, *events):
+    """Each event with Caps Lock held, the chrome's lock having toggled on its press."""
+    board.display.input_key(CAPS_DOWN)
+    for event in events:
+        board.display.input_key(event)
+    board.display.input_key(CAPS_UP)
+
+
+def _a(board):
+    return board.keyboard.sends(KeyEvent("a", M.CAPS_LOCK, text="A", shifted_key="A"))
+
+
+@pytest.mark.parametrize("pc_style", [True, False])
+def test_caps_lock_with_f1_to_f10_sends_f11_to_f20(pc_style):
+    board, wire = _board(pc_style=pc_style)
+    _extended(board, KeyEvent("f1"), KeyEvent("f5", C), KeyEvent("f10"))
+    board.display.input_key(KeyEvent("f11"))
+    assert "".join(wire.data) == f"{CSI}23~{CSI}28;5~{CSI}34~{CSI}23~"  # F15 is Help
+
+
+def test_pressing_and_releasing_caps_lock_toggles_the_terminals_lock():
+    """The terminal's lock goes by the key, not by the chrome's lock it reports."""
+    board, _ = _board()
+    _extended(board)
+    assert (board.modes.caps_lock_mode, _a(board)) == (True, b"A")
+    board.display.input_key(KeyEvent("caps_lock", M.CAPS_LOCK))
+    board.display.input_key(KeyEvent("caps_lock", event_type="release"))
+    assert (board.modes.caps_lock_mode, _a(board)) == (False, b"a")
+
+
+def test_an_extension_keystroke_does_not_toggle_the_lock():
+    """8.4.2: "The lock state is not toggled when an extension keystroke is pressed." """
+    board, _ = _board()
+    _extended(board, KeyEvent("f1", M.CAPS_LOCK))
+    assert (board.modes.caps_lock_mode, _a(board)) == (False, b"a")
+
+
+def test_pc_style_extension_local_functions():
+    """Table 8-5, PC style: Ctrl with Lock and Print Screen resets hard, and Ctrl with Lock and Pause
+    answers back. Set-Up, Break and Disconnect are Lock with Print Screen, with Pause, and Shift with
+    Lock and Pause, which bittty does not have: they do nothing, and print nothing."""
+    board, wire, paper = _printing()
+    board.console.answerback = "ab"
+    _extended(board, KeyEvent("print_screen"), KeyEvent("pause"), KeyEvent("pause", S), KeyEvent("pause", C))
+    assert (bytes(paper.data), "".join(wire.data), board.capture_text().strip()) == (b"", "ab", "top\nmid\nend")
+    _extended(board, KeyEvent("print_screen", C))
+    assert board.capture_text().strip() == ""
+
+
+@pytest.mark.parametrize(
+    ("setup", "pc_style", "sent"),
+    [(APPLICATION, True, f"{SS3}m"), (APPLICATION, False, f"{SS3}m"), ("", False, "-"), ("", True, "+")],
+)
+def test_table_8_3_caps_lock_with_plus_is_the_vt_layouts_minus(setup, pc_style, sent):
+    """Table 8-4, PC style's numeric mode, has no such key: + is +."""
+    board, wire = _board(PC_LAYOUT + setup, pc_style=pc_style)
+    _extended(board, KeyEvent("kp_add"))
+    assert "".join(wire.data) == sent
+
+
+def test_asking_what_a_key_sends_holds_no_caps_lock():
+    board, _ = _board()
+    board.keyboard.sends(CAPS_DOWN)
+    assert (_sends(board, "f1"), board.modes.caps_lock_mode) == (f"{CSI}11~", False)
+
+
+def test_the_vt_keyboard_has_no_extension_keys():
+    board, wire = _board("")
+    _extended(board, KeyEvent("f6"))
+    assert "".join(wire.data) == f"{CSI}17~"
