@@ -13,6 +13,7 @@ from ..options import (
     DEC_CURSOR_STYLE,
     DEC_DISPLAYED_EXTENT,
     DEC_EXTENDED_CPR,
+    DEC_LOCK_KEY_STYLE,
     DEC_PAGE_WIDTH,
     DEC_PROTECTION,
     DEC_RECTANGLE_ATTRIBUTES,
@@ -188,6 +189,7 @@ class QueryDevice(Device):
             (DEC_SCREEN_LINES in provides, "*|", lambda: str(self.board.height)),  # DECSNLS
             (DEC_PAGE_WIDTH in provides, "$|", lambda: str(self.board.width)),  # DECSCPP
             (DEC_CURSOR_STYLE in provides, " q", self._cursor_style_status),
+            (DEC_LOCK_KEY_STYLE in provides, " v", lambda: str(board.keyboard.lock_style)),  # DECSLCK
             (DEC_PROTECTION in provides, '"q', lambda: "1" if self.board.style.current.protected else "0"),
             (DEC_CONFORMANCE in provides, '"p', lambda: f"{board.conformance_level};{0 if board.c1_eightbit else 1}"),
             (

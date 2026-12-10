@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .. import constants
@@ -66,6 +67,7 @@ from ..options import (
     DEC_KEYBOARD_DIALECT,
     DEC_KEYBOARD_LEDS,
     DEC_LOCAL_FUNCTION_KEYS,
+    DEC_LOCK_KEY_STYLE,
     DEC_USER_KEYS,
     KITTY_KEYBOARD,
     XTERM_MODIFY_KEYS,
@@ -188,6 +190,10 @@ class KeyboardDevice(Device):
         if DEC_LOCAL_FUNCTION_KEYS in board.model.provides:
             self.handlers["DECLFKC"] = self.control_local_function_keys
         self.local_function_keys = dict(board.model.keymap.declfkc)  # DECLFKC's, for F1-F4
+        self.lock_style: int | None = None  # DECSLCK's: 1 Caps Lock, 2 Shift Lock, 3 Reverse Lock
+        if DEC_LOCK_KEY_STYLE in board.model.provides:
+            self.handlers["DECSLCK"] = self.set_lock_style
+            self.lock_style = 1
         if DEC_KEY_POSITION in board.model.provides:
             self.handlers["DECSMKR"] = self.select_modifier_keys
         self.modifier_functions = dict(MODIFIER_FUNCTIONS)  # DECSMKR's, for each modifier key
@@ -405,13 +411,15 @@ class KeyboardDevice(Device):
             self.perform_local_function(definition.function)
 
     def perform_local_function(self, function: int) -> None:
-        """One of table 8-5's local functions, those bittty has: Print (2) as MC 0 prints, by
-        DECPEX; Hard Reset (7); Toggle Autoprint (8); Send Answerback (10); Print Composed Main
-        Display (11) as MC ?10 prints. Hold, Set-Up, Break, Disconnect, the pans and the rest belong
-        to Set-Up and the line, which bittty does not have. Asked what a key sends, none counts."""
+        """One of table 8-5's local functions, those bittty has: Hold (1); Print (2) as MC 0 prints,
+        by DECPEX; Hard Reset (7); Toggle Autoprint (8); Send Answerback (10); Print Composed Main
+        Display (11) as MC ?10 prints. Set-Up, Break, Disconnect, the pans and the rest belong to
+        Set-Up and the line, which bittty does not have. Asked what a key sends, none counts."""
         if self._kept is not None:
             return
         printer = self.board.printer
+        if function == 1:
+            self.board.console.hold_screen()
         if function in (2, 11) and printer.controller_mode:
             return  # "The Print Screen key does not work in printer controller mode" (VT320 UU)
         if function == 2:
@@ -630,8 +638,8 @@ class KeyboardDevice(Device):
         """What the keyboard LEDs display: (num, caps, scroll).
 
         DECKLHIM arbitrates: set, the LEDs show the DECLL-loaded host
-        indications; reset, they show keyboard state (modes 108/109; Scroll
-        Lock has no local state in bittty, so it is dark). A model without
+        indications; reset, they show keyboard state (modes 108/109, and Scroll
+        Lock is Hold Screen's). A model without
         DECKLHIM in its repertoire (xterm) is host-driven unconditionally —
         its DECLL "functions" without the mode the VT510 requires.
 
@@ -640,7 +648,7 @@ class KeyboardDevice(Device):
         """
         modes = self.board.modes
         if modes.recognizes(True, 110) and not modes.led_host_indicator_mode:
-            return (modes.num_lock_mode, modes.caps_lock_mode, False)
+            return (modes.num_lock_mode, modes.caps_lock_mode, self.board.console.holding)
         return (self.led_num, self.led_caps, self.led_scroll)
 
     def _modify_other_keys(self, char: str, mods: KeyModifiers) -> str | None:
@@ -787,6 +795,7 @@ class KeyboardDevice(Device):
         self.end_position_report()  # DECKPM resets with DECSTR
         if hard:
             self.local_function_keys = dict(self.board.model.keymap.declfkc)
+            self.lock_style = self.lock_style and 1
         if hard or self.board.model.decstr_restores_modifier_keys:
             self.modifier_functions = dict(MODIFIER_FUNCTIONS)
         if hard:
@@ -968,7 +977,30 @@ class KeyboardDevice(Device):
         if self.board.modes.key_position and self._kept is None:  # what a key sends is its codes
             self._report_position(event)
             return
+        if self.lock_style and event.modifiers & M.CAPS_LOCK:
+            event = self._locked(event)
         self._encode_key(event, programmed=self.programmable)
+
+    def set_lock_style(self, operation: Operation) -> None:
+        """DECSLCK — the Lock key's style: Caps Lock (0, 1 or none), Shift Lock (2) or Reverse Lock (3)."""
+        style = operation.args[0] or 1
+        if style <= 3:
+            self.lock_style = style
+
+    def _locked(self, event: KeyEvent) -> KeyEvent:
+        """A main-array key's text under the Lock key, by DECSLCK's style (VT510 RM 8.4.2), made
+        again from its unshifted and shifted characters: the chrome's text is its own lock's. Caps
+        Lock shifts the letters, Shift or no; Shift Lock shifts every key; Reverse Lock shifts the
+        letters unless Shift is down. A key without text (Ctrl's, a named key's) is left alone."""
+        if event.text is None or len(event.key) != 1:
+            return event
+        shifted = event.shifted_key or event.key.upper()
+        shift = bool(event.modifiers & M.SHIFT)
+        if event.key.isalpha():
+            shifts = not shift if self.lock_style == 3 else True
+        else:
+            shifts = shift or self.lock_style == 2
+        return replace(event, text=shifted if shifts else event.key)
 
     @property
     def programmable(self) -> bool:

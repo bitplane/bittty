@@ -14,6 +14,7 @@ import re
 from typing import TYPE_CHECKING
 
 from .. import constants
+from ..connections.serial_line import FlowControl, FlowThreshold
 from ..options import (
     URXVT_CONTROLS,
     DEC_ANSWERBACK,
@@ -43,7 +44,7 @@ from ..present import (
     XPropertyChanged,
 )
 from .base import Device
-from .modes import tell_crt
+from .modes import tell_crt, tell_keyboard_indicators
 
 if TYPE_CHECKING:
     from .board import Board
@@ -145,6 +146,8 @@ class ConsoleDevice(Device):
         self._answerback: str = board.model.answerback
         self._saved_answerback = self._answerback  # Set-Up's, which RIS recalls
         self._answerback_concealed = False
+        self._held: bytearray | None = None  # Hold Screen: the host's data waiting in the input buffer
+        self._xoff_sent = False
         self.handlers = {
             "C0_BEL": lambda op: self.bell(),
             "C0_ENQ": lambda op: self.send_answerback(),
@@ -325,12 +328,59 @@ class ConsoleDevice(Device):
             self.pointer_shape = shape
             self.board.present(PointerShapeChanged(shape))
 
+    # --- Hold Screen --- #
+
+    @property
+    def holding(self) -> bool:
+        """Whether Hold Screen has frozen the screen."""
+        return self._held is not None
+
+    def hold_screen(self) -> None:
+        """F1 (Hold): freeze the screen, the host's data waiting in the input buffer, or release it
+        and let the data appear, with XON if an XOFF went. No XOFF (no receive flow control) disables
+        the key (VT420 RM appendix B)."""
+        if self._held is None:
+            if self.board.comm.line.receive_flow_control == FlowControl.NONE:
+                return
+            self._held = bytearray()
+        else:
+            held, self._held = bytes(self._held), None
+            self.board.feed_host_data(held)
+            self._send_xon()
+        self._tell_hold()
+
+    def hold(self, data: bytes) -> None:
+        """Keep the host's data while the screen is held. At the XOFF point, 64 characters or DECSFC's
+        high threshold, 768, XON/XOFF flow control sends XOFF, once."""
+        self._held += data
+        line = self.board.comm.line
+        point = 64 if line.flow_threshold == FlowThreshold.LOW else 768
+        software = line.receive_flow_control in (FlowControl.XON_XOFF, FlowControl.BOTH)
+        if software and not self._xoff_sent and len(self._held) >= point:
+            self._xoff_sent = True
+            self.board.host.write("\x13", flush=True)  # XOFF (DC3)
+
+    def _send_xon(self) -> None:
+        if self._xoff_sent:
+            self._xoff_sent = False
+            self.board.host.write("\x11", flush=True)  # XON (DC1)
+
+    def _tell_hold(self) -> None:
+        indicator = tell_keyboard_indicators(self.board.modes)
+        if indicator is not None:
+            self.board.present(indicator)
+
     def reset(self, hard: bool = True) -> None:
         """kitty empties its pointer stacks at RIS and DECSTR; foot gives the app-id back at both. RIS
-        sets setterm's bell back (vt.c, reset_terminal)."""
+        sets setterm's bell back (vt.c, reset_terminal), and clears a held screen's input buffer with
+        XON, as Clear Comm does (VT420 RM appendix B)."""
         if hard:
             self.bell_hz, self.bell_ms = _BELL_HZ, _BELL_MS
             self._answerback = self._saved_answerback
+            if self._held is not None:
+                self._held = None
+                self._send_xon()
+                self._tell_hold()
         for stack in self._pointers:
             stack.clear()
         self.show_pointer()

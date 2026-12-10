@@ -196,7 +196,11 @@ class Board:
         self.blitter.write_text(text, self.style.ink)
 
     def feed_host_data(self, data: bytes) -> None:
-        """Canonical host-output entry point: the child's bytes, raw printer-controller data kept raw."""
+        """Canonical host-output entry point: the child's bytes, raw printer-controller data kept raw.
+        While Hold Screen holds the screen, the bytes wait in the console's input buffer."""
+        if self.console.holding:
+            self.console.hold(data)
+            return
         with self._output_lock:
             self.printer.feed_host_data(data, self.parser.feed)
         self.present(ScreenChanged())

@@ -255,10 +255,10 @@ VT220_LOCAL_KEYS = {
 }  # fmt: skip
 
 # The VT420's (VT420 UU chapter 4): F1 Hold, F2 Print, Ctrl-F2 Toggle Autoprint, F3 Set-Up, F4 Session,
-# and the VT220's Break. F1-F4 perform theirs "either shifted, unshifted, or with the Ctrl key" (DECLFKC),
+# and the VT220's Break. Ctrl-F1 holds the other session, and bittty has one, so it does nothing (0). F1-F4 perform theirs "either shifted, unshifted, or with the Ctrl key" (DECLFKC),
 # and Alt is no modifier until DECSMKR makes it one, so the keys do the same with Alt.
 _VT420_LOCAL_KEYS = {
-    ("f1", 1): 1, ("f1", 2): 1, ("f1", 5): 1, ("f2", 1): 2, ("f2", 2): 2, ("f2", 5): 8,
+    ("f1", 1): 1, ("f1", 2): 1, ("f1", 5): 0, ("f2", 1): 2, ("f2", 2): 2, ("f2", 5): 8,
     ("f3", 1): 3, ("f3", 2): 3, ("f3", 5): 3, ("f4", 1): 4, ("f4", 2): 4, ("f4", 5): 4,
     ("f5", 1): 5, ("f5", 2): 9, ("f5", 5): 10,
 }  # fmt: skip

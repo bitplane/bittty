@@ -178,6 +178,7 @@ CSI_CONTROLS = {
     (" ", "q"): ("DECSCUSR", ps),  # Set Cursor Style
     (" ", "t"): ("DECSWBV", ps),  # Set Warning Bell Volume
     (" ", "u"): ("DECSMBV", ps),  # Set Margin Bell Volume
+    (" ", "v"): ("DECSLCK", ps),  # Set Lock Key Style
     (" ", "}"): ("DECKBD", pair),  # Keyboard Language Selection
     # --- ! " # intermediates ---
     ("!", "p"): ("DECSTR", none),  # Soft Terminal Reset
