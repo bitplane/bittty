@@ -208,6 +208,7 @@ from .options import (
     CONEMU_PROGRESS,
     DEC_CHECKSUM,
     DEC_ANSWERBACK,
+    DEC_CLOCK,
     DEC_CONFIDENCE_TEST,
     DEC_KEY_POSITION,
     DEC_KEY_PROGRAMMING,
@@ -1137,6 +1138,7 @@ VT510 = Model(
             DEC_COMM_REPORTS,
             DEC_SCREEN_LINES,
             DEC_SCROLL_SPEED,
+            DEC_CLOCK,
         }
     ),
     decrqss_valid_is_one=False,

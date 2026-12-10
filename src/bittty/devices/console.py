@@ -20,6 +20,7 @@ from ..options import (
     DEC_ANSWERBACK,
     DEC_SCREEN_LINES,
     DEC_SCROLL_SPEED,
+    DEC_CLOCK,
     FOOT_WINDOW,
     KITTY_POINTER_SHAPES,
     KONSOLE_CURSOR,
@@ -39,6 +40,7 @@ from ..present import (
     FontChanged,
     PointerShapeChanged,
     ScrollbackCleared,
+    TimeOfDayLoaded,
     ViewScrollRequest,
     WindowRequest,
     WindowStateChanged,
@@ -182,6 +184,8 @@ class ConsoleDevice(Device):
             self.handlers["DECSNLS"] = self.set_screen_lines
         if DEC_SCROLL_SPEED in board.model.provides:
             self.handlers["DECSSCLS"] = self.set_scroll_speed
+        if DEC_CLOCK in board.model.provides:
+            self.handlers["DECLTOD"] = self.load_time_of_day
         if DEC_ANSWERBACK in board.model.provides:
             self.handlers["DECLANS"] = self.load_answerback
         if FOOT_WINDOW in board.model.provides:
@@ -580,6 +584,12 @@ class ConsoleDevice(Device):
         modes.set_mode(4, speed < 9, private=True)
         modes.fast_scroll = 4 <= speed <= 8
         modes.reconcile(tell_smooth_scroll)
+
+    def load_time_of_day(self, operation: Operation) -> None:
+        """DECLTOD — the hour, 0 to 23, and the minutes, 0 to 59, for the chrome's clock."""
+        hour, minute = operation.args
+        if hour <= 23 and minute <= 59:
+            self.board.present(TimeOfDayLoaded(hour, minute))
 
     def scroll_speed_status(self) -> str:
         """DECSSCLS's setting for DECRQSS: the first parameter of its speed's range."""

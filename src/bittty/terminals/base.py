@@ -56,6 +56,7 @@ from ..present import (
     ScrollbackCleared,
     SmoothScrollChanged,
     StatusLineChanged,
+    TimeOfDayLoaded,
     SyncOutputChanged,
     TitleChanged,
     WindowRequest,
@@ -232,6 +233,7 @@ class Terminal:
     def on_ambiguous_width(self, width: int) -> None: ...
     def on_grapheme_clustering(self, enabled: bool) -> None: ...
     def on_status_line(self, kind: str) -> None: ...
+    def on_time_of_day(self, hour: int, minute: int) -> None: ...
     def on_pointer_mode(self, mode: int) -> None: ...
     def on_chrome_resources(self, enabled: frozenset[str]) -> None: ...
     def on_smooth_scroll(self, enabled: bool, lines_per_second: int) -> None: ...
@@ -276,6 +278,7 @@ _DISPATCH = {
     AmbiguousWidthChanged: lambda d, e: d.on_ambiguous_width(e.width),
     GraphemeClusteringChanged: lambda d, e: d.on_grapheme_clustering(e.enabled),
     StatusLineChanged: lambda d, e: d.on_status_line(e.kind),
+    TimeOfDayLoaded: lambda d, e: d.on_time_of_day(e.hour, e.minute),
     PointerModeChanged: lambda d, e: d.on_pointer_mode(e.mode),
     ChromeResourcesChanged: lambda d, e: d.on_chrome_resources(e.enabled),
     SmoothScrollChanged: lambda d, e: d.on_smooth_scroll(e.enabled, e.lines_per_second),

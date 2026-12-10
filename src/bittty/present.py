@@ -290,6 +290,14 @@ class PointerModeChanged:
 
 
 @dataclass(frozen=True)
+class TimeOfDayLoaded:
+    """DECLTOD loaded the clock: it is this time now, and the indicator status line shows it."""
+
+    hour: int
+    minute: int
+
+
+@dataclass(frozen=True)
 class StatusLineChanged:
     """DECSSDT chose the status line: "none", "indicator" or "host-writable"."""
 
@@ -410,6 +418,7 @@ PresentEvent = (
     | AmbiguousWidthChanged
     | GraphemeClusteringChanged
     | StatusLineChanged
+    | TimeOfDayLoaded
     | PointerModeChanged
     | ChromeResourcesChanged
     | SmoothScrollChanged
