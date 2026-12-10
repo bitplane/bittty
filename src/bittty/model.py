@@ -648,7 +648,9 @@ VT510_LEVELS = OperatingLevels(  # the VT510 RM: "Available in: VT Level 4 mode 
     charsets=_at(64, *_BEYOND_VT100_MODE),
     # DSR-KBD: "The terminal only sends Pst in VT level 4 mode", so not the type after it either. DSR-PP:
     # "In VT Level 1" a busy printer is not ready, and one assigned to the other session is no printer.
-    features=_at(64, "KEYBOARD_STATUS", "KEYBOARD_TYPE", "SESSION_PRINTER_STATUS"),
+    # Its RM doesn't say what the function and editing keys send in VT100 and VT52 modes: as the VT220
+    # to VT420, nothing, but F11-F13.
+    features=_at(64, "KEYBOARD_STATUS", "KEYBOARD_TYPE", "SESSION_PRINTER_STATUS", "FUNCTION_KEYS"),
     hard_reset=True,
 )
 

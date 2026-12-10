@@ -293,3 +293,11 @@ def test_lock_with_num_lock_toggles_vt_and_pc_style(pc_style):
 def test_asking_what_num_lock_sends_toggles_nothing():
     board, _ = _board(pc_style=False)
     assert (_sends(board, "num_lock"), board.modes.num_lock_mode) == (f"{SS3}P", False)
+
+
+@pytest.mark.parametrize(("setup", "up"), [(f'{E}[61"p' + PC_LAYOUT, f"{CSI}A"), (PC_LAYOUT + f"{E}[?2l", f"{E}A")])
+def test_pc_styles_editing_keys_send_nothing_in_vt100_and_vt52_modes(setup, up):
+    """As the VT keyboard's editing keys, and the terminals' before it; the keypad's arrows are the
+    mode's arrows, and Delete's DEL is ASCII."""
+    board, _ = _board(setup)
+    assert [_sends(board, key) for key in ("home", "kp_1", "kp_0", "kp_8", "delete")] == ["", "", "", up, DEL]

@@ -210,7 +210,9 @@ FULL_KEYBOARD = [
         (VT420, f'{E}[61"p', VT420_VT100_MODE_KEYS),
         (VT220, f"{E}[?2l", VT52_MODE_KEYS),  # VT52 mode from VT200 mode
         (VT420, f"{E}[?2l", VT52_MODE_KEYS),
-        (VT510, f'{E}[61"p', FULL_KEYBOARD),  # its RM doesn't say
+        # The VT510 RM doesn't say: it goes as the terminals before it, but for ASCII only, which none says.
+        (VT510, f'{E}[61"p', VT420_VT100_MODE_KEYS),
+        (VT510, f"{E}[?2l", VT52_MODE_KEYS),
     ],
 )
 def test_vt100_mode_keyboard(model, setup, sent):

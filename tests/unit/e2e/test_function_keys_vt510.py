@@ -164,10 +164,13 @@ def test_ris_restores_the_local_function_keys():
     assert _sends(board, "f2") == ""
 
 
-def test_vt52_mode_has_no_decfnk():
+@pytest.mark.parametrize("mode", ['\x1b[61"p\x1b[0;2*}', "\x1b[0;2*}\x1b[?2l"])
+def test_f1_to_f4_send_nothing_in_vt100_and_vt52_modes(mode):
+    """As the function keys of the terminals before it, which the VT510 RM does not say otherwise of:
+    DECLFKC has them send their sequences, and VT100 and VT52 modes have none."""
     board, _ = _board()
-    board.feed_host_data(b"\x1b[?2l")
-    assert _sends(board, "f6", A) == _sends(board, "f6")
+    board.feed_host_data(mode.encode())
+    assert [_sends(board, f"f{n}", mods) for n in range(1, 5) for mods in (M.NONE, A)] == [""] * 8
 
 
 @pytest.mark.parametrize("model", [VT220, XTERM])

@@ -143,6 +143,8 @@ def _is_control(char: str) -> bool:
 
 
 _LOCKS = KeyModifiers.CAPS_LOCK | KeyModifiers.NUM_LOCK
+# PC style's keypad arrows (table 8-4), which are the arrows of whichever mode the terminal is in.
+_PC_ARROWS = {"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left"}
 
 
 class KeyboardDevice(Device):
@@ -523,9 +525,19 @@ class KeyboardDevice(Device):
                 self._named_key(function, mods)
             return function is not None
         if key in PC_STYLE_EDITING and not mods & (M.CTRL | M.ALT):
-            self.transmit(self.board.c1(PC_STYLE_EDITING[key]))
+            self._pc_editing(PC_STYLE_EDITING[key])
             return True
         return False
+
+    def _pc_editing(self, sequence: str) -> None:
+        """A PC style editing sequence (tables 8-2 and 8-4). In VT100 and VT52 modes the editing keys
+        send nothing, as the VT keyboard's do, and the keypad's arrows are the mode's arrows."""
+        if self.vt100_mode_keys and sequence.startswith("\x1b["):
+            arrow = _PC_ARROWS.get(sequence)
+            if arrow is not None:
+                self._named_key(arrow, M.NONE)
+        elif sequence:
+            self.transmit(self.board.c1(sequence))
 
     def _caps_lock_key(self, event: KeyEvent) -> None:
         """The PC keyboard's Caps Lock key. Held, it extends the keyboard; pressed and released with no
@@ -567,8 +579,7 @@ class KeyboardDevice(Device):
         if numeric and self.pc_style:
             editing = PC_STYLE_KEYPAD_EDITING.get(legend)
             if editing is not None and self.board.modes.num_lock_mode == bool(mods & M.SHIFT):
-                if editing:
-                    self.transmit(self.board.c1(editing))
+                self._pc_editing(editing)
             elif legend != "Num Lock":
                 self._legacy_numpad(legend, M.NONE, numeric=True)
             return
