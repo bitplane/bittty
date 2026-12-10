@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from .charsets import CHARSETS, NATIONAL_SETS, RXVT_SPECIAL_GRAPHICS
+from .connections.serial_line import FlowControl, SerialLine
 from .constants import VERSION
 from .devices.modes import (
     AMBIGUOUS_WIDTH,
@@ -708,6 +709,8 @@ class Model:
     moves_stop_at_margins: bool = True
     # What ENQ answers until the user sets an answerback message.
     answerback: str = ""
+    # The host line at the factory: its flow control decides whether the host's XOFF stops it.
+    serial_line: SerialLine = SerialLine()
     # G0-G3 at power-on and reset, and what DECRC restores unsaved.
     power_on_g_sets: tuple[str, str, str, str] = ("B", "B", "B", "B")
     # Informational colour depth: "monochrome", "16", "256", or "truecolor".
@@ -966,8 +969,12 @@ VT102 = Model(
     programmable_leds=1,
 )
 
+# The VT220 to the VT420 have one XOFF setting for both directions, XOFF at 64 at the factory.
+DEC_XOFF_LINE = SerialLine(transmit_flow_control=FlowControl.XON_XOFF)
+
 VT220 = Model(
     name="vt220",
+    serial_line=DEC_XOFF_LINE,
     da1_response="\033[?62;1;2;6;7;8;9c",
     da2_response="\033[>1;10;0c",
     da3_response=None,
@@ -992,6 +999,7 @@ VT220 = Model(
 # EK-VT420-UU-002). As with the VT220 and VT510, the firmware version in secondary DA is a stand-in.
 VT320 = Model(
     name="vt320",
+    serial_line=DEC_XOFF_LINE,
     da1_response="\033[?63;1;2;6;7;8;9c",
     da2_response="\033[>24;10;0c",
     conformance_level=63,
@@ -1015,6 +1023,7 @@ VT320 = Model(
 # and its text is drawn in entries of the colour map they share.
 VT340 = Model(
     name="vt340",
+    serial_line=DEC_XOFF_LINE,
     da1_response="\033[?63;1;2;4;6;7;8;9;15;16c",
     da2_response="\033[>19;10;0c",
     conformance_level=63,
@@ -1040,6 +1049,7 @@ VT340 = Model(
 
 VT420 = Model(
     name="vt420",
+    serial_line=DEC_XOFF_LINE,
     da1_response="\033[?64;1;2;6;7;8;9;15;18;21c",  # not 19: bittty has one session
     da2_response="\033[>41;10;0c",
     charsets=VT320.charsets,

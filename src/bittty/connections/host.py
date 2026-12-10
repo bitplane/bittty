@@ -87,6 +87,31 @@ class HostPort:
         self.line: SerialLine | None = None  # the host line's settings, on a terminal that has them
         self.tap: LineTap = _NoTap()
         self._string_end: str | bytes | None = None  # the end of a string left open on the line
+        self._stopped: list[str | bytes] | None = None  # what waits while the host's XOFF stops the line
+
+    @property
+    def stopped(self) -> bool:
+        """Whether the host's XOFF has stopped the terminal sending."""
+        return self._stopped is not None
+
+    def stop(self) -> None:
+        """XOFF from the host: what the terminal sends waits, except XON and XOFF (flow_control)."""
+        if self._stopped is None:
+            self._stopped = []
+
+    def start(self) -> None:
+        """XON from the host: send what waited, in order."""
+        waiting, self._stopped = self._stopped, None
+        for data in waiting or ():
+            self._put(data, flush=True)
+
+    def clear(self) -> None:
+        """Clear Comm: what waited is thrown away, and the line runs."""
+        self._stopped = None
+
+    def flow_control(self, char: str) -> None:
+        """Send XON or XOFF, which go even while the host's XOFF stops the line."""
+        self._put(char, flush=True, always=True)
 
     @property
     def string_open(self) -> bool:
@@ -209,22 +234,26 @@ class HostPort:
         if self.connection is None:
             return None
         self.close_string()
-        self.tap.sent(data)
-        result = self.connection.write(data)
-        if flush:
-            self.connection.flush()
-        return result
+        return self._put(data, flush)
 
     def _send(self, parts: tuple[str | bytes, ...]) -> None:
         """The parts as they are, with no string to end first."""
         if self.connection is None:
             return
-        data = "".join(parts) if all(isinstance(part, str) for part in parts) else _as_bytes(parts)
+        self._put("".join(parts) if all(isinstance(part, str) for part in parts) else _as_bytes(parts))
+
+    def _put(self, data: str | bytes, flush: bool = False, always: bool = False):
+        """Onto the wire, unless the host's XOFF has stopped the line: then it waits."""
+        if self.connection is None:
+            return None
+        if self._stopped is not None and not always:
+            self._stopped.append(data)
+            return None
         self.tap.sent(data)
-        if isinstance(data, str):
-            self.connection.write(data)
-        else:
-            self.connection.write_bytes(data)
+        result = self.connection.write(data) if isinstance(data, str) else self.connection.write_bytes(data)
+        if flush:
+            self.connection.flush()
+        return result
 
     def transmit(self, *parts: str | bytes, flush: bool = False):
         """Send the parts as one write: text, unless a part is already bytes on the wire's terms."""
@@ -237,11 +266,7 @@ class HostPort:
         if self.connection is None:
             return None
         self.close_string()
-        self.tap.sent(data)
-        result = self.connection.write_bytes(data)
-        if flush:
-            self.connection.flush()
-        return result
+        return self._put(data, flush)
 
 
 def _as_bytes(parts: tuple[str | bytes, ...]) -> bytes:

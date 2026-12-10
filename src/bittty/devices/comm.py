@@ -19,7 +19,6 @@ from ..connections.serial_line import (
     FlowThreshold,
     HostPortSelection,
     Parity,
-    SerialLine,
 )
 from ..operations import param, param_count
 from ..options import DEC_COMM_REPORTS, DEC_HOST_LINE, URXVT_CONTROLS, VT100_LINE_REPORT
@@ -45,7 +44,7 @@ class CommDevice(Device):
 
     def __init__(self, board: Board) -> None:
         self.board = board
-        self.line = SerialLine()
+        self.line = board.model.serial_line
         self.has_host_line = DEC_HOST_LINE in board.model.provides
         self.handlers = {
             "DECSCS": self.select_speed,
@@ -126,6 +125,11 @@ class CommDevice(Device):
             self.update(flow_threshold=threshold, **changes)
         else:  # a printer port always uses the low threshold
             self.board.printer.configure(**changes)
+
+    @property
+    def obeys_xoff(self) -> bool:
+        """Whether the host's XOFF stops the terminal sending: XON/XOFF transmit flow control."""
+        return self.line.transmit_flow_control in (FlowControl.XON_XOFF, FlowControl.BOTH)
 
     def set_port_parameters(self, operation: Operation) -> None:
         """DECSPP — a port's word size, parity and stop bits."""

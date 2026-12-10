@@ -368,12 +368,12 @@ class ConsoleDevice(Device):
         software = line.receive_flow_control in (FlowControl.XON_XOFF, FlowControl.BOTH)
         if software and not self._xoff_sent and len(self._held) >= point:
             self._xoff_sent = True
-            self.board.host.write("\x13", flush=True)  # XOFF (DC3)
+            self.board.host.flow_control("\x13")  # XOFF (DC3)
 
     def _send_xon(self) -> None:
         if self._xoff_sent:
             self._xoff_sent = False
-            self.board.host.write("\x11", flush=True)  # XON (DC1)
+            self.board.host.flow_control("\x11")  # XON (DC1)
 
     def _tell_hold(self) -> None:
         indicator = tell_keyboard_indicators(self.board.modes)
@@ -382,11 +382,12 @@ class ConsoleDevice(Device):
 
     def reset(self, hard: bool = True) -> None:
         """kitty empties its pointer stacks at RIS and DECSTR; foot gives the app-id back at both. RIS
-        sets setterm's bell back (vt.c, reset_terminal), and clears a held screen's input buffer with
-        XON, as Clear Comm does (VT420 RM appendix B)."""
+        sets setterm's bell back (vt.c, reset_terminal), and clears the transmit buffer and a held
+        screen's input buffer, with XON, as Clear Comm does (VT420 RM appendix B)."""
         if hard:
             self.bell_hz, self.bell_ms = _BELL_HZ, _BELL_MS
             self._answerback = self._saved_answerback
+            self.board.host.clear()
             if self._held is not None:
                 self._held = None
                 self._send_xon()

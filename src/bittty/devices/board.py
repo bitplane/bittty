@@ -52,6 +52,7 @@ from .title import TitleDevice
 logger = logging.getLogger(__name__)
 
 _ESC_FE = re.compile(rb"\x1b([\x40-\x5f])")  # ESC Fe: the 7-bit spelling of a C1 control
+_FLOW_CONTROL = re.compile(rb"([\x11\x13])")  # XON (DC1) and XOFF (DC3)
 _ST = "\x1b\\"  # String Terminator, 7-bit
 
 
@@ -197,10 +198,23 @@ class Board:
 
     def feed_host_data(self, data: bytes) -> None:
         """Canonical host-output entry point: the child's bytes, raw printer-controller data kept raw.
-        While Hold Screen holds the screen, the bytes wait in the console's input buffer."""
+        While Hold Screen holds the screen, the bytes wait in the console's input buffer. Under XON/XOFF
+        transmit flow control, XOFF stops the terminal sending and XON starts it, where they fall."""
         if self.console.holding:
             self.console.hold(data)
             return
+        if b"\x13" not in data and b"\x11" not in data:
+            self._process(data)
+            return
+        for part in _FLOW_CONTROL.split(data):
+            if part == b"\x13" and self.comm.obeys_xoff:
+                self.host.stop()
+            elif part == b"\x11" and self.comm.obeys_xoff:
+                self.host.start()
+            elif part:
+                self._process(part)
+
+    def _process(self, data: bytes) -> None:
         with self._output_lock:
             self.printer.feed_host_data(data, self.parser.feed)
         self.present(ScreenChanged())
