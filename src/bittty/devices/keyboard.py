@@ -40,6 +40,8 @@ from ..keyboard.keystations import (
     modifiers_of,
 )
 from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KittyFlags, KittyStack, encode_key
+from ..keyboard.leds import KeyboardLeds
+from ..keyboard.locks import apply_lock
 from ..keyboard.position import KeyPositionReports
 from ..keyboard.styles import STYLE_KEYMAPS, KeyboardStyle
 from ..keyboard.udk import (
@@ -168,11 +170,9 @@ class KeyboardDevice(Device):
         # Built directly: the blitter these key off does not exist yet.
         self._kitty = {False: KittyStack(), True: KittyStack()}
         # DECLL-loaded host indications. One set, not per-screen: LEDs are physical.
-        self.led_num = False
-        self.led_caps = False
-        self.led_scroll = False
+        self.leds = KeyboardLeds(3, put_out=True)  # Num Lock, Caps Lock, Scroll Lock, as the host loads them
         self.leds_fitted = DEC_KEYBOARD_LEDS in board.model.provides
-        self.programmable_leds = (False,) * board.model.programmable_leds  # the VT100's L1-L4
+        self.programmable_leds = KeyboardLeds(board.model.programmable_leds)  # the VT100's L1-L4
         # The keyboard: its language (North American) and whether its layout is enhanced PC.
         self.language = 1
         self.pc_layout = False
@@ -191,7 +191,7 @@ class KeyboardDevice(Device):
             self.handlers["XTQMODKEYS"] = lambda op: self._report_resources(self.modify_keys, op.args[0], "m")
             self.handlers["XTFMTKEYS"] = lambda op: self.format_keys.set(op.args[0])
             self.handlers["XTQFMTKEYS"] = lambda op: self._report_resources(self.format_keys, op.args[0], "f")
-        if self.programmable_leds:
+        if board.model.programmable_leds:
             self.handlers["DECLL"] = self.load_programmable_leds
         if DEC_USER_KEYS in board.model.provides:
             self.handlers["DECUDK"] = self.load_user_keys
@@ -678,38 +678,13 @@ class KeyboardDevice(Device):
 
     def load_leds(self, operation: Operation) -> None:
         """DECLL (CSI Ps q) — load the host keyboard indications."""
-        for ps in operation.args[0]:
-            match ps or 0:
-                case 0:
-                    self.led_num = self.led_caps = self.led_scroll = False
-                case 1:
-                    self.led_num = True
-                case 2:
-                    self.led_caps = True
-                case 3:
-                    self.led_scroll = True
-                case 21:
-                    self.led_num = False
-                case 22:
-                    self.led_caps = False
-                case 23:
-                    self.led_scroll = False
+        self.leds.load(operation.args[0])
         self.board.modes.reconcile(tell_keyboard_indicators)
 
     def load_programmable_leds(self, operation: Operation) -> None:
         """DECLL on the VT100 and VT102: 0 puts out every programmable LED, n lights Ln."""
-        leds = list(self.programmable_leds)
-        for ps in operation.args[0]:
-            if not ps:
-                leds = [False] * len(leds)
-            elif ps <= len(leds):
-                leds[ps - 1] = True
-        self._show_programmable_leds(tuple(leds))
-
-    def _show_programmable_leds(self, leds: tuple[bool, ...]) -> None:
-        if leds != self.programmable_leds:
-            self.programmable_leds = leds
-            self.board.present(ProgrammableLedsChanged(leds))
+        if self.programmable_leds.load(operation.args[0]):
+            self.board.present(ProgrammableLedsChanged(self.programmable_leds.lit))
 
     def indicator_lights(self) -> tuple[bool, bool, bool]:
         """What the keyboard LEDs display: (num, caps, scroll).
@@ -726,7 +701,7 @@ class KeyboardDevice(Device):
         modes = self.board.modes
         if modes.recognizes(True, 110) and not modes.led_host_indicator_mode:
             return (modes.num_lock_mode, modes.caps_lock_mode, self.board.console.holding)
-        return (self.led_num, self.led_caps, self.led_scroll)
+        return self.leds.lit
 
     def _modify_other_keys(self, char: str, mods: KeyModifiers) -> str | None:
         """xterm modifyOtherKeys for a character key: CSI 27 ; mod ; code ~, else None.
@@ -897,8 +872,9 @@ class KeyboardDevice(Device):
             self.user_keys.reset()
             for state in self._kitty.values():
                 state.clear()
-            self.led_num = self.led_caps = self.led_scroll = False
-            self._show_programmable_leds((False,) * len(self.programmable_leds))
+            self.leds.clear()
+            if self.programmable_leds.clear():
+                self.board.present(ProgrammableLedsChanged(self.programmable_leds.lit))
 
     @property
     def keyboard_selected(self) -> bool:
@@ -1083,7 +1059,7 @@ class KeyboardDevice(Device):
         if num_key and event.event_type == "press" and not self._caps_held and self._kept is None:
             self.board.modes.set_mode(108, not self.board.modes.num_lock_mode, private=True)  # table 8-5's 52
         if self.lock_style and (chrome_caps or event.modifiers & M.CAPS_LOCK):
-            event = self._locked(event)
+            event = apply_lock(event, self.lock_style)
         self._typing, self._typing_kept = event, False
         try:
             self._encode_key(event, programmed=self.programmable)
@@ -1113,26 +1089,6 @@ class KeyboardDevice(Device):
         style = operation.args[0] or 1
         if style <= 3:
             self.lock_style = style
-
-    def _locked(self, event: KeyEvent) -> KeyEvent:
-        """A main-array key's text by the terminal's Lock and DECSLCK's style (VT510 RM 8.4.2), made
-        again from its unshifted and shifted characters: the chrome's text is its own lock's. Caps
-        Lock shifts the letters, Shift or no; Shift Lock shifts every key; Reverse Lock shifts the
-        letters unless Shift is down; unlocked, Shift shifts. A key without text (Ctrl's, a named
-        key's), or whose text is neither of its characters (AltGr's, a compose's), is left alone."""
-        if event.text is None or len(event.key) != 1:
-            return event
-        shifted = event.shifted_key or event.key.upper()
-        if event.text not in (event.key, shifted):
-            return event
-        shift = bool(event.modifiers & M.SHIFT)
-        if not event.modifiers & M.CAPS_LOCK:
-            shifts = shift
-        elif event.key.isalpha():
-            shifts = not shift if self.lock_style == 3 else True
-        else:
-            shifts = shift or self.lock_style == 2
-        return replace(event, text=shifted if shifts else event.key)
 
     @property
     def programmable(self) -> bool:

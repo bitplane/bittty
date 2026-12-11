@@ -132,7 +132,7 @@ def test_ris_clears_loaded_bits_and_mode_flags():
     parser.feed("\x1bc")
     assert _lights(recorder)[-1] == KeyboardIndicatorChanged(False, False, False)
     assert board.keyboard.indicator_lights() == (False, False, False)
-    assert (board.keyboard.led_num, board.keyboard.led_caps, board.keyboard.led_scroll) == (False, False, False)
+    assert board.keyboard.leds.lit == (False, False, False)
 
 
 def test_null_parameters_read_as_the_clear_default():

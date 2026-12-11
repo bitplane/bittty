@@ -8,6 +8,8 @@
 - xterm: the XTMODKEYS/XTFMTKEYS resources and the extended keys they govern
 - udk: DEC user-defined keys (DECUDK/DECPKA) and their memory
 - position: DECKPM's key position reports and DECSMKR
+- leds: the LEDs the host lights with DECLL
+- locks: the Lock key's style (DECSLCK)
 - buffer: what a terminal keeps of the keys typed while the host's XOFF stops its line
 
 The keyboard *device* (bittty.devices.keyboard) is the card that uses them: it routes keys
