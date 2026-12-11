@@ -31,20 +31,17 @@ from ..keyboard.keys import (
     valid_text,
     xterm_modifier,
 )
-from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KittyFlags, KittyStack, encode_key
-from ..keyboard.styles import STYLE_KEYMAPS, KeyboardStyle
 from ..keyboard.keystations import (
-    ISO_POSITIONS,
-    MODIFIER_FUNCTIONS,
-    MODIFIER_KEYS,
     PC_STATIONS,
     SHIFTED,
-    UNSHIFTED,
     VT_STATIONS,
     is_graphic,
     modifier_number,
     modifiers_of,
 )
+from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KittyFlags, KittyStack, encode_key
+from ..keyboard.position import KeyPositionReports
+from ..keyboard.styles import STYLE_KEYMAPS, KeyboardStyle
 from ..keyboard.udk import (
     LOCAL,
     LOCAL_FUNCTIONS,
@@ -218,10 +215,7 @@ class KeyboardDevice(Device):
             self.lock_style = 1
         if DEC_KEY_POSITION in board.model.provides:
             self.handlers["DECSMKR"] = self.select_modifier_keys
-        self.modifier_functions = dict(MODIFIER_FUNCTIONS)  # DECSMKR's, for each modifier key
-        self._held: set[str] = set()  # the modifier keys down, as their own key events said, whatever they do
-        self._reported_state: int | None = None  # the modifier state the host last heard (DECEKBD)
-        self._last_position: str | None = None  # the open report's last keystroke, for a repeat
+        self.positions = KeyPositionReports()  # DECKPM's reports, and DECSMKR
         if DEC_KEY_PROGRAMMING in board.model.provides:
             self.handlers["DECPFK"] = self.program_function_keys
             self.handlers["DECPAK"] = self.program_alphanumeric_keys
@@ -608,79 +602,25 @@ class KeyboardDevice(Device):
     # --- key position mode: DECKPM's DECEKBD reports, and DECSMKR --- #
 
     def select_modifier_keys(self, operation: Operation) -> None:
-        """DECSMKR — Pm;Pf pairs: modifier key Pm (0: all eight) modifies (Pf 1), reports its
-        transitions (2), or does nothing (3); 0 restores its default. A pair that is not one is skipped."""
-        params = operation.args[0]
-        for key, function in zip(params[::2], params[1::2], strict=False):
-            key, function = key or 0, function or 0
-            if key > 8 or function > 3:
-                continue
-            for number in range(1, 9) if key == 0 else (key,):
-                self.modifier_functions[number] = function or MODIFIER_FUNCTIONS[number]
+        """DECSMKR: what each modifier key does in key position mode."""
+        self.positions.select_modifier_keys(operation.args[0])
 
     def end_position_report(self) -> None:
         """End the open key position report; the next one starts with the modifier state."""
         self.board.host.close_string()
-        self._reported_state = self._last_position = None
+        self.positions.end()
 
     def _report_position(self, event: KeyEvent) -> None:
-        """DECEKBD: a key's LK401 position, and the eight modifier keys' state as two hex digits
-        when it changed, in an APC : string left open for the keystrokes after it. A modifier key
-        that modifies changes the state; one that reports is a keystroke itself. Releases of other
-        keys, and keys the LK401 does not have, send nothing."""
-        key = ALIASES.get(event.key, event.key)
-        key = UNSHIFTED.get(key, key.lower()) if key not in ISO_POSITIONS and len(key) == 1 else key
-        modifier = MODIFIER_KEYS.get(key)
-        if modifier is not None:
-            function = self.modifier_functions[modifier.number]
-            mods = event.modifiers & ~modifier.flag
-            if event.event_type == "release":
-                self._held.discard(key)
-            else:
-                self._held.add(key)
-            if function == 1 and event.event_type != "repeat":
-                if self._modifier_state(mods) != self._reported_state:
-                    self._keystroke(modifier.position, self._modifier_state(mods))
-            elif function == 2:
-                self._keystroke(modifier.position, self._modifier_state(mods), event.event_type == "repeat")
-            return
-        position = ISO_POSITIONS.get(key)
-        if position is not None and event.event_type != "release":
-            self._keystroke(position, self._modifier_state(event.modifiers), event.event_type == "repeat")
-
-    def _modifier_state(self, mods: KeyModifiers) -> int:
-        """DECEKBD's mm: the modifying keys held, as their own events said, and for a modifier the
-        chrome gave only as a flag, its left key (its only one, for Lock and Ctrl)."""
-        state = 0
-        for name, key in MODIFIER_KEYS.items():
-            if self.modifier_functions[key.number] != 1:
-                continue
-            if name in self._held:
-                state |= key.bit
-            elif mods & key.flag and name.startswith(("left_", "caps")) and not self._held_flag(key.flag):
-                state |= key.bit
-        return state
-
-    def _held_flag(self, flag: KeyModifiers) -> bool:
-        """Whether a key of this flag is down, so the flag is that key's, not the left one's."""
-        return any(MODIFIER_KEYS[name].flag == flag for name in self._held)
-
-    def _keystroke(self, position: str, state: int, repeat: bool = False) -> None:
-        """One keystroke into the open report, or a new report if the state changed or none is open."""
-        if self.locked:
+        """DECEKBD: the key's keystroke into the open report, or a new one, unless the keyboard is locked."""
+        keystroke = self.positions.keystroke(event)
+        if keystroke is None or self.locked:
             return
         host = self.board.host
-        if host.string_open and state != self._reported_state:
+        new, body = self.positions.encode(keystroke, report_open=host.string_open)
+        if new:
             host.close_string()
-        if not host.string_open:
-            changed = f"{state:02X}" if state != self._reported_state else ""
-            parts = (self.board.c1("\x1b_"), ":", position, changed)
-        elif repeat and position == self._last_position:
-            parts = (".",)
-        else:
-            parts = ("/", position)
-        host.transmit_open(*parts, end=self.board.c1("\x1b\\"))
-        self._reported_state, self._last_position = state, position
+            body = (self.board.c1("\x1b_"), *body)
+        host.transmit_open(*body, end=self.board.c1("\x1b\\"))
 
     def report_user_keys(self, operation: Operation) -> None:
         """DSR 25 reports the download lock, not the keyboard action lock."""
@@ -947,7 +887,7 @@ class KeyboardDevice(Device):
             self.local_function_keys = dict(self.board.model.keymap.declfkc)
             self.lock_style = self.lock_style and 1
         if hard or self.board.model.decstr_restores_modifier_keys:
-            self.modifier_functions = dict(MODIFIER_FUNCTIONS)
+            self.positions.restore_modifier_keys()
         if hard and self.buffer is not None:
             self.buffer.clear()  # Clear Comm clears the keyboard buffers
         if hard:
