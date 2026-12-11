@@ -18,15 +18,15 @@ def _term(width=80, height=24):
 def test_iconify_state():
     board, parser, _ = _term()
     parser.feed("\x1b[2t")  # iconify
-    assert board.console.window_iconified is True
+    assert board.window.iconified is True
     parser.feed("\x1b[1t")  # de-iconify
-    assert board.console.window_iconified is False
+    assert board.window.iconified is False
 
 
 def test_move_and_report_position():
     board, parser, transport = _term()
     parser.feed("\x1b[3;120;40t")  # move window to (120, 40)
-    assert board.console.window_position == (120, 40)
+    assert board.window.position == (120, 40)
     parser.feed("\x1b[13t")  # report position
     assert transport.data[-1] == "\x1b[3;120;40t"
 
@@ -42,17 +42,17 @@ def test_report_iconify_state():
 def test_maximize_and_fullscreen():
     board, parser, _ = _term()
     parser.feed("\x1b[9;1t")  # maximize
-    assert board.console.window_maximized == "both"
+    assert board.window.maximized == "both"
     parser.feed("\x1b[9;2t")  # maximize vertically
-    assert board.console.window_maximized == "vertically"
+    assert board.window.maximized == "vertically"
     parser.feed("\x1b[9;3t")  # and horizontally
-    assert board.console.window_maximized == "horizontally"
+    assert board.window.maximized == "horizontally"
     parser.feed("\x1b[9;0t")  # restore
-    assert board.console.window_maximized == ""
+    assert board.window.maximized == ""
     parser.feed("\x1b[10;1t")  # fullscreen on
-    assert board.console.window_fullscreen is True
+    assert board.window.fullscreen is True
     parser.feed("\x1b[10;2t")  # fullscreen toggle -> off
-    assert board.console.window_fullscreen is False
+    assert board.window.fullscreen is False
 
 
 def test_raise_lower_refresh_are_signals():

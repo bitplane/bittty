@@ -12,7 +12,6 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING
 
-from .. import constants
 from ..answerback import Answerback
 from ..connections.serial_line import FlowControl
 from ..options import (
@@ -32,7 +31,6 @@ from ..options import (
 )
 from ..operations import Operation, atoi, param
 from ..present import (
-    AppIdChanged,
     Bell,
     ClipboardChanged,
     ConsoleRequest,
@@ -42,8 +40,6 @@ from ..present import (
     ScrollbackCleared,
     TimeOfDayLoaded,
     ViewScrollRequest,
-    WindowRequest,
-    WindowStateChanged,
     XPropertyChanged,
 )
 from ..speaker import TONE_HZ, TONE_MS, Speaker
@@ -129,12 +125,6 @@ class ConsoleDevice(Device):
         self.pointer_shape: str = ""  # OSC 22 mouse-pointer shape
         self._pointers: tuple[list[str], list[str]] = ([], [])  # kitty: a stack of shapes for each screen
         self.font: str = ""  # OSC 50 font selection
-        self.app_id: str | None = None  # foot's OSC 176; None is the chrome's own
-        # XTWINOPS window state; a windowing terminal actuates these.
-        self.window_iconified: bool = False
-        self.window_maximized: str = ""  # "", or "both", "vertically" or "horizontally"
-        self.window_fullscreen: bool = False
-        self.window_position: tuple[int, int] = (0, 0)
         # linux console setterm hardware registers; a chrome with a display and speaker actuates these.
         self.blank_timeout: int = board.model.blank_timeout  # minutes without a key before the screen blanks; 0 never
         self.vesa_powerdown: int = 0  # minutes more before the monitor powers down; 0 never
@@ -150,8 +140,6 @@ class ConsoleDevice(Device):
         }
         if VTE_TERMPROPS not in board.model.provides:  # VTE's is a termprop
             self.handlers["OSC_CWD"] = lambda op: self.set_cwd(op.args[0])
-        if board.model.window_ops:
-            self.handlers["XTWINOPS"] = self.handle_window_op
         if KITTY_POINTER_SHAPES in board.model.provides:
             self.handlers["OSC_POINTER_SHAPE"] = self.kitty_pointer_shape
         if KONSOLE_CURSOR in board.model.provides:
@@ -178,10 +166,9 @@ class ConsoleDevice(Device):
         if DEC_ANSWERBACK in board.model.provides:
             self.handlers["DECLANS"] = lambda op: self.answerback.load(*op.args)
         if FOOT_WINDOW in board.model.provides:
-            self.handlers["OSC_APP_ID"] = self.set_app_id
-            self.handlers["OSC_FLASH"] = lambda op: board.present(WindowRequest("flash"))
+            self.handlers["OSC_FLASH"] = lambda op: board.window.request("flash")
         if SCREEN_CONTROLS in board.model.provides:
-            self.handlers["VISUAL_BELL"] = lambda op: board.present(WindowRequest("flash"))
+            self.handlers["VISUAL_BELL"] = lambda op: board.window.request("flash")
             self.handlers["CURSOR_97801"] = self.cursor_97801
         if SYNC_UPDATE_DCS in board.model.provides:  # a mode, but the mode device cannot see the options
             self.handlers["SYNC_UPDATE_DCS"] = lambda op: board.modes.set_mode(2026, op.args[0], private=True)
@@ -202,13 +189,9 @@ class ConsoleDevice(Device):
         modes = self.board.modes
         self.board.present(Bell(self.speaker.hz, self.speaker.ms, volume))
         if modes.bell_urgent:
-            self.request_window("urgent")
+            self.board.window.request("urgent")
         if modes.bell_raise:
-            self.request_window("raise")
-
-    def request_window(self, kind: str) -> None:
-        """Present one window-manager action request; delivered, never stored."""
-        self.board.present(WindowRequest(kind))
+            self.board.window.request("raise")
 
     def check_margin_bell(self) -> None:
         """A printable keystroke: the margin bell rings, once a line, in the zone before the right
@@ -323,7 +306,6 @@ class ConsoleDevice(Device):
         for stack in self._pointers:
             stack.clear()
         self.show_pointer()
-        self._show_app_id(None)
 
     def konsole_profile(self, operation: Operation) -> None:
         """OSC 50, Konsole's: CursorShape=n and BlinkingCursorEnabled=b change the cursor, each from the
@@ -342,20 +324,6 @@ class ConsoleDevice(Device):
         """OSC 3 — name=value sets a property of the window, a bare name deletes it (xterm's ChangeXprop)."""
         name, equals, value = operation.args[0].partition("=")
         self.board.present(XPropertyChanged(name, value if equals else None))
-
-    def set_app_id(self, operation: Operation) -> None:
-        """OSC 176 — foot's app-id, which the window is grouped and given its icon by. Empty gives it back
-        to the chrome; text that is not all printable is refused; past 2048 bytes it is cut (foot's
-        term_set_app_id). foot's query, ? , is not answered: foot turned it off (its issue 1894)."""
-        data = operation.args[0]
-        if data == "?" or not data.isprintable():
-            return
-        self._show_app_id(data.encode()[:2048].decode(errors="ignore") or None)
-
-    def _show_app_id(self, app_id: str | None) -> None:
-        if app_id != self.app_id:
-            self.app_id = app_id
-            self.board.present(AppIdChanged(app_id))
 
     def handle_font(self, operation: Operation) -> None:
         """OSC 50 — set the font, or answer a query (data == '?') with the current one."""
@@ -424,77 +392,12 @@ class ConsoleDevice(Device):
 
     # --- XTWINOPS --- #
 
-    def handle_window_op(self, operation: Operation) -> None:
-        """XTWINOPS — window manipulation requests and reports; a terminal (chrome) actuates them."""
-        params = operation.args[0]
-
-        op = param(params, 0, 0)
-        board = self.board
-        if min(op, 24) not in board.model.window_ops:
-            return
-        if op == 1:  # de-iconify
-            self.window_iconified = False
-            self._present_window_state()
-        elif op == 2:  # iconify
-            self.window_iconified = True
-            self._present_window_state()
-        elif op == 3:  # move window to (x, y)
-            self.window_position = (param(params, 1, 0), param(params, 2, 0))
-            self._present_window_state()
-        elif op in (5, 6, 7):  # raise / lower / refresh
-            self.request_window({5: "raise", 6: "lower", 7: "refresh"}[op])
-        elif op == 4:  # resize the window to height;width in pixels
-            self._resize_in_pixels(param(params, 1), param(params, 2))
-        elif op == 8:  # resize the text area to rows;columns
-            self._resize_in_cells(param(params, 1), param(params, 2))
-        elif op == 9:  # 0 restore, 1 maximize, 2 maximize vertically, 3 horizontally
-            self.window_maximized = ("", "both", "vertically", "horizontally")[min(param(params, 1, 0), 3)]
-            self._present_window_state()
-        elif op == 10:  # fullscreen (0 off, 1 on, 2 toggle)
-            self.window_fullscreen = (
-                (not self.window_fullscreen) if param(params, 1, 0) == 2 else param(params, 1, 0) == 1
-            )
-            self._present_window_state()
-        elif op == 11:  # report iconify state
-            board.reply(f"\x1b[{2 if self.window_iconified else 1}t")
-        elif op == 13:  # report window position
-            x, y = self.window_position
-            board.reply(f"\x1b[3;{x};{y}t")
-        elif op == 14:  # report the text area's size in pixels, or with 2 the window's
-            w, h = self._window_px() if param(params, 1, 0) == 2 else self._text_px()
-            board.reply(f"\x1b[4;{h};{w}t")
-        elif op == 15:  # report the screen's size in pixels
-            w, h = board.caps.screen_px or self._window_px()
-            board.reply(f"\x1b[5;{h};{w}t")
-        elif op == 16:  # report cell size in pixels (from TerminalCaps)
-            w, h = board.caps.cell_px or (0, 0)
-            board.reply(f"\x1b[6;{h};{w}t")
-        elif op == 18:  # report the text area's size in characters
-            board.reply(f"\x1b[8;{board.height};{board.width}t")
-        elif op == 19:  # report the screen's size in characters
-            width, height = self._screen_cells() or (board.width, board.height)
-            board.reply(f"\x1b[9;{height};{width}t")
-        elif op in (20, 21):  # report the icon label or the window title
-            title = board.title.icon_title if op == 20 else board.title.title
-            label = board.title.reported(title) if board.model.reports_titles else ""
-            report = f"\x1b]{'Ll'[op - 20]}{label}"
-            if URXVT_CONTROLS in board.model.provides:  # ended with \234, a byte whatever the locale
-                board.host.transmit(report, b"\x9c", flush=True)
-            else:
-                board.reply(report + "\x1b\\")
-        elif op == 22:  # save titles (0 both, 1 icon, 2 window) on the stack, or in slot Ps3
-            board.title.push(param(params, 1, 0), param(params, 2, 0))
-        elif op == 23:  # restore them from the stack, or from slot Ps3
-            board.title.pop(param(params, 1, 0), param(params, 2, 0))
-        elif op >= 24:  # DECSLPP — resize to Ps (>= 24) lines
-            self._resize_from_host(board.width, op)
-
     def set_screen_lines(self, operation: Operation) -> None:
         """DECSNLS — the host sets the lines per screen, 1 to 255 as xterm takes them (the VT420's
         are 24, 36, 48 and 72, and their pages)."""
         lines = operation.args[0]
         if 1 <= lines <= 255:
-            self._resize_from_host(self.board.width, lines)
+            self.board.resize_from_host(self.board.width, lines)
 
     def set_scroll_speed(self, operation: Operation) -> None:
         """DECSSCLS — Smooth 2 (0 to 3, or none), Smooth 4, twice as fast (4 to 8), or jump (9)."""
@@ -516,67 +419,6 @@ class ConsoleDevice(Device):
         """DECSSCLS's setting for DECRQSS: the first parameter of its speed's range."""
         modes = self.board.modes
         return "9" if not modes.smooth_scroll else "4" if modes.fast_scroll else "0"
-
-    def _text_px(self) -> tuple[int, int]:
-        """The text area's size in pixels, (width, height): its cells, when the venue's are known."""
-        board = self.board
-        if board.caps.cell_px is None:
-            return board.caps.window_px or (0, 0)
-        cell_width, cell_height = board.caps.cell_px
-        return board.width * cell_width, board.height * cell_height
-
-    def _window_px(self) -> tuple[int, int]:
-        """The window's size in pixels: the venue's, where the chrome draws the board."""
-        return self.board.caps.window_px or self._text_px()
-
-    def _screen_cells(self) -> tuple[int, int] | None:
-        """The screen's size in cells, (columns, rows), when the venue's screen and cells are known."""
-        caps = self.board.caps
-        if caps.screen_px is None or caps.cell_px is None:
-            return None
-        return caps.screen_px[0] // caps.cell_px[0], caps.screen_px[1] // caps.cell_px[1]
-
-    def _resize_in_cells(self, rows: int | None, columns: int | None) -> None:
-        """XTWINOPS 8, as xterm 407 takes it: a size left out stays as it is, and 0 is the screen's."""
-        board, screen = self.board, self._screen_cells()
-        if rows == 0:
-            rows = screen[1] if screen else None
-        if columns == 0:
-            columns = screen[0] if screen else None
-        self._resize_from_host(board.width if columns is None else columns, board.height if rows is None else rows)
-
-    def _resize_in_pixels(self, height: int | None, width: int | None) -> None:
-        """XTWINOPS 4: the text area as many cells as fit the pixels; left out stays, 0 is the screen's.
-        Without the venue's cell size there is no telling, and nothing changes."""
-        caps = self.board.caps
-        if caps.cell_px is None:
-            return
-        (cell_width, cell_height), (now_width, now_height) = caps.cell_px, self._text_px()
-        screen_width, screen_height = caps.screen_px or (None, None)
-        width = now_width if width is None else screen_width if width == 0 else width
-        height = now_height if height is None else screen_height if height == 0 else height
-        if width is not None and height is not None:
-            self._resize_from_host(width // cell_width, height // cell_height)
-
-    def _resize_from_host(self, width: int, height: int) -> None:
-        """Apply a resize the *child* asked for, within the host-request ceiling.
-
-        XTWINOPS 8 and DECSLPP take their dimensions straight off the wire, so
-        `CSI 8;99999;99999 t` would otherwise allocate a ten-billion-cell grid
-        and take the embedding application down with it. A resize reported by
-        the chrome is a physical fact and goes through Board.resize unbounded.
-        """
-        self.board.resize(
-            max(1, min(width, constants.MAX_HOST_COLUMNS)),
-            max(1, min(height, constants.MAX_HOST_ROWS)),
-        )
-
-    def _present_window_state(self) -> None:
-        self.board.present(
-            WindowStateChanged(
-                self.window_iconified, self.window_maximized, self.window_fullscreen, self.window_position
-            )
-        )
 
     # --- linux setterm --- #
 

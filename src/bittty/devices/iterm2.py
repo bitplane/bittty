@@ -28,7 +28,7 @@ from ..marks import Mark
 from ..operations import Operation, StringReceiver
 from ..parser.osc import path_uri
 from ..png import decode_png
-from ..present import FileReceived, UserVarChanged, WindowRequest
+from ..present import FileReceived, UserVarChanged
 from .base import Device
 
 if TYPE_CHECKING:
@@ -124,9 +124,9 @@ class Iterm2Device(Device):
             board.blitter.clear_keeping_prompt()
         elif key == "RequestAttention":
             kind = _ATTENTION.get(value, "urgent" if _true(value) else "not-urgent")
-            board.present(WindowRequest(kind))
+            board.window.request(kind)
         elif key == "StealFocus":
-            board.present(WindowRequest("focus"))
+            board.window.request("focus")
         elif key == "ReportCellSize":
             width, height = self.board.cell_px
             board.reply(f"\x1b]1337;ReportCellSize={height};{width};1\x1b\\")  # in points, at a scale of 1

@@ -49,6 +49,7 @@ from .query import QueryDevice
 from .style import StyleDevice
 from .tek import TekDevice
 from .title import TitleDevice
+from .window import WindowDevice
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +127,7 @@ class Board:
         self.style = StyleDevice(self)
         self.title = TitleDevice(self)
         self.console = ConsoleDevice(self, margin_bell_columns)
+        self.window = WindowDevice(self)
         self.graphics = GraphicsDevice(self)
         self.iterm2 = Iterm2Device(self)
         self.notifications = NotificationDevice(self)
@@ -264,6 +266,13 @@ class Board:
             self.host.resize(height, width)
         self.present(ScreenChanged())
 
+    def resize_from_host(self, width: int, height: int) -> None:
+        """A resize the *child* asked for (XTWINOPS, DECSLPP, DECSNLS), within the host-request ceiling:
+        its dimensions come straight off the wire, so `CSI 8;99999;99999 t` would otherwise allocate a
+        ten-billion-cell grid and take the embedding application down with it. A resize the chrome
+        reports is a physical fact and goes through resize unbounded."""
+        self.resize(max(1, min(width, constants.MAX_HOST_COLUMNS)), max(1, min(height, constants.MAX_HOST_ROWS)))
+
     def chrome_resized(self, width: int, height: int) -> None:
         """Apply an observed outer-terminal resize, then notify an opted-in child."""
         with self._output_lock:
@@ -380,6 +389,7 @@ class Board:
         self.kitty_graphics.reset(hard=hard)
         self.iterm2.reset(hard=hard)
         self.console.reset(hard=hard)
+        self.window.reset(hard=hard)
         self.comm.reset(hard=hard, disconnect=disconnect)
         self.notifications.reset(hard=hard)
         self.termprops.reset(hard=hard)

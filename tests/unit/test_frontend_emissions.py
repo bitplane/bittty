@@ -66,7 +66,7 @@ def test_clipboard_event_and_register():
 def test_window_state_and_request_events():
     board, parser, rec = _term()
     parser.feed("\x1b[2t")  # iconify
-    assert board.console.window_iconified is True
+    assert board.window.iconified is True
     assert any(isinstance(e, WindowStateChanged) and e.iconified for e in rec.events)
     parser.feed("\x1b[5t")  # raise
     assert WindowRequest("raise") in rec.events

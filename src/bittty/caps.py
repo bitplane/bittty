@@ -44,6 +44,19 @@ class TerminalCaps:
         if self.grapheme_mode is not None and self.grapheme_mode not in MODE_STATES:
             raise ValueError(f"grapheme_mode must be one of {', '.join(MODE_STATES)}, or None")
 
+    def text_px(self, columns: int, rows: int) -> tuple[int, int]:
+        """The text area's size in pixels, (width, height), for columns by rows: its cells, when their
+        size is known, else the window's."""
+        if self.cell_px is None:
+            return self.window_px or (0, 0)
+        return columns * self.cell_px[0], rows * self.cell_px[1]
+
+    def screen_cells(self) -> tuple[int, int] | None:
+        """The display's size in cells, (columns, rows), when it and the cells are known."""
+        if self.screen_px is None or self.cell_px is None:
+            return None
+        return self.screen_px[0] // self.cell_px[0], self.screen_px[1] // self.cell_px[1]
+
     @classmethod
     def unknown(cls) -> TerminalCaps:
         """Caps that assert nothing — the board keeps its current behaviour."""
