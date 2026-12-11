@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from .. import constants
 from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
+from ..keyboard.buffer import KeyboardBuffer
 from ..keyboard.keymap import (
     DECFNK_KEYS,
     KEYPAD_POSITIONS,
@@ -79,7 +80,7 @@ from ..options import (
     XTERM_PASTE,
 )
 from ..present import ProgrammableLedsChanged, ScreenChanged
-from .modes import tell_keyboard_indicators
+from .modes import tell_keyboard_indicators, tell_keyboard_lock
 
 if TYPE_CHECKING:
     from ..operations import Operation
@@ -153,6 +154,10 @@ class KeyboardDevice(Device):
     def __init__(self, board: Board) -> None:
         self.board = board
         self._kept: list[str | bytes] | None = None  # what keys send, kept rather than sent (sends())
+        spec = board.model.keyboard_buffer
+        self.buffer = KeyboardBuffer(spec) if spec is not None else None  # keys kept while XOFF stops the line
+        self._typing: KeyEvent | None = None  # the key being encoded, for a buffer that keeps keystrokes
+        self._typing_kept = False  # the key being encoded is kept whole: the rest it sends is part of it
         self.user_keys = UserKeys(board.model.udk_capacity)  # DECUDK
         self.style = KeyboardStyle.DEFAULT
         self.saved_style = KeyboardStyle.DEFAULT
@@ -493,10 +498,21 @@ class KeyboardDevice(Device):
 
     @property
     def locked(self) -> bool:
-        """Whether the keyboard is locked: by KAM, or on a terminal whose XOFF locks it, by the host's XOFF.
-        Each keeps it locked until it is lifted."""
+        """Whether the keyboard is locked: by KAM, or with the host's XOFF stopping the line, by a full
+        keyboard buffer (the VT220's, none at all). Each keeps it locked until it is lifted."""
         board = self.board
-        return board.modes.keyboard_locked or (board.model.xoff_locks_keyboard and board.host.stopped)
+        buffer = self.buffer
+        return board.modes.keyboard_locked or (buffer is not None and board.host.stopped and buffer.full)
+
+    def send_kept(self) -> None:
+        """XON: the keys the buffer kept go, a keystroke encoded now, by the modes it finds."""
+        if self.buffer is None:
+            return
+        for kept in self.buffer.take():
+            if isinstance(kept, KeyEvent):
+                self._encode_key(kept, programmed=self.programmable)
+            else:
+                self.board.host.transmit(*kept)
 
     @property
     def pc_keyboard(self) -> bool:
@@ -867,11 +883,24 @@ class KeyboardDevice(Device):
             parts = tuple(part for part in (parts[0][1:], *parts[1:]) if part)
             if not parts:
                 return
-        self.board.host.transmit(*parts)
+        if self.buffer is not None and self.board.host.stopped:
+            if self._keep(parts):
+                return
+        else:
+            self.board.host.transmit(*parts)
         if modes.local_echo and local_text is not None:
             self._echo(local_text)
         if margin_key:
             self.board.console.check_margin_bell()
+
+    def _keep(self, parts: tuple[str | bytes, ...]) -> bool:
+        """Keep a key in the buffer while the line is stopped. True: the keystroke was kept, to be
+        encoded and echoed as it goes."""
+        if self._typing_kept:
+            return True
+        self._typing_kept = self.buffer.keep(self._typing, parts)
+        self.board.modes.reconcile(tell_keyboard_lock)
+        return self._typing_kept
 
     def _echo(self, text: str) -> None:
         """Display local keyboard echo directly, never through the ANSI parser."""
@@ -919,6 +948,8 @@ class KeyboardDevice(Device):
             self.lock_style = self.lock_style and 1
         if hard or self.board.model.decstr_restores_modifier_keys:
             self.modifier_functions = dict(MODIFIER_FUNCTIONS)
+        if hard and self.buffer is not None:
+            self.buffer.clear()  # Clear Comm clears the keyboard buffers
         if hard:
             # Xterm keyboard selection survives RIS, unlike its saved slot.
             self.saved_style = KeyboardStyle.DEFAULT
@@ -1113,7 +1144,11 @@ class KeyboardDevice(Device):
             self.board.modes.set_mode(108, not self.board.modes.num_lock_mode, private=True)  # table 8-5's 52
         if self.lock_style and (chrome_caps or event.modifiers & M.CAPS_LOCK):
             event = self._locked(event)
-        self._encode_key(event, programmed=self.programmable)
+        self._typing, self._typing_kept = event, False
+        try:
+            self._encode_key(event, programmed=self.programmable)
+        finally:
+            self._typing = None
 
     def _board_locks(self, event: KeyEvent) -> KeyEvent:
         """The VT510 keeps its own Caps Lock and Num Lock, DECCAPSLK's and DECNUMLK's: the chrome's

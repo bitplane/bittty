@@ -302,6 +302,7 @@ class Parser:
         self._tek: Callable[[str, int], int | None] | None = None
         self._switched = False
         self._sent: str | None = None  # under seven_bit, the buffer as it was sent
+        self.stalled = False  # the terminal reads no further: what arrives waits in the buffer (stall)
 
     @property
     def ground(self) -> re.Pattern:
@@ -366,6 +367,26 @@ class Parser:
         """Where the current sequence's payload begins: an 8-bit introducer is one character, ESC x two."""
         return self._seq_start + (2 if self.buffer[self._seq_start] == "\x1b" else 1)
 
+    def stall(self) -> None:
+        """Read no further than the sequence being acted on: what follows, and what arrives, waits
+        unread until resume(). The VT420 stops reading while a report waits to go (Model.waiting_replies)."""
+        self.stalled = True
+        self._switched = True
+
+    def resume(self, read: bool = True) -> None:
+        """Read on from where the stall stopped, or with read False, drop what waited (Clear Comm)."""
+        self.stalled = False
+        if not read:
+            self.buffer = self.buffer[: self.pos]
+            if self._sent is not None:
+                self._sent = self._sent[: self.pos]
+        self.feed("")
+
+    @property
+    def waiting(self) -> int:
+        """The characters received and not yet read."""
+        return len(self.buffer) - self.pos
+
     def forget_dispatch(self) -> None:
         """Forget the handlers remembered for control sequences, when the sink's registry changes."""
         self._csi_memo.clear()
@@ -390,6 +411,8 @@ class Parser:
         printed = self._printed
 
         while True:
+            if self.stalled:
+                break
             if self._tek is not None:
                 if not self._tek(self):
                     break
@@ -600,7 +623,7 @@ class Parser:
             elif data not in "\x0e\x0f":  # no locking shifts in VT52 mode
                 self.dispatch("bel" if data == "\x07" else "ctrl", data)
             self._printed.last_printed_char = None
-            if not self._vt52:
+            if not self._vt52 or self.stalled:
                 return False
         self.pos = len(self.buffer)
         return True

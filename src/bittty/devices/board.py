@@ -95,6 +95,7 @@ class Board:
         # belong on the owning event loop, and a receive callback runs under the lock, so it
         # must not wait on another thread that feeds or resizes the board.
         self._output_lock = RLock()
+        self._replies_waiting = 0  # replies the host's XOFF keeps waiting (Model.waiting_replies)
         self.stdin = stdin
         self.stdout = stdout
         self.process: subprocess.Popen | None = None
@@ -200,7 +201,8 @@ class Board:
     def feed_host_data(self, data: bytes) -> None:
         """Canonical host-output entry point: the child's bytes, raw printer-controller data kept raw.
         While Hold Screen holds the screen, the bytes wait in the console's input buffer. Under XON/XOFF
-        transmit flow control, XOFF stops the terminal sending and XON starts it, where they fall."""
+        transmit flow control, XOFF stops the terminal sending and XON starts it, where they fall: what
+        waited goes, the keys the keyboard kept, and the terminal reads on if a waiting reply stopped it."""
         if self.console.holding:
             self.console.hold(data)
             return
@@ -213,6 +215,8 @@ class Board:
                 self.modes.reconcile(tell_keyboard_lock)
             elif part == b"\x11" and self.comm.obeys_xoff:
                 self.host.start()
+                self.keyboard.send_kept()
+                self._unstall()
                 self.modes.reconcile(tell_keyboard_lock)
             elif part:
                 self._process(part)
@@ -220,7 +224,18 @@ class Board:
     def _process(self, data: bytes) -> None:
         with self._output_lock:
             self.printer.feed_host_data(data, self.parser.feed)
+        if self.parser.stalled:  # unread, it fills the input buffer
+            self.console.input_waiting(self.parser.waiting)
         self.present(ScreenChanged())
+
+    def _unstall(self, read: bool = True) -> None:
+        """The host's XON, or a reset: no reply waits, and the parser reads what waited (or drops it)."""
+        self._replies_waiting = 0
+        if self.parser.stalled:
+            with self._output_lock:
+                self.parser.resume(read)
+            self.console.send_xon()
+            self.present(ScreenChanged())
 
     def resize(self, width: int, height: int) -> None:
         """Resize for an internal/host request, without an in-band notification."""
@@ -249,11 +264,18 @@ class Board:
         return sequence
 
     def reply(self, text: str) -> None:
-        """Answer the host. Under S8C1T each ESC Fe introducer goes as its one-byte C1 control."""
+        """Answer the host. Under S8C1T each ESC Fe introducer goes as its one-byte C1 control. While
+        the host's XOFF stops the line the reply waits, and on a terminal with room for only so many
+        (Model.waiting_replies), the last to fit stops the terminal reading until XON."""
         if self.c1_eightbit:
             self.host.write_bytes(_ESC_FE.sub(_as_c1, text.encode()), flush=True)
         else:
             self.host.write(text, flush=True)
+        room = self.model.waiting_replies
+        if room is not None and self.host.stopped:
+            self._replies_waiting += 1
+            if self._replies_waiting >= room:
+                self.parser.stall()
 
     def answer_osc(self, request: Operation, body: str) -> None:
         """Answer an OSC request with OSC body, ended with BEL if the request was and the model
@@ -343,6 +365,8 @@ class Board:
         self.kitty_graphics.reset(hard=hard)
         self.iterm2.reset(hard=hard)
         self.console.reset(hard=hard, disconnect=disconnect)
+        if hard:
+            self._unstall(read=False)  # Clear Comm clears the receive buffer
         self.notifications.reset(hard=hard)
         self.termprops.reset(hard=hard)
         self.query.reset(hard=hard)

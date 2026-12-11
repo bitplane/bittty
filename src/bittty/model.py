@@ -190,6 +190,12 @@ from .devices.modes import (
     XTERM_VT220_KEYS,
     ZDM,
 )
+from .keyboard.buffer import (
+    VT100_KEYBOARD_BUFFER,
+    VT420_KEYBOARD_BUFFER,
+    XOFF_LOCKED_KEYBOARD,
+    KeyboardBufferSpec,
+)
 from .keyboard.keymap import (
     BITTTY_KEYMAP,
     LINUX_KEYMAP,
@@ -755,9 +761,13 @@ class Model:
     # The lines a second smooth scroll adds: "6 lines per second" (VT100 UG, at 60 Hz); the VT510's
     # Smooth 2 is 9 (DECSSCLS).
     smooth_scroll_rate: int = 6
-    # Whether the host's XOFF locks the keyboard as well as stopping the line (the VT220 RM, the VT3xx's
-    # Wait indicator); False: keystrokes wait with the rest, as the VT420 keeps them in its buffer.
-    xoff_locks_keyboard: bool = False
+    # What the keyboard keeps while the host's XOFF stops the line, and how full it locks (keyboard/buffer.py).
+    # None: keys wait with the rest of what the terminal sends.
+    keyboard_buffer: KeyboardBufferSpec | None = None
+    # How many replies the host's XOFF keeps waiting before the terminal reads no further: the VT420's
+    # transmit buffer takes a report when it is empty, its report buffer one more, and with that one
+    # waiting its firmware stops taking the host's data (23-068E9-00, 0x489F). None: no limit.
+    waiting_replies: int | None = None
     # Whether RIS sends XOFF as it begins and XON when it is done (the VT420 RM and the VT510 RM).
     ris_flow_control: bool = False
     # Whether resizing re-wraps soft-wrapped lines (VTE and kitty always do).
@@ -968,6 +978,10 @@ VT100 = Model(
     keymap=VT100_KEYMAP,
     control_capabilities=VT100_CONTROLS | {VT100_LINE_REPORT},  # the editing functions arrived with the VT102
     programmable_leds=4,
+    # It "always stops transmission when an XOFF (DC3) code is received ... regardless of the Auto
+    # XON/XOFF feature setting" (VT100 TM chapter 2).
+    serial_line=SerialLine(transmit_flow_control=FlowControl.XON_XOFF),
+    keyboard_buffer=VT100_KEYBOARD_BUFFER,
 )
 
 VT102 = Model(
@@ -983,6 +997,10 @@ VT102 = Model(
     options=frozenset({DEC_PRINTER_PORT}),
     control_capabilities=VT102_CONTROLS | {VT100_LINE_REPORT},  # ICH and ECH came with the VT220
     programmable_leds=1,
+    # Auto XON/XOFF, on at the factory (VT102 UG figure 3-3): "After receiving XOFF, the terminal stops
+    # transmitting characters to the computer". Its keyboard buffer is assumed the VT100's.
+    serial_line=VT100.serial_line,
+    keyboard_buffer=VT100_KEYBOARD_BUFFER,
 )
 
 # The VT220 to the VT420 have one XOFF setting for both directions, XOFF at 64 at the factory.
@@ -991,7 +1009,7 @@ DEC_XOFF_LINE = SerialLine(transmit_flow_control=FlowControl.XON_XOFF)
 VT220 = Model(
     name="vt220",
     serial_line=DEC_XOFF_LINE,
-    xoff_locks_keyboard=True,
+    keyboard_buffer=XOFF_LOCKED_KEYBOARD,
     da1_response="\033[?62;1;2;6;7;8;9c",
     da2_response="\033[>1;10;0c",
     da3_response=None,
@@ -1015,7 +1033,7 @@ VT220 = Model(
 VT320 = Model(
     name="vt320",
     serial_line=DEC_XOFF_LINE,
-    xoff_locks_keyboard=True,
+    keyboard_buffer=XOFF_LOCKED_KEYBOARD,
     da1_response="\033[?63;1;2;6;7;8;9c",
     da2_response="\033[>24;10;0c",
     conformance_level=63,
@@ -1040,7 +1058,7 @@ VT320 = Model(
 VT340 = Model(
     name="vt340",
     serial_line=DEC_XOFF_LINE,
-    xoff_locks_keyboard=True,
+    keyboard_buffer=XOFF_LOCKED_KEYBOARD,
     da1_response="\033[?63;1;2;4;6;7;8;9;15;16c",
     da2_response="\033[>19;10;0c",
     conformance_level=63,
@@ -1067,6 +1085,8 @@ VT340 = Model(
 VT420 = Model(
     name="vt420",
     serial_line=DEC_XOFF_LINE,
+    keyboard_buffer=VT420_KEYBOARD_BUFFER,
+    waiting_replies=2,
     ris_flow_control=True,
     da1_response="\033[?64;1;2;6;7;8;9;15;18;21c",  # not 19: bittty has one session
     da2_response="\033[>41;10;0c",
@@ -1107,6 +1127,7 @@ VT510_DA1 = "\033[?64;1;2;7;8;9;15;18;21;44;45;46c"
 
 VT510 = Model(
     name="vt510",
+    keyboard_buffer=VT420_KEYBOARD_BUFFER,  # assumed the VT420's: no manual or dump gives its own
     ris_flow_control=True,
     da1_response=VT510_DA1,
     # DECTID's (VT510 RM), the North American terminal's.

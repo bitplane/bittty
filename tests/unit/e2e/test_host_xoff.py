@@ -13,7 +13,11 @@ terminal to continue transmitting characters (keyboard unlocks) unless KAM mode 
 and resetting KAM "Unlocks the keyboard, unless it is locked by DC3" (VT220 RM); "When the terminal
 receives XOFF ... The Wait indicator on the keyboard also turns on" (EK-VT3XX-TP-002). The VT420
 keeps keystrokes in its keyboard buffer and locks only "If the keyboard data buffer overflows"
-(VT420 RM appendix B), a size no manual gives. The VT420 and the VT510, "When performing a RIS,
+(VT420 RM appendix B): at the 32nd, by its firmware. The VT100 "always stops transmission when an
+XOFF (DC3) code is received" (VT100 TM chapter 2), and its 9-byte buffer locks the keyboard "with
+only seven places filled" (chapter 4). The VT420's firmware moves a report into its transmit
+buffer only when that is empty, and with a second waiting it reads no further until XON. The VT420
+and the VT510, "When performing a RIS,
 the terminal sends XOFF to the host to stop communication. When the RIS is complete, the terminal
 sends XON to resume communication."
 """
@@ -21,7 +25,7 @@ sends XON to resume communication."
 import pytest
 
 from bittty import Board, KeyEvent, MemoryConnection
-from bittty.model import VT220, VT320, VT340, VT420, VT510, XTERM
+from bittty.model import VT100, VT102, VT220, VT320, VT340, VT420, VT510, XTERM
 from bittty.present import KeyboardLockChanged
 from tests.unit.helpers import Recorder
 
@@ -47,6 +51,10 @@ def _sent(wire):
 def _type(board, text):
     for char in text:
         board.display.input_key(KeyEvent(char, text=char))
+
+
+def _locks(chrome):
+    return [e.locked for e in chrome.events if isinstance(e, KeyboardLockChanged)]
 
 
 @pytest.mark.parametrize("locking", [VT220, VT320, VT340], ids=lambda model: model.name)
@@ -137,3 +145,111 @@ def test_xterm_ignores_them():
     board.feed_host_data(XOFF)
     _type(board, "a")
     assert _sent(wire) == "a"
+
+
+@pytest.mark.parametrize("vt100", [VT100, VT102], ids=lambda model: model.name)
+def test_the_vt100_obeys_xoff_whatever_its_auto_xon_xoff(vt100):
+    board, wire = _board(vt100)
+    board.feed_host_data(XOFF)
+    _type(board, "a")
+    assert _sent(wire) == ""
+    board.feed_host_data(XON)
+    assert _sent(wire) == "a"
+
+
+def test_the_vt100s_keyboard_locks_with_seven_of_its_nine_bytes_filled():
+    board, wire = _board(VT100)
+    board.feed_host_data(XOFF)
+    chrome = Recorder()
+    board.display.attach(chrome)
+    _type(board, "abcdef")
+    assert _locks(chrome) == []
+    _type(board, "g")
+    assert _locks(chrome) == [True]
+    _type(board, "h")
+    board.feed_host_data(XON)
+    assert _sent(wire) == "abcdefg"
+    assert _locks(chrome) == [True, False]
+
+
+def test_any_key_fits_the_vt100s_buffer_while_three_places_are_free():
+    board, wire = _board(VT100)
+    board.feed_host_data(XOFF)
+    for _ in range(4):
+        board.display.input_key(KeyEvent("up"))
+    board.feed_host_data(XON)
+    assert _sent(wire) == "\x1b[A" * 3
+
+
+def test_the_vt420_locks_at_its_32nd_keystroke_whatever_each_sends():
+    board, wire = _board(VT420)
+    board.feed_host_data(XOFF)
+    chrome = Recorder()
+    board.display.attach(chrome)
+    for _ in range(31):
+        board.display.input_key(KeyEvent("up"))
+    assert _locks(chrome) == []
+    _type(board, "ab")
+    assert _locks(chrome) == [True]
+    board.feed_host_data(XON)
+    assert _sent(wire) == "\x1b[A" * 31 + "a"
+    assert _locks(chrome) == [True, False]
+
+
+def test_the_vt420_encodes_a_kept_keystroke_when_it_sends_it():
+    board, wire = _board(VT420)
+    board.feed_host_data(XOFF)
+    board.display.input_key(KeyEvent("up"))
+    board.feed_host_data(b"\x1b[?1h" + XON)
+    assert _sent(wire) == "\x1bOA"
+
+
+def test_a_hard_reset_empties_the_keyboard_buffer():
+    board, wire = _board(VT420)
+    board.feed_host_data(XOFF)
+    _type(board, "a")
+    board.feed_host_data(b"\x1bc")
+    _type(board, "b")
+    assert _sent(wire) == "\x13\x11b"
+
+
+def test_the_vt420_reads_no_further_while_a_second_report_waits():
+    board, wire = _board(VT420)
+    board.feed_host_data(XOFF + b"\x1b[5n\x1b[5ntext")
+    assert board.capture_text().strip() == ""
+    board.feed_host_data(b"more")
+    board.feed_host_data(XON)
+    assert _sent(wire) == "\x1b[0n\x1b[0n"
+    assert board.capture_text().strip() == "textmore"
+
+
+def test_the_vt420_reads_on_with_one_report_waiting():
+    board, wire = _board(VT420)
+    board.feed_host_data(XOFF + b"\x1b[5ntext")
+    assert board.capture_text().strip() == "text"
+
+
+def test_what_waits_unread_fills_the_input_buffer_to_its_xoff_point():
+    board, wire = _board(VT420)
+    board.feed_host_data(XOFF + b"\x1b[5n\x1b[5n" + b"x" * 64)
+    assert _sent(wire) == "\x13"
+    board.feed_host_data(XON)
+    assert _sent(wire) == "\x13\x1b[0n\x1b[0n\x11"
+
+
+def test_a_hard_reset_drops_what_waited_unread():
+    board, wire = _board(VT420)
+    board.feed_host_data(XOFF + b"\x1b[5n\x1b[5nlost")
+    board.reset()
+    board.feed_host_data(b"read")
+    assert board.capture_text().strip() == "read"
+
+
+def test_the_vt420_keeps_each_press_of_a_key():
+    board, wire = _board(VT420)
+    up = KeyEvent("up")
+    board.feed_host_data(XOFF)
+    board.display.input_key(up)
+    board.display.input_key(up)
+    board.feed_host_data(XON)
+    assert _sent(wire) == "\x1b[A\x1b[A"

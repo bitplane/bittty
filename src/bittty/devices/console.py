@@ -366,21 +366,26 @@ class ConsoleDevice(Device):
         else:
             held, self._held = bytes(self._held), None
             self.board.feed_host_data(held)
-            self._send_xon()
+            self.send_xon()
         self._tell_hold()
 
     def hold(self, data: bytes) -> None:
-        """Keep the host's data while the screen is held. At the XOFF point, 64 characters or DECSFC's
-        high threshold, 768, XON/XOFF flow control sends XOFF, once."""
+        """Keep the host's data while the screen is held."""
         self._held += data
+        self.input_waiting(len(self._held))
+
+    def input_waiting(self, count: int) -> None:
+        """The input buffer holds count characters unread. At the XOFF point, 64 characters or DECSFC's
+        high threshold, 768, XON/XOFF flow control sends XOFF, once."""
         line = self.board.comm.line
         point = 64 if line.flow_threshold == FlowThreshold.LOW else 768
         software = line.receive_flow_control in _SOFTWARE
-        if software and not self._xoff_sent and len(self._held) >= point:
+        if software and not self._xoff_sent and count >= point:
             self._xoff_sent = True
             self.board.host.flow_control("\x13")  # XOFF (DC3)
 
-    def _send_xon(self) -> None:
+    def send_xon(self) -> None:
+        """The input buffer was read: XON, if an XOFF went."""
         if self._xoff_sent:
             self._xoff_sent = False
             self.board.host.flow_control("\x11")  # XON (DC1)
@@ -406,7 +411,7 @@ class ConsoleDevice(Device):
             if disconnect and self.board.model.ris_flow_control and software and not self._xoff_sent:
                 self._xoff_sent = True
                 self.board.host.flow_control("\x13")  # XOFF (DC3)
-            self._send_xon()
+            self.send_xon()
             if held:
                 self._tell_hold()
         for stack in self._pointers:
