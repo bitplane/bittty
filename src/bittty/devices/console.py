@@ -14,7 +14,7 @@ import re
 from typing import TYPE_CHECKING
 
 from .. import constants
-from ..connections.serial_line import FlowControl, FlowThreshold
+from ..connections.serial_line import FlowControl
 from ..options import (
     URXVT_CONTROLS,
     DEC_ANSWERBACK,
@@ -118,9 +118,6 @@ def _codeset(locale: str) -> str:
 _KONSOLE_CURSORS = {"0": 1, "1": 5, "2": 3}
 
 
-_SOFTWARE = (FlowControl.XON_XOFF, FlowControl.BOTH)  # flow control by XON and XOFF
-
-
 class ConsoleDevice(Device):
     """Keeps the window, bell, answerback and desktop registers, and answers for them."""
 
@@ -152,8 +149,7 @@ class ConsoleDevice(Device):
         self._answerback: str = board.model.answerback
         self._saved_answerback = self._answerback  # Set-Up's, which RIS recalls
         self._answerback_concealed = False
-        self._held: bytearray | None = None  # Hold Screen: the host's data waiting in the input buffer
-        self._xoff_sent = False
+        self.holding = False  # Hold Screen: the terminal reads none of the host's data
         self.handlers = {
             "C0_BEL": lambda op: self.bell(),
             "C0_ENQ": lambda op: self.send_answerback(),
@@ -341,11 +337,6 @@ class ConsoleDevice(Device):
     # --- Hold Screen --- #
 
     @property
-    def holding(self) -> bool:
-        """Whether Hold Screen has frozen the screen."""
-        return self._held is not None
-
-    @property
     def can_hold(self) -> bool:
         """Whether there is XOFF support to hold with: No XOFF (no receive flow control) disables the
         hold (VT420 RM appendix B)."""
@@ -353,66 +344,31 @@ class ConsoleDevice(Device):
 
     def hold_screen(self, hold: bool | None = None) -> None:
         """Hold Screen: freeze the screen, the host's data waiting in the input buffer, or release it
-        and let the data appear, with XON if an XOFF went. F1 (Hold) toggles; the VT220's Ctrl-S
-        holds (True) and Ctrl-Q releases (False)."""
+        and let the data appear. F1 (Hold) toggles; the VT220's Ctrl-S holds (True) and Ctrl-Q
+        releases (False)."""
         if hold is None:
-            hold = self._held is None
-        if hold == (self._held is not None):
+            hold = not self.holding
+        if hold == self.holding or (hold and not self.can_hold):
             return
-        if hold:
-            if not self.can_hold:
-                return
-            self._held = bytearray()
-        else:
-            held, self._held = bytes(self._held), None
-            self.board.feed_host_data(held)
-            self.send_xon()
+        self.holding = hold
+        if not hold:
+            self.board.read_on()
         self._tell_hold()
-
-    def hold(self, data: bytes) -> None:
-        """Keep the host's data while the screen is held."""
-        self._held += data
-        self.input_waiting(len(self._held))
-
-    def input_waiting(self, count: int) -> None:
-        """The input buffer holds count characters unread. At the XOFF point, 64 characters or DECSFC's
-        high threshold, 768, XON/XOFF flow control sends XOFF, once."""
-        line = self.board.comm.line
-        point = 64 if line.flow_threshold == FlowThreshold.LOW else 768
-        software = line.receive_flow_control in _SOFTWARE
-        if software and not self._xoff_sent and count >= point:
-            self._xoff_sent = True
-            self.board.host.flow_control("\x13")  # XOFF (DC3)
-
-    def send_xon(self) -> None:
-        """The input buffer was read: XON, if an XOFF went."""
-        if self._xoff_sent:
-            self._xoff_sent = False
-            self.board.host.flow_control("\x11")  # XON (DC1)
 
     def _tell_hold(self) -> None:
         indicator = tell_keyboard_indicators(self.board.modes)
         if indicator is not None:
             self.board.present(indicator)
 
-    def reset(self, hard: bool = True, *, disconnect: bool = True) -> None:
+    def reset(self, hard: bool = True) -> None:
         """kitty empties its pointer stacks at RIS and DECSTR; foot gives the app-id back at both. RIS
-        sets setterm's bell back (vt.c, reset_terminal), and clears the transmit buffer and a held
-        screen's input buffer, with XON, as Clear Comm does (VT420 RM appendix B). The VT420 and VT510,
-        "When performing a RIS, the terminal sends XOFF to the host to stop communication. When the RIS
-        is complete, the terminal sends XON", in the same breath as its disconnect: DECSR's has none."""
+        sets setterm's bell back (vt.c, reset_terminal), and lets a held screen go, its input buffer
+        cleared (CommDevice.reset)."""
         if hard:
             self.bell_hz, self.bell_ms = _BELL_HZ, _BELL_MS
             self._answerback = self._saved_answerback
-            self.board.host.clear()
-            held, self._held = self._held is not None, None
-            line = self.board.comm.line
-            software = line.receive_flow_control in _SOFTWARE
-            if disconnect and self.board.model.ris_flow_control and software and not self._xoff_sent:
-                self._xoff_sent = True
-                self.board.host.flow_control("\x13")  # XOFF (DC3)
-            self.send_xon()
-            if held:
+            if self.holding:
+                self.holding = False
                 self._tell_hold()
         for stack in self._pointers:
             stack.clear()

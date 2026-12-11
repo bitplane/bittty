@@ -7,6 +7,8 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from .buffers import TransmitBuffer
+
 if TYPE_CHECKING:
     from .serial_line import SerialLine
 
@@ -74,7 +76,7 @@ class HostPort:
     A LineTap clipped onto the port (`tap`) sees everything that crosses it.
     """
 
-    def __init__(self, on_connected: Callable[[], None] | None = None) -> None:
+    def __init__(self, on_connected: Callable[[], None] | None = None, buffer: TransmitBuffer | None = None) -> None:
         self.connection: Connection | None = None
         self.on_connected = on_connected
         self.on_data: Callable[[bytes], None] | None = None
@@ -87,27 +89,12 @@ class HostPort:
         self.line: SerialLine | None = None  # the host line's settings, on a terminal that has them
         self.tap: LineTap = _NoTap()
         self._string_end: str | bytes | None = None  # the end of a string left open on the line
-        self._stopped: list[str | bytes] | None = None  # what waits while the host's XOFF stops the line
-
-    @property
-    def stopped(self) -> bool:
-        """Whether the host's XOFF has stopped the terminal sending."""
-        return self._stopped is not None
-
-    def stop(self) -> None:
-        """XOFF from the host: what the terminal sends waits, except XON and XOFF (flow_control)."""
-        if self._stopped is None:
-            self._stopped = []
+        self.buffer = buffer or TransmitBuffer()  # what waits while the host's XOFF stops the line
 
     def start(self) -> None:
-        """XON from the host: send what waited, in order."""
-        waiting, self._stopped = self._stopped, None
-        for data in waiting or ():
+        """XON from the host: what waited in the transmit buffer goes, in order."""
+        for data in self.buffer.start():
             self._put(data, flush=True)
-
-    def clear(self) -> None:
-        """Clear Comm: what waited is thrown away, and the line runs."""
-        self._stopped = None
 
     def flow_control(self, char: str) -> None:
         """Send XON or XOFF, which go even while the host's XOFF stops the line."""
@@ -229,12 +216,12 @@ class HostPort:
             self.connection.resize(rows, cols)
             self.tap.resized(rows, cols)
 
-    def write(self, data: str, flush: bool = False):
-        """Write data to the attached connection."""
+    def write(self, data: str, flush: bool = False, *, report: bool = False):
+        """Write data to the attached connection; a report counts toward the transmit buffer's."""
         if self.connection is None:
             return None
         self.close_string()
-        return self._put(data, flush)
+        return self._put(data, flush, report=report)
 
     def _send(self, parts: tuple[str | bytes, ...]) -> None:
         """The parts as they are, with no string to end first."""
@@ -242,12 +229,12 @@ class HostPort:
             return
         self._put("".join(parts) if all(isinstance(part, str) for part in parts) else _as_bytes(parts))
 
-    def _put(self, data: str | bytes, flush: bool = False, always: bool = False):
-        """Onto the wire, unless the host's XOFF has stopped the line: then it waits."""
+    def _put(self, data: str | bytes, flush: bool = False, always: bool = False, report: bool = False):
+        """Onto the wire, unless the host's XOFF has stopped the line: then it waits in the buffer."""
         if self.connection is None:
             return None
-        if self._stopped is not None and not always:
-            self._stopped.append(data)
+        if self.buffer.stopped and not always:
+            self.buffer.keep(data, report=report)
             return None
         self.tap.sent(data)
         result = self.connection.write(data) if isinstance(data, str) else self.connection.write_bytes(data)
@@ -261,12 +248,12 @@ class HostPort:
             return self.write("".join(parts), flush=flush)
         return self.write_bytes(_as_bytes(parts), flush)
 
-    def write_bytes(self, data: bytes, flush: bool = False):
+    def write_bytes(self, data: bytes, flush: bool = False, *, report: bool = False):
         """Write protocol bytes without passing them through UTF-8 encoding."""
         if self.connection is None:
             return None
         self.close_string()
-        return self._put(data, flush)
+        return self._put(data, flush, report=report)
 
 
 def _as_bytes(parts: tuple[str | bytes, ...]) -> bytes:

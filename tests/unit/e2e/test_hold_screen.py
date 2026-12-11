@@ -6,7 +6,8 @@ buffer. VT420 RM appendix B: with XON/XOFF flow control, the terminal sends XOFF
 reaches the XOFF point (64 characters, or DECSFC's high threshold, 768) and XON when "You press the
 F1 (Scroll Lock) Hold key to release the screen". "Selecting No XOFF also disables the F1 (Scroll
 Lock) Hold key function." A hard reset clears the buffer and sends XON (Clear Comm). The Scroll
-Lock LED shows the hold.
+Lock LED shows the hold. The host's XON and XOFF act as they arrive, held or not: the VT420's DUART
+interrupt sets and clears its XOFF-received flag (firmware 23-068E9-00, 0x0300).
 
 On the VT220 (RM table 3-5), Ctrl-S and Ctrl-Q send DC3 and DC1 "only if XOFF support is disabled.
 If XOFF support is enabled, then CTRL-S is a "hold screen" local function and CTRL-Q is an "unhold
@@ -162,3 +163,24 @@ def test_the_vt220s_ctrl_s_and_ctrl_q_send_nothing():
 def test_later_terminals_send_dc3_and_dc1(later):
     board, _ = _board(later)
     assert (board.keyboard.sends(KeyEvent("s", CTRL)), board.keyboard.sends(KeyEvent("q", CTRL))) == (b"\x13", b"\x11")
+
+
+def test_the_hosts_xoff_acts_as_it_arrives_while_the_screen_is_held():
+    board, wire = _board(VT420)
+    _hold(board)
+    board.feed_host_data(b"\x1b[5n" + XOFF.encode())
+    _hold(board)
+    assert "".join(wire.data) == ""
+    board.feed_host_data(XON.encode())
+    assert "".join(wire.data) == "\x1b[0n"
+
+
+def test_held_data_waits_behind_a_waiting_report():
+    board, wire = _board(VT420)
+    board.feed_host_data(XOFF.encode() + b"\x1b[5n\x1b[5nafter")
+    _hold(board)
+    board.feed_host_data(b"held")
+    board.feed_host_data(XON.encode())
+    assert board.capture_text().strip() == ""
+    _hold(board)
+    assert board.capture_text().strip() == "afterheld"

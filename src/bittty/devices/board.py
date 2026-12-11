@@ -17,6 +17,7 @@ from threading import RLock
 from .. import constants
 from ..caps import TerminalCaps
 from ..connections import Connection, DisplayPort, HostPort, StreamConnection
+from ..connections.buffers import TransmitBuffer
 from ..model import DEFAULT, Model
 from ..operations import Operation, StringReceiver
 from ..options import CONTROLS, LINUX_CHARSETS, URXVT_CONTROLS
@@ -95,7 +96,6 @@ class Board:
         # belong on the owning event loop, and a receive callback runs under the lock, so it
         # must not wait on another thread that feeds or resizes the board.
         self._output_lock = RLock()
-        self._replies_waiting = 0  # replies the host's XOFF keeps waiting (Model.waiting_replies)
         self.stdin = stdin
         self.stdout = stdout
         self.process: subprocess.Popen | None = None
@@ -106,7 +106,9 @@ class Board:
         self.c1_eightbit: bool = False  # S7C1T/S8C1T: transmit C1 controls as 8-bit
         # Physical facts about the box the terminal lives in; a terminal (chrome) reports these.
         self.focused: bool = True
-        self.host = HostPort(on_connected=self._host_connected)  # duplex jack toward the child
+        self.host = HostPort(
+            on_connected=self._host_connected, buffer=TransmitBuffer(self.model.transmit_buffer)
+        )  # duplex jack toward the child
         self.display = DisplayPort(self)  # duplex jack toward the terminal (chrome)
         self.caps = TerminalCaps.unknown()  # what the real terminal can do (terminal pushes)
 
@@ -200,42 +202,58 @@ class Board:
 
     def feed_host_data(self, data: bytes) -> None:
         """Canonical host-output entry point: the child's bytes, raw printer-controller data kept raw.
-        While Hold Screen holds the screen, the bytes wait in the console's input buffer. Under XON/XOFF
-        transmit flow control, XOFF stops the terminal sending and XON starts it, where they fall: what
-        waited goes, the keys the keyboard kept, and the terminal reads on if a waiting reply stopped it."""
-        if self.console.holding:
-            self.console.hold(data)
-            return
+        Under XON/XOFF transmit flow control, XOFF stops the terminal sending and XON starts it as they
+        arrive: what waited goes, with the keys the keyboard kept, and the terminal reads on. While it
+        isn't reading, the rest waits in the input buffer."""
         if b"\x13" not in data and b"\x11" not in data:
-            self._process(data)
+            self._arrive(data)
             return
         for part in _FLOW_CONTROL.split(data):
             if part == b"\x13" and self.comm.obeys_xoff:
-                self.host.stop()
+                self.host.buffer.stop()
                 self.modes.reconcile(tell_keyboard_lock)
             elif part == b"\x11" and self.comm.obeys_xoff:
                 self.host.start()
                 self.keyboard.send_kept()
-                self._unstall()
+                self.read_on()
                 self.modes.reconcile(tell_keyboard_lock)
             elif part:
-                self._process(part)
+                self._arrive(part)
+
+    @property
+    def reading(self) -> bool:
+        """Whether the terminal reads the host's data: not while Hold Screen holds the screen, nor while
+        a waiting report stops it (TransmitBufferSpec)."""
+        return not self.console.holding and not self.parser.stalled
+
+    def _arrive(self, data: bytes) -> None:
+        if self.reading:
+            self._process(data)
+            return
+        receive = self.comm.receive
+        receive.keep(data)
+        self.comm.input_waiting(len(receive) + self.parser.waiting)
 
     def _process(self, data: bytes) -> None:
         with self._output_lock:
             self.printer.feed_host_data(data, self.parser.feed)
-        if self.parser.stalled:  # unread, it fills the input buffer
-            self.console.input_waiting(self.parser.waiting)
+        if self.parser.stalled:  # the rest of the chunk waits unread
+            self.comm.input_waiting(self.parser.waiting)
         self.present(ScreenChanged())
 
-    def _unstall(self, read: bool = True) -> None:
-        """The host's XON, or a reset: no reply waits, and the parser reads what waited (or drops it)."""
-        self._replies_waiting = 0
+    def read_on(self) -> None:
+        """Read what waited in the input buffer, if the terminal reads again; XON once it is read."""
+        if self.console.holding or self.host.buffer.full:
+            return
         if self.parser.stalled:
             with self._output_lock:
-                self.parser.resume(read)
-            self.console.send_xon()
+                self.parser.resume()
             self.present(ScreenChanged())
+        waiting = self.comm.receive.take() if self.reading else b""
+        if waiting:
+            self._process(waiting)
+        if self.reading:
+            self.comm.input_read()
 
     def resize(self, width: int, height: int) -> None:
         """Resize for an internal/host request, without an in-band notification."""
@@ -266,16 +284,13 @@ class Board:
     def reply(self, text: str) -> None:
         """Answer the host. Under S8C1T each ESC Fe introducer goes as its one-byte C1 control. While
         the host's XOFF stops the line the reply waits, and on a terminal with room for only so many
-        (Model.waiting_replies), the last to fit stops the terminal reading until XON."""
+        (TransmitBufferSpec), the last to fit stops the terminal reading until XON."""
         if self.c1_eightbit:
-            self.host.write_bytes(_ESC_FE.sub(_as_c1, text.encode()), flush=True)
+            self.host.write_bytes(_ESC_FE.sub(_as_c1, text.encode()), flush=True, report=True)
         else:
-            self.host.write(text, flush=True)
-        room = self.model.waiting_replies
-        if room is not None and self.host.stopped:
-            self._replies_waiting += 1
-            if self._replies_waiting >= room:
-                self.parser.stall()
+            self.host.write(text, flush=True, report=True)
+        if self.host.buffer.full:
+            self.parser.stall()
 
     def answer_osc(self, request: Operation, body: str) -> None:
         """Answer an OSC request with OSC body, ended with BEL if the request was and the model
@@ -364,9 +379,8 @@ class Board:
         self.graphics.reset(hard=hard)
         self.kitty_graphics.reset(hard=hard)
         self.iterm2.reset(hard=hard)
-        self.console.reset(hard=hard, disconnect=disconnect)
-        if hard:
-            self._unstall(read=False)  # Clear Comm clears the receive buffer
+        self.console.reset(hard=hard)
+        self.comm.reset(hard=hard, disconnect=disconnect)
         self.notifications.reset(hard=hard)
         self.termprops.reset(hard=hard)
         self.query.reset(hard=hard)

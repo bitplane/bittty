@@ -368,19 +368,22 @@ class Parser:
         return self._seq_start + (2 if self.buffer[self._seq_start] == "\x1b" else 1)
 
     def stall(self) -> None:
-        """Read no further than the sequence being acted on: what follows, and what arrives, waits
-        unread until resume(). The VT420 stops reading while a report waits to go (Model.waiting_replies)."""
+        """Read no further than the sequence being acted on: the rest of the chunk waits unread until
+        resume(). The VT420 stops reading while a report waits to go (TransmitBufferSpec)."""
         self.stalled = True
         self._switched = True
 
-    def resume(self, read: bool = True) -> None:
-        """Read on from where the stall stopped, or with read False, drop what waited (Clear Comm)."""
+    def resume(self) -> None:
+        """Read on from where the stall stopped."""
         self.stalled = False
-        if not read:
-            self.buffer = self.buffer[: self.pos]
-            if self._sent is not None:
-                self._sent = self._sent[: self.pos]
         self.feed("")
+
+    def discard(self) -> None:
+        """Clear Comm: what waited unread is gone, and reading goes on with what comes."""
+        self.stalled = False
+        self.buffer = self.buffer[: self.pos]
+        if self._sent is not None:
+            self._sent = self._sent[: self.pos]
 
     @property
     def waiting(self) -> int:

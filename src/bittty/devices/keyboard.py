@@ -502,7 +502,7 @@ class KeyboardDevice(Device):
         keyboard buffer (the VT220's, none at all). Each keeps it locked until it is lifted."""
         board = self.board
         buffer = self.buffer
-        return board.modes.keyboard_locked or (buffer is not None and board.host.stopped and buffer.full)
+        return board.modes.keyboard_locked or (buffer is not None and board.host.buffer.stopped and buffer.full)
 
     def send_kept(self) -> None:
         """XON: the keys the buffer kept go, a keystroke encoded now, by the modes it finds."""
@@ -883,7 +883,7 @@ class KeyboardDevice(Device):
             parts = tuple(part for part in (parts[0][1:], *parts[1:]) if part)
             if not parts:
                 return
-        if self.buffer is not None and self.board.host.stopped:
+        if self.buffer is not None and self.board.host.buffer.stopped:
             if self._keep(parts):
                 return
         else:

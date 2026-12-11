@@ -1,4 +1,5 @@
-"""The comm ports' line settings: the host line, and the printer's serial line.
+"""The comm ports' line settings: the host line, and the printer's serial line; and the host line's
+input buffer, with its flow control.
 
 DECSCS, DECSFC, DECSPP and DECSCP name the line they set; a printer selector configures the
 printer port, and a comm selector the host line, which a model has with its serial host option.
@@ -9,6 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from ..connections.buffers import XOFF, XON, ReceiveBuffer
 from ..connections.printer_config import PrinterPortSelection
 from ..connections.serial_line import (
     BAUD_BY_SELECTOR,
@@ -40,11 +42,12 @@ _PRINTER_PARITIES = frozenset({Parity.NONE, Parity.EVEN, Parity.ODD, Parity.MARK
 
 
 class CommDevice(Device):
-    """Holds the host line's settings and routes line settings to the port they name."""
+    """Holds the host line's settings and its input buffer, and routes line settings to the port they name."""
 
     def __init__(self, board: Board) -> None:
         self.board = board
         self.line = board.model.serial_line
+        self.receive = ReceiveBuffer()
         self.has_host_line = DEC_HOST_LINE in board.model.provides
         self.handlers = {
             "DECSCS": self.select_speed,
@@ -80,6 +83,31 @@ class CommDevice(Device):
         bits = 1 if line.data_bits == 8 else 2
         speeds = (_VT100_SPEED.get(baud, 128) for baud in (line.transmit_baud, line.receive_baud or line.transmit_baud))
         self.board.reply(f"\x1b[{asked + 2};{parity};{bits};{';'.join(map(str, speeds))};1;0x")
+
+    def input_waiting(self, count: int) -> None:
+        """count characters wait unread: XOFF, at the XOFF point."""
+        if self.receive.xoff(self.line, count):
+            self.board.host.flow_control(XOFF)
+
+    def input_read(self) -> None:
+        """What waited is read: XON, if an XOFF went."""
+        if self.receive.xon():
+            self.board.host.flow_control(XON)
+
+    def reset(self, hard: bool = True, *, disconnect: bool = True) -> None:
+        """RIS clears the input and transmit buffers, as Clear Comm does, with XON if an XOFF went
+        (VT420 RM appendix B). The VT420 and VT510, "When performing a RIS, the terminal sends XOFF to
+        the host to stop communication. When the RIS is complete, the terminal sends XON", in the same
+        breath as its disconnect: DECSR's has none."""
+        if not hard:
+            return
+        board = self.board
+        board.host.buffer.clear()
+        if board.parser.stalled:
+            board.parser.discard()
+        flow = self.receive.clear(self.line, stop=disconnect and board.model.ris_flow_control)
+        if flow:
+            board.host.flow_control(flow)
 
     def update(self, **changes) -> None:
         """Change the host line's settings and offer the new line to the connection."""

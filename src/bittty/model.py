@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from .charsets import CHARSETS, NATIONAL_SETS, RXVT_SPECIAL_GRAPHICS
+from .connections.buffers import VT420_TRANSMIT_BUFFER, TransmitBufferSpec
 from .connections.serial_line import FlowControl, SerialLine
 from .constants import VERSION
 from .devices.modes import (
@@ -764,10 +765,8 @@ class Model:
     # What the keyboard keeps while the host's XOFF stops the line, and how full it locks (keyboard/buffer.py).
     # None: keys wait with the rest of what the terminal sends.
     keyboard_buffer: KeyboardBufferSpec | None = None
-    # How many replies the host's XOFF keeps waiting before the terminal reads no further: the VT420's
-    # transmit buffer takes a report when it is empty, its report buffer one more, and with that one
-    # waiting its firmware stops taking the host's data (23-068E9-00, 0x489F). None: no limit.
-    waiting_replies: int | None = None
+    # What the terminal's sending keeps while the host's XOFF stops the line (connections/buffers.py).
+    transmit_buffer: TransmitBufferSpec = TransmitBufferSpec()
     # Whether RIS sends XOFF as it begins and XON when it is done (the VT420 RM and the VT510 RM).
     ris_flow_control: bool = False
     # Whether resizing re-wraps soft-wrapped lines (VTE and kitty always do).
@@ -1086,7 +1085,7 @@ VT420 = Model(
     name="vt420",
     serial_line=DEC_XOFF_LINE,
     keyboard_buffer=VT420_KEYBOARD_BUFFER,
-    waiting_replies=2,
+    transmit_buffer=VT420_TRANSMIT_BUFFER,
     ris_flow_control=True,
     da1_response="\033[?64;1;2;6;7;8;9;15;18;21c",  # not 19: bittty has one session
     da2_response="\033[>41;10;0c",
