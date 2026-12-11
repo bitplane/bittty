@@ -17,7 +17,7 @@ def test_enq_transmits_the_answerback_string():
     board, parser = _term()
     transport = MemoryConnection()
     board.host.attach(transport)
-    board.console.answerback = "bittty"
+    board.console.answerback.set_up("bittty")
 
     parser.feed("\x05")  # ENQ
     assert "".join(transport.data) == "bittty"
@@ -34,7 +34,7 @@ def test_enq_sends_nothing_when_unset():
 
 def _answerback(model, data, answerback=""):
     board = Board(width=10, height=3, model=model)
-    board.console.answerback = answerback  # Set-Up's, saved
+    board.console.answerback.set_up(answerback)  # Set-Up's, saved
     wire = MemoryConnection()
     board.host.attach(wire)
     board.feed_host_data(data.encode())

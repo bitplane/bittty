@@ -81,7 +81,7 @@ def test_ctrl_print_screen_toggles_autoprint(model):
 
 def test_ctrl_break_sends_the_answerback_message(model):
     board, wire = _board(model)
-    board.console.answerback = "ab"
+    board.console.answerback.set_up("ab")
     board.display.input_key(KeyEvent("f5", C))
     board.display.input_key(KeyEvent("f5"))
     assert "".join(wire.data) == "ab"
@@ -123,7 +123,7 @@ def test_declfkc_disables_print_screen_and_restores_it():
 
 def test_declfkc_leaves_break_alone():
     board, wire = _board(VT420)
-    board.console.answerback = "ab"
+    board.console.answerback.set_up("ab")
     board.feed_host_data(b"\x1b[5;2*}\x1b[5;3*}")
     assert _sends(board, "f5") == ""
     board.display.input_key(KeyEvent("f5", C))

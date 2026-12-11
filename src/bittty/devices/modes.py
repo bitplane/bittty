@@ -419,7 +419,8 @@ def _ignore_null(device: ModeDevice, value: bool) -> None:
 
 
 def _conceal_answerback(device: ModeDevice, value: bool) -> None:
-    device.board.console.set_answerback_concealed(value)
+    if value:
+        device.board.console.answerback.conceal()
 
 
 def _inband_resize(device: ModeDevice, value: bool) -> None:
@@ -428,7 +429,7 @@ def _inband_resize(device: ModeDevice, value: bool) -> None:
 
 
 def _margin_bell(device: ModeDevice, value: bool) -> None:
-    device.board.console.reset_margin_bell()
+    device.board.console.speaker.rearm()
 
 
 # --- ANSI modes (ECMA-48), set with SM and reset with RM --- #
@@ -616,7 +617,7 @@ DECMCM = ModeSpec(
 DECAAM = ModeSpec(100, "DEC", "DECAAM - Auto Answerback Mode", "auto_answerback")
 DECCANSM = ModeSpec(
     101, "DEC", "DECCANSM - Conceal Answerback Message Mode", apply_fn=_conceal_answerback,
-    status_fn=_status_of(lambda device: device.board.console.answerback_concealed),
+    status_fn=_status_of(lambda device: device.board.console.answerback.concealed),
 )  # fmt: skip
 # The printer configuration holds this one; the printer's reset clears it on DECSTR too.
 DECNULM = ModeSpec(

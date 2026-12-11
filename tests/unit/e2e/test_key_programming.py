@@ -87,7 +87,7 @@ def test_the_directions_of_a_user_defined_sequence():
 
 def test_local_functions_bittty_has():
     board, wire = _board()
-    board.console.answerback = "ab"
+    board.console.answerback.set_up("ab")
     _dcs(board, "x", f"{F6}/1/7;{F6}/2/10")  # Hard Reset, Send Answerback
     board.feed_host_data(b"hello")
     board.display.input_key(KeyEvent("f6", M.SHIFT))

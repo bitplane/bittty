@@ -205,8 +205,8 @@ class QueryDevice(Device):
         if TMUX_CONTROLS in provides:
             self._status_reporters = {" q": self._cursor_style_status}
         if board.model.bell_volumes:
-            self._status_reporters[" t"] = lambda: str(board.console.warning_bell_volume)  # DECSWBV
-            self._status_reporters[" u"] = lambda: str(board.console.margin_bell_volume)  # DECSMBV
+            self._status_reporters[" t"] = lambda: str(board.console.speaker.warning_volume)  # DECSWBV
+            self._status_reporters[" u"] = lambda: str(board.console.speaker.margin_volume)  # DECSMBV
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["XTREPORTSGR"] = self.report_rendition
             self.handlers["XTQALLOWED"] = lambda op: self._report_ops(op, 60, _ALLOWED)

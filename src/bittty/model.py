@@ -315,6 +315,7 @@ from .options import (
     PrinterCapabilities,
 )
 from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults, vt340_palette
+from .speaker import VT510_BELL_VOLUMES, XTERM_BELL_VOLUMES, BellVolumes
 from .sixel import VT340_REGISTERS, XTERM_REGISTERS, eight_bit
 
 # xterm resources the chrome carries out.
@@ -443,21 +444,6 @@ VTE_FIXED_MODES = _fixed(
     MINTTY_SHORTCUTS, MINTTY_WHEEL_REPORT, MINTTY_APPLICATION_WHEEL, MINTTY_BIDI_LINE, SIXEL_SCROLL_RIGHT,
     DRCS_MAPPING,
 )  # fmt: skip
-
-
-@dataclass(frozen=True)
-class BellVolumes:
-    """What DECSWBV's and DECSMBV's parameters (0 to 8) sound like: off, low or high."""
-
-    warning: tuple[str, ...]
-    margin: tuple[str, ...]
-
-
-_LOW, _HIGH = ("low",) * 3, ("high",) * 4
-# xterm ctlseqs, after the VT520: DECSWBV's 0 is off and DECSMBV's is high.
-XTERM_BELL_VOLUMES = BellVolumes(warning=("off", "off", *_LOW, *_HIGH), margin=("high", "off", *_LOW, *_HIGH))
-# The VT510 reference: DECSWBV's "0 or none" is high and DECSMBV's is off, the other way round.
-VT510_BELL_VOLUMES = BellVolumes(warning=("high", "off", *_LOW, *_HIGH), margin=("off", "off", *_LOW, *_HIGH))
 
 
 @dataclass(frozen=True)

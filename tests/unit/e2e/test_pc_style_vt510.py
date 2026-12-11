@@ -225,7 +225,7 @@ def test_pc_style_extension_local_functions():
     answers back. Set-Up, Break and Disconnect are Lock with Print Screen, with Pause, and Shift with
     Lock and Pause, which bittty does not have: they do nothing, and print nothing."""
     board, wire, paper = _printing()
-    board.console.answerback = "ab"
+    board.console.answerback.set_up("ab")
     _extended(board, KeyEvent("print_screen"), KeyEvent("pause"), KeyEvent("pause", S), KeyEvent("pause", C))
     assert (bytes(paper.data), "".join(wire.data), board.capture_text().strip()) == (b"", "ab", "top\nmid\nend")
     _extended(board, KeyEvent("print_screen", C))

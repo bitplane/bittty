@@ -10,10 +10,10 @@ off the display port when it arms its timers.
 from __future__ import annotations
 
 import base64
-import re
 from typing import TYPE_CHECKING
 
 from .. import constants
+from ..answerback import Answerback
 from ..connections.serial_line import FlowControl
 from ..options import (
     URXVT_CONTROLS,
@@ -46,6 +46,7 @@ from ..present import (
     WindowStateChanged,
     XPropertyChanged,
 )
+from ..speaker import TONE_HZ, TONE_MS, Speaker
 from .base import Device
 from .modes import tell_crt, tell_keyboard_indicators, tell_smooth_scroll
 
@@ -53,7 +54,6 @@ if TYPE_CHECKING:
     from .board import Board
 
 # The linux console's power-on tone and cursor blink (vt.c).
-_BELL_HZ, _BELL_MS = 750, 125
 
 # kitty's pointer shapes (screen.c, change_pointer_shape): the CSS names, and the X cursor names
 # it takes for them. A query answers 1 only for a CSS name.
@@ -122,8 +122,6 @@ class ConsoleDevice(Device):
     """Keeps the window, bell, answerback and desktop registers, and answers for them."""
 
     def __init__(self, board: Board, margin_bell_columns: int = 10) -> None:
-        if margin_bell_columns < 0:
-            raise ValueError("margin_bell_columns must be non-negative")
         self.board = board
         # OSC desktop settings; terminals sync these.
         self.clipboard: dict[str, str] = {}  # OSC 52 selections
@@ -140,15 +138,8 @@ class ConsoleDevice(Device):
         # linux console setterm hardware registers; a chrome with a display and speaker actuates these.
         self.blank_timeout: int = board.model.blank_timeout  # minutes without a key before the screen blanks; 0 never
         self.vesa_powerdown: int = 0  # minutes more before the monitor powers down; 0 never
-        self.bell_hz: int = _BELL_HZ
-        self.bell_ms: int = _BELL_MS
-        self.warning_bell_volume: int = 8  # DECSWBV (0-8)
-        self.margin_bell_volume: int = 0  # DECSMBV (0-8)
-        self.margin_bell_columns = margin_bell_columns
-        self._margin_bell_latch: tuple[int, int] | None = None
-        self._answerback: str = board.model.answerback
-        self._saved_answerback = self._answerback  # Set-Up's, which RIS recalls
-        self._answerback_concealed = False
+        self.speaker = Speaker(board.model.bell_volumes, margin_bell_columns)
+        self.answerback = Answerback(board.model.answerback)
         self.holding = False  # Hold Screen: the terminal reads none of the host's data
         self.handlers = {
             "C0_BEL": lambda op: self.bell(),
@@ -171,10 +162,9 @@ class ConsoleDevice(Device):
             self.handlers["URXVT_VIEW"] = self.urxvt_view
             self.handlers["URXVT_LOCALE"] = self.urxvt_locale
             self.handlers["URXVT_CELL_INFO"] = self.urxvt_cell_info
-        self.volumes = board.model.bell_volumes
-        if self.volumes:
-            self.handlers["DECSWBV"] = lambda op: self.set_bell_volume("warning_bell_volume", op.args[0])
-            self.handlers["DECSMBV"] = lambda op: self.set_bell_volume("margin_bell_volume", op.args[0])
+        if board.model.bell_volumes:
+            self.handlers["DECSWBV"] = lambda op: self.speaker.set_warning_volume(op.args[0])
+            self.handlers["DECSMBV"] = lambda op: self.speaker.set_margin_volume(op.args[0])
         if XTERM_EXTRAS in board.model.provides:
             self.handlers["OSC_X_PROPERTY"] = self.set_x_property
         if LINUX_SETTERM in board.model.provides:
@@ -186,7 +176,7 @@ class ConsoleDevice(Device):
         if DEC_CLOCK in board.model.provides:
             self.handlers["DECLTOD"] = self.load_time_of_day
         if DEC_ANSWERBACK in board.model.provides:
-            self.handlers["DECLANS"] = self.load_answerback
+            self.handlers["DECLANS"] = lambda op: self.answerback.load(*op.args)
         if FOOT_WINDOW in board.model.provides:
             self.handlers["OSC_APP_ID"] = self.set_app_id
             self.handlers["OSC_FLASH"] = lambda op: board.present(WindowRequest("flash"))
@@ -205,17 +195,12 @@ class ConsoleDevice(Device):
 
     def bell(self) -> None:
         """Ring the warning bell (BEL), at DECSWBV's volume."""
-        self._ring(self.volumes.warning[self.warning_bell_volume] if self.volumes else "high")
-
-    def set_bell_volume(self, register: str, volume: int) -> None:
-        """DECSWBV / DECSMBV — a volume of 0-8; anything else is ignored."""
-        if 0 <= volume <= 8:
-            setattr(self, register, volume)
+        self._ring(self.speaker.warning())
 
     def _ring(self, volume: str) -> None:
-        """Push the bell to the terminal (chrome) in the console's tone, and ask for the window."""
+        """Push the bell to the terminal (chrome) in the speaker's tone, and ask for the window."""
         modes = self.board.modes
-        self.board.present(Bell(self.bell_hz, self.bell_ms, volume))
+        self.board.present(Bell(self.speaker.hz, self.speaker.ms, volume))
         if modes.bell_urgent:
             self.request_window("urgent")
         if modes.bell_raise:
@@ -225,14 +210,11 @@ class ConsoleDevice(Device):
         """Present one window-manager action request; delivered, never stored."""
         self.board.present(WindowRequest(kind))
 
-    def reset_margin_bell(self) -> None:
-        """Re-arm the xterm margin bell after its mode changes."""
-        self._margin_bell_latch = None
-
     def check_margin_bell(self) -> None:
-        """Ring once when a printable keystroke occurs in the right-margin zone."""
-        if not self.board.modes.margin_bell or self.margin_bell_columns == 0:
-            self._margin_bell_latch = None
+        """A printable keystroke: the margin bell rings, once a line, in the zone before the right
+        margin, or the screen's edge outside the margins."""
+        if not self.board.modes.margin_bell:
+            self.speaker.rearm()
             return
         cursor = self.board.cursor
         blitter = self.board.blitter
@@ -241,49 +223,17 @@ class ConsoleDevice(Device):
             and blitter.left_margin <= cursor.display_x <= blitter.right_margin
         )
         right = blitter.right_margin if inside_margins else self.board.width - 1
-        in_zone = cursor.display_x >= max(0, right + 1 - self.margin_bell_columns)
-        latch = (cursor.y, right)
-        if not in_zone:
-            self._margin_bell_latch = None
-        elif self._margin_bell_latch != latch:
-            self._margin_bell_latch = latch
-            self._ring(self.volumes.margin[self.margin_bell_volume] if self.volumes else "high")
+        volume = self.speaker.margin(cursor.y, cursor.display_x, right)
+        if volume is not None:
+            self._ring(volume)
 
     # --- answerback --- #
 
-    @property
-    def answerback(self) -> str | None:
-        """Configured answerback, or None while DECCANSM conceals it."""
-        return None if self._answerback_concealed else self._answerback
-
-    @answerback.setter
-    def answerback(self, value: str) -> None:
-        if not isinstance(value, str):
-            raise TypeError("answerback must be a string")
-        self._answerback = self._saved_answerback = value
-        self._answerback_concealed = False
-
-    def load_answerback(self, operation: Operation) -> None:
-        """DECLANS — the host loads a message of up to 30 characters, as hex pairs (VT510 RM). Any
-        encoding but 1 is ignored, and so is a message that is not one."""
-        encoding, data = operation.args
-        if encoding == 1 and re.fullmatch(r"(?:[0-9A-Fa-f]{2}){0,30}", data):
-            self._answerback = bytes.fromhex(data).decode("latin-1")
-            self._answerback_concealed = False
-
-    @property
-    def answerback_concealed(self) -> bool:
-        return self._answerback_concealed
-
-    def set_answerback_concealed(self, concealed: bool) -> None:
-        """Conceal irreversibly until a new message is assigned."""
-        if concealed:
-            self._answerback_concealed = True
-
     def send_answerback(self) -> None:
-        """ENQ — transmit the stored secret without exposing it through the public getter."""
-        if self._answerback:
-            self.board.host.write(self._answerback, flush=True)
+        """ENQ: the answerback message, concealed or not."""
+        message = self.answerback.answer()
+        if message:
+            self.board.host.write(message, flush=True)
 
     # --- OSC desktop settings --- #
 
@@ -365,8 +315,8 @@ class ConsoleDevice(Device):
         sets setterm's bell back (vt.c, reset_terminal), and lets a held screen go, its input buffer
         cleared (CommDevice.reset)."""
         if hard:
-            self.bell_hz, self.bell_ms = _BELL_HZ, _BELL_MS
-            self._answerback = self._saved_answerback
+            self.speaker.reset_tone()
+            self.answerback.recall()
             if self.holding:
                 self.holding = False
                 self._tell_hold()
@@ -647,9 +597,9 @@ class ConsoleDevice(Device):
             self.blank_timeout = min(arg or 0, 60)
             board.modes.reconcile(tell_crt)
         elif op == 10:
-            self.bell_hz = _BELL_HZ if arg is None else arg
+            self.speaker.hz = TONE_HZ if arg is None else arg
         elif op == 11:
-            self.bell_ms = _BELL_MS if arg is None else arg if arg < 2000 else 0
+            self.speaker.ms = TONE_MS if arg is None else arg if arg < 2000 else 0
         elif op == 12:
             board.present(ConsoleRequest("switch", arg or 0))
         elif op == 13:

@@ -106,7 +106,7 @@ def test_ctrl_f2_toggles_autoprint():
 
 def test_ctrl_f3_resets_and_ctrl_f5_answers_back():
     board, wire = _board()
-    board.console.answerback = "ab"
+    board.console.answerback.set_up("ab")
     board.feed_host_data(b"hello")
     board.display.input_key(KeyEvent("f5", C))
     board.display.input_key(KeyEvent("f3", C))
@@ -135,7 +135,7 @@ def test_declfkc_has_a_key_send_its_sequence_unshifted_only():
 
 def test_declfkc_disables_all_four_and_restores_them():
     board, wire = _board()
-    board.console.answerback = "ab"
+    board.console.answerback.set_up("ab")
     board.feed_host_data(b"\x1b[0;3*}")
     assert [_sends(board, f"f{n}", mods) for n in (1, 2, 3, 4) for mods in (M.NONE, A)] == [""] * 8
     board.display.input_key(KeyEvent("f5", C))  # F5 is the operator's: Break, Disconnect, Answerback
