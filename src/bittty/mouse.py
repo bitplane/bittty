@@ -27,11 +27,6 @@ class MouseButton(Enum):
     BUTTON_10 = 10
     BUTTON_11 = 11
 
-    @property
-    def is_wheel(self) -> bool:
-        """A wheel notch: pressed, never held or released."""
-        return 4 <= self.value <= 7
-
 
 @dataclass(frozen=True, slots=True)
 class MouseEvent:
