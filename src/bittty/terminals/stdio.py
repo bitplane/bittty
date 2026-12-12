@@ -18,21 +18,17 @@ import select
 import shutil
 import signal
 import sys
-from collections.abc import Sequence
 from dataclasses import replace
-from functools import lru_cache
 
 from ..devices.board import Board
-from ..graphics.image import Band, Placement
 from ..keyboard.keys import KeyEvent, KeyModifiers
 from ..keyboard.kitty import ALL_FLAGS, KittyFlags, decode_key
 from ..mouse import MouseButton, MouseEvent, button_from_xterm
-from ..style import Style
-from ..video import Cell, render_cells
+from ..video import render_cells
 from .base import Terminal
-from .colors import REDUCED, in_palette, reduce_cells
+from .compositor import Compositor
 from .probe import COLOUR_QUERY, REPLIES, REPLY, parse_colours, probe_caps
-from .raster import HALF_BLOCKS, Tube, composite, soften
+from .raster import HALF_BLOCKS
 from .scrollback import Scrollback
 
 try:
@@ -134,20 +130,9 @@ class StdioTerminal(Terminal):
         self.pasting = False
         self.dirty = False  # the screen changed; the run loop repaints on its tick
         self.next_frame = 0.0  # the loop's clock when it may paint again
-        self.reverse_screen = False  # DECSCNM, drawn here when the palette is
         self.recolouring: list[str] | None = None  # the venue's colours being asked again, as they come
-        self.phase = 0  # of blinking: 0 as the text is, 1 its other phase
-        self._repaint: set[int] = set()  # rows to paint though unchanged: blinking, or the cursor's
-        self._palette_seen: int | None = None  # the palette's generation last drawn in
-        self._cursor_row: int | None = None  # the row the cursor was last drawn on, by this terminal
         self._host_cursor: int | None = None  # the DECSCUSR the venue's own cursor was last given
-        self._inks: dict = {}  # in_palette's styles, for this generation
-        self._partnered: dict[Placement, Placement] = {}  # images in their partners' colours, for the cursor
-        self.clock = 0.0  # the loop's clock at the last tick
-        self._bands: list[tuple[Band, ...]] = []  # the bands each row was last drawn with
-        self._runs: dict[tuple, float] = {}  # (name, run) of each animation playing -> when it was first seen
-        self._playing: dict[int, tuple[list[Placement], tuple[int, ...]]] = {}  # row -> animations, frames drawn
-        self._tube: Tube | None = None  # the Tektronix 4014's tube, drawn over the whole venue while it is up
+        self.compositor = Compositor(self, self.glyphs, self.blink_ms)
 
     def measure_venue(self) -> None:
         """Take the board's size from the outer terminal's, less the rows this terminal keeps.
@@ -198,15 +183,12 @@ class StdioTerminal(Terminal):
 
     def on_tek(self, active: bool, crosshair: bool) -> None:
         """The 4014's tube goes up over the text, or comes down and the text is drawn again."""
-        if active != (self._tube is not None):
-            self._tube = Tube(self.width, self.height, self.glyphs) if active else None
-            self._repaint = set(range(self.height))
+        if self.compositor.show_tek(active, self.width, self.height):
             self.dirty = True
 
     def on_reverse_screen(self, enabled: bool) -> None:
         """Draw the child's normal/reverse screen selection, or mirror it while the venue's colours are used."""
-        self.reverse_screen = enabled
-        self._palette_seen = None  # every row's colours change
+        self.compositor.set_reverse_screen(enabled)
         self.dirty = True
         if not self.draws_palette:
             print(f"\033[?5{'h' if enabled else 'l'}", end="", flush=True)
@@ -341,140 +323,37 @@ class StdioTerminal(Terminal):
     def draws_palette(self) -> bool:
         """Whether colours are drawn as the board's palette says, in RGB: on a truecolor venue.
         Otherwise they go to the venue as they are, and its own colours draw them."""
-        return self.caps.color_depth == "truecolor"
-
-    @property
-    def draws_partners(self) -> bool:
-        """Whether this terminal blinks text and draws the cursor itself, in the palette's partners."""
-        return self.draws_palette and self.port.palette.partners is not None
+        return self.compositor.draws_palette
 
     def render_screen(self) -> None:
         """Render the current board state to stdout, then place the host's hardware cursor.
 
         The cursor is the host terminal's own: position it, give it the child's shape (DECSCUSR),
         and show it when the child wants it visible (DECTCEM), and the host hollows it on unfocus
-        by itself, exactly like a real terminal. Where the palette has partners, this terminal draws it instead. The linux
-        console's software cursor it draws too, as the cell under the cursor in other colours.
+        by itself, exactly like a real terminal. Where the palette has partners, the compositor draws it
+        instead, and the linux console's software cursor too, as the cell under the cursor in other colours.
 
         A row is written whole and never erased after: xterm's EL at the end of a full row
         erases its last column, where the cursor waits to wrap.
         """
         print("\033[?25l", end="")
-        tube = self.port.tube
-        if tube is not None and self._tube is not None:  # the 4014 has no text cursor to place
-            for y, row in enumerate(self._tube.cells(tube)):
-                print(f"\033[{y + 1}H{render_cells(row, self.width)}", end="")
+        frame = self.compositor.frame(self.width, self.height)
+        if frame.scrolled:
+            print(self.scroll_venue(frame.scrolled), end="")
+        for y, cells in frame.rows.items():
+            print(f"\033[{y + 1}H{render_cells(cells, self.width)}", end="")
+        if frame.tek:  # the 4014 has no text cursor to place
             print(end="", flush=True)
             return
-        offset = self.view_offset()
-        palette = self.port.palette
-        everything = self.draws_palette and palette.generation != self._palette_seen
-        if everything:
-            self._palette_seen, self._inks, self._partnered = palette.generation, {}, {}
-        cursor = self.port.cursor
-        shaped = cursor is not None and self.port.cursor_shape is not None
-        drawn_cursor = cursor if self.draws_partners and shaped and not offset else None
-        # the cursor this terminal draws is in its drawn phase always, unless it blinks
-        shown = drawn_cursor and (not self.port.cursor_blinking or self.phase == 0)
-        # the linux console's software cursor, which does not blink: the cell under it in other colours
-        soft = self.port.soft_cursor if cursor is not None and not offset else None
-        marked = drawn_cursor or (cursor if soft else None)
-        if offset:  # scrolled back: everything shown has moved
-            for y, row in enumerate(self.view_rows()[: self.height]):
-                print(f"\033[{y + 1}H{self.paint(row)}", end="")
-        else:
-            page = self.port.page  # this chrome draws no status line
-            scrolled, rows = self.damage()
-            if scrolled:
-                print(self.scroll_venue(scrolled), end="")
-            bands = self.port.bands([page.line(y) for y in range(page.height)])
-            rows = set(range(page.height) if everything else rows) | self._repaint
-            rows |= {y for y, row in enumerate(bands) if y >= len(self._bands) or row != self._bands[y]}
-            self._bands = bands
-            rows |= {row for row in (self._cursor_row, marked and marked[1]) if row is not None}
-            self._cursor_row = marked and marked[1]
-            for y in sorted(rows):
-                if y < min(self.height, page.height):
-                    cursor_x = drawn_cursor[0] if shown and drawn_cursor[1] == y else None
-                    cells = page.grid[y]
-                    if soft and cursor[1] == y:
-                        cells = [*cells]
-                        cells[cursor[0]] = (soft, cells[cursor[0]][1])
-                    print(f"\033[{y + 1}H{self.paint(cells, self._play(bands[y], y), cursor_x)}", end="")
-        self._repaint = set()
         self.draw_chrome()
-        if shaped and drawn_cursor is None and cursor[1] + offset < self.height:
+        if frame.cursor is not None:
+            x, y = frame.cursor
             style = _DECSCUSR[self.port.cursor_shape] - self.port.cursor_blinking
             shape = "" if style == self._host_cursor else f"\033[{style} q"
             self._host_cursor = style
-            print(f"{shape}\033[{cursor[1] + offset + 1};{cursor[0] + 1}H\033[?25h", end="", flush=True)
+            print(f"{shape}\033[{y + 1};{x + 1}H\033[?25h", end="", flush=True)
         else:
             print(end="", flush=True)
-
-    def paint(self, cells: Sequence[Cell], bands: Sequence[Band] = (), cursor_x: int | None = None) -> str:
-        """A row as the venue can show it: its images drawn in, in colours the venue has. Where
-        the palette has partners, blinking text in its other phase, and the cursor at cursor_x,
-        are drawn in them."""
-        cells = soften(cells, self.port.glyph, self.glyphs)
-        drawn = composite(cells, bands, self.glyphs)
-        if not self.draws_palette:
-            depth = self.caps.color_depth
-            return render_cells(reduce_cells(drawn, depth) if depth in REDUCED else drawn, self.width)
-        partners = self.draws_partners
-        drawn += [(Style(), " ")] * (self.width - len(drawn))  # in the board's background, not the venue's
-        if cursor_x is not None and cursor_x < len(drawn) and bands:  # the pixels under it in their partners
-            partnered = [
-                Band(self._in_partners(band.placement), band.row)
-                for band in bands
-                if isinstance(band.placement, Placement)
-            ]
-            drawn[cursor_x] = composite(cells, partnered, self.glyphs)[cursor_x]
-        other_phase = partners and self.phase == 1
-        return render_cells(
-            [
-                (self._ink(style, (other_phase and bool(style.blink)) != (x == cursor_x), partners), char)
-                for x, (style, char) in enumerate(drawn)
-            ],
-            self.width,
-        )
-
-    def _play(self, bands: Sequence[Band], y: int) -> Sequence[Band]:
-        """A row's bands with the animations on it at the frames they are at now, by the clock;
-        each plays from when it is first seen going."""
-        playing = [
-            band.placement
-            for band in bands
-            if isinstance(band.placement, Placement) and band.placement.animation and band.placement.animation.plays
-        ]
-        if not playing:
-            self._playing.pop(y, None)
-            return bands
-        frames = tuple(map(self._frame_now, playing))
-        self._playing[y] = playing, frames
-        at = dict(zip(playing, frames))
-        return [
-            Band(_at(band.placement, at[band.placement]), band.row) if band.placement in at else band for band in bands
-        ]
-
-    def _frame_now(self, placement: Placement) -> int:
-        animation = placement.animation
-        if len(self._runs) > 256:
-            self._runs.clear()
-        started = self._runs.setdefault((placement.name, animation.run), self.clock)
-        return animation.frame((self.clock - started) * 1000)
-
-    def _ink(self, style: Style, partnered: bool, blinks: bool) -> Style:
-        key = style, partnered, blinks
-        ink = self._inks.get(key)
-        if ink is None:
-            ink = self._inks[key] = in_palette(style, self.port.palette, partnered, self.reverse_screen, blinks)
-        return ink
-
-    def _in_partners(self, placement: Placement) -> Placement:
-        repainted = self._partnered.get(placement)
-        if repainted is None:
-            repainted = self._partnered[placement] = placement.repaint(self.port.palette.table(partnered=True))
-        return repainted
 
     def scroll_venue(self, rows: int) -> str:
         """Move the board's rows of the venue up (negative: down), its own rows held still.
@@ -491,30 +370,12 @@ class StdioTerminal(Terminal):
     def tick(self, now: float) -> None:
         """Paint, if the screen changed and a frame is due by the clock `now`, or what blinks
         changed phase, or an animation changed frame."""
-        self.clock = now
-        for y, (playing, frames) in self._playing.items():
-            if tuple(map(self._frame_now, playing)) != frames:
-                self._repaint.add(y)
-                self.dirty = True
-        phase = int(now * 1000 // self.blink_ms) % 2
-        if phase != self.phase:
-            self.phase = phase
-            if self.draws_partners:
-                self._repaint |= self._blinking_rows()
-                self.dirty = self.dirty or bool(self._repaint)
+        if self.compositor.tick(now):
+            self.dirty = True
         if self.dirty and now >= self.next_frame:
             self.dirty = False
             self.next_frame = now + 1 / self.frame_rate
             self.render_screen()
-
-    def _blinking_rows(self) -> set[int]:
-        """The rows a change of phase changes: those with blinking text, and a blinking cursor's."""
-        page = self.port.page
-        rows = {y for y, row in enumerate(page.grid) if any(style.blink for style, _ in row)}
-        cursor = self.port.cursor
-        if cursor is not None and self.port.cursor_blinking:
-            rows.add(cursor[1])
-        return rows
 
     def draw_chrome(self) -> None:
         """Paint the terminal's own rows, if it reserved any.
@@ -730,8 +591,7 @@ class StdioTerminal(Terminal):
         self.measure_venue()
         logger.info("Resize: %sx%s", self.width, self.height)
         self.port.resize(self.width, self.height)
-        if self._tube is not None:
-            self._tube = Tube(self.width, self.height, self.glyphs)
+        self.compositor.resize(self.width, self.height)
         self.dirty = True
 
     # --- run loop --- #
@@ -817,11 +677,3 @@ class StdioTerminal(Terminal):
         self.running = False
         self.board.stop_process()
         self.restore_terminal()
-
-
-@lru_cache(maxsize=256)
-def _at(placement: Placement, frame: int) -> Placement:
-    """The placement showing another of its frames, kept so its drawing is too."""
-    if frame == placement.animation.current:
-        return placement
-    return replace(placement, image=placement.animation.frames[frame])
