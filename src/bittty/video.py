@@ -513,6 +513,21 @@ class Video:
         """A detached copy of row y."""
         return Line(tuple(self.grid[y]), self.wrapped_lines[y], self.line_attributes[y], self.bands[y], self.marks[y])
 
+    def is_blank(self, y: int) -> bool:
+        """Row y holds nothing: every cell blank in the default style, no image or mark, not wrapping."""
+        row = self.grid[y]
+        return row.count(_BLANK) == len(row) and not (self.wrapped_lines[y] or self.bands[y] or self.marks[y])
+
+    def put_line(self, y: int, line: Line) -> None:
+        """Put a detached row back at row y, as history comes back when the page grows."""
+        cells = list(line.cells[: self.width])
+        self.grid[y] = cells + [_BLANK] * (self.width - len(cells))
+        self.wrapped_lines[y] = line.wrapped
+        self.line_attributes[y] = line.attribute
+        self.bands[y] = line.bands
+        self.marks[y] = line.marks
+        self._touch_row(y)
+
     def place_mark(self, x: int, y: int, mark: Mark) -> None:
         """Keep a mark at a cell; one of the same kind already there (a prompt drawn again) gives way,
         unless their ids differ (contexts started one inside another before any output)."""

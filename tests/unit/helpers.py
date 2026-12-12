@@ -13,6 +13,9 @@ class Recorder:
     def present(self, event):
         self.events.append(event)
 
+    def recall_rows(self, count, columns):
+        return ()  # it records the rows sent, and keeps none to give back
+
     def of(self, kind):
         """The events of one type, in order."""
         return [event for event in self.events if isinstance(event, kind)]

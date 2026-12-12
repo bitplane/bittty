@@ -10,7 +10,8 @@ row count is a function of that one number, so any store (in memory, or a file o
 logs indexed by width) lays history out alike.
 
 Rows arrive one at a time, saying whether the line goes on in the next row. A line
-still arriving is held open, its head in history and its tail on the screen.
+still arriving is held open, its head in history and its tail on the screen. The newest
+line can be taken back (`pop`), as when the screen grows and history comes down onto it.
 
 Search, indexes and persistence are further protocols a store may also implement;
 `Scrollback` is the least every store does.
@@ -31,7 +32,7 @@ from ..constants import LINE_SINGLE
 from ..graphics.image import Band
 from ..marks import Mark
 from ..style import Style
-from ..video import CONTINUATION, Cell, WideHead
+from ..video import CONTINUATION, Cell, Line, WideHead
 
 DEFAULT_MAX_CELLS = 2_000_000  # about 10,000 lines of 200 cells
 # Widths a memory store keeps row counts for. Untested on purpose: forgetting a width
@@ -111,6 +112,22 @@ class ScrollbackLine:
         """Columns the line takes."""
         return len(self.styles) * self.scale
 
+    def rows(self, columns: int, goes_on: bool = False) -> list[Line]:
+        """The line as rows of video `columns` wide, each with its images and marks; `goes_on` says the last
+        wraps too, as the head of a line still arriving does."""
+        count = rows_of(self.width, columns)
+        rows = []
+        for row in range(count):
+            start = -(-row * columns // self.scale)
+            stop = (row + 1) * columns // self.scale
+            last = row == count - 1
+            bands = tuple(band for at, band in self.bands if start <= at < stop)
+            marks = tuple((at - start, mark) for at, mark in self.marks if start <= at and (at < stop or last))
+            cells = self.cells(start, stop)
+            cells += [(_UNSTYLED, " ")] * (columns - len(cells))
+            rows.append(Line(tuple(cells), goes_on or not last, self.attribute, bands, marks))
+        return rows
+
     def cells(self, start: int, stop: int) -> list[Cell]:
         """Cells start to stop, a wide glyph cut by either end blanked in its style."""
         styles = self.styles[start:stop]
@@ -188,6 +205,10 @@ class Scrollback(Protocol):
         """Forget every line (ED 3); numbering carries on."""
         ...
 
+    def pop(self) -> ScrollbackLine:
+        """Take back the newest line held (one still arriving as far as it has), first < end."""
+        ...
+
     def line(self, number: int) -> ScrollbackLine:
         """A held line, first <= number < end; one still arriving as far as it has."""
         ...
@@ -241,6 +262,20 @@ class MemoryScrollback:
         self._joined = None
         self._base = self.first
         self._rows = {columns: array("q", [0]) for columns in self._rows}
+
+    def pop(self) -> ScrollbackLine:
+        line = self.line(self.end - 1)
+        if self._open:
+            self.cells -= sum(len(row) for row in self._open)
+            self._open.clear()
+            self._open_width = 0
+            self._joined = None
+            return line
+        self._lines.pop()
+        self.cells -= len(line) + 1
+        for rows in self._rows.values():
+            rows.pop()
+        return line
 
     def width(self, columns: int) -> MemoryView:
         return MemoryView(self, columns)

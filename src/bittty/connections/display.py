@@ -39,6 +39,10 @@ class Presentable(Protocol):
     def present(self, event: PresentEvent) -> None:
         """Handle one present event."""
 
+    def recall_rows(self, count: int, columns: int) -> Sequence[Line]:
+        """Asked only of one that keeps scrollback, as the screen grows: the newest rows it kept, up to
+        `count` of them `columns` wide, oldest first, whole lines only; it forgets them."""
+
 
 @runtime_checkable
 class Screen(Protocol):
@@ -115,6 +119,11 @@ class DisplayPort:
         """Forward a present event to the attached terminal, if any."""
         if self.terminal is not None:
             self.terminal.present(event)
+
+    def recall_rows(self, count: int) -> Sequence[Line]:
+        """Up to `count` of the newest rows the terminal kept, to show again as the screen grows; none
+        from one that keeps none."""
+        return self.terminal.recall_rows(count, self.board.width) if self.keeps_scrollback else ()
 
     # --- the screen, read by the terminal (chrome) --- #
 

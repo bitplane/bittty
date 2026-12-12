@@ -562,6 +562,7 @@ class Blitter(Device):
         self.reset_grapheme_state()
         board, cursor = self.board, self.board.cursor
         reflow = width != self.width and (board.model.reflows or board.modes.text_reflow)
+        grown = height - self.height
         here = (cursor.display_x, cursor.y)  # before the new width clamps it
         self.width = width
         self.height = height
@@ -590,6 +591,25 @@ class Blitter(Device):
         self.reset_left_right_margins()
 
         self.board.cursor.clamp_to_terminal()
+        if grown > 0:
+            self._lower_rows(grown)
+
+    def _lower_rows(self, count: int) -> None:
+        """More rows: as xterm does, history comes back down onto the top of the displayed primary
+        screen, the cursor's rows moving down, into no more than the blank rows below the cursor."""
+        page, cursor = self.current_page, self.board.cursor
+        if self.in_alt_screen or page is not self.main_page:
+            return
+        free = 0
+        while free < page.height - 1 - cursor.y and page.is_blank(page.height - 1 - free):
+            free += 1
+        rows = self.board.display.recall_rows(min(count, free))
+        if not rows:
+            return
+        page.scroll(0, page.height - 1, -len(rows))
+        for y, line in enumerate(rows):
+            page.put_line(y, line)
+        cursor.y += len(rows)  # its column and any wrap pending stay
 
     def _raise_rows(self, page: Video, count: int) -> None:
         """Fewer rows than reach the cursor: as xterm does, the top rows leave (into history from the

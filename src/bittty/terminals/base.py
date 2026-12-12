@@ -65,7 +65,7 @@ from ..present import (
     XPropertyChanged,
 )
 from ..video import Cell
-from .scrollback import Scrollback, ScrollbackLine
+from .scrollback import Scrollback, ScrollbackLine, rows_of
 from .selection import CELL, WORD_CHARACTERS, Document, Point, Selection
 
 if TYPE_CHECKING:
@@ -226,6 +226,20 @@ class Terminal:
         self.scrollback.clear()
         self.view_top, self._seen_page = None, None
         self._selection = None
+
+    def recall_rows(self, count: int, columns: int) -> list[Line]:
+        """The screen grew: give back the newest lines of history that fit in `count` rows `columns`
+        wide, whole, as rows oldest first, and forget them. A view on them returns to the screen."""
+        store = self.scrollback
+        taken: list[list[Line]] = []
+        while store.end > store.first and (needed := rows_of(store.line(store.end - 1).width, columns)) <= count:
+            goes_on = store.open  # the head of the line the screen starts with: its rows wrap on to it
+            taken.append(store.pop().rows(columns, goes_on))
+            count -= needed
+        if self.view_top is not None and self.view_top[0] >= store.end:
+            self.view_top = None
+        self._seen_page = None
+        return [row for rows in reversed(taken) for row in rows]
 
     def on_view_scroll(self, rows: int) -> None:
         """The child moves the view: this terminal's own, over its scrollback."""

@@ -181,6 +181,51 @@ def test_a_view_follows_the_store():
     assert _text(view) == ["one", "two"]
 
 
+def test_a_line_goes_back_into_rows_of_any_width_padded_and_wrapping_all_but_the_last():
+    rows = _line("abcdefg", RED).rows(3)
+    assert _text(row.cells for row in rows) == ["abc", "def", "g"]
+    assert [len(row.cells) for row in rows] == [3, 3, 3]
+    assert [row.wrapped for row in rows] == [True, True, False]
+
+
+def test_the_head_of_a_line_still_arriving_wraps_on_from_its_last_row():
+    assert [row.wrapped for row in _line("abcdef").rows(3, goes_on=True)] == [True, True]
+
+
+def test_an_empty_line_goes_back_into_one_blank_row():
+    rows = _line("").rows(4)
+    assert _text(row.cells for row in rows) == [""] and not rows[0].wrapped
+
+
+def test_a_double_width_line_goes_back_into_rows_of_half_as_many_cells():
+    rows = _double("abcde").rows(6)
+    assert _text(row.cells for row in rows) == ["abc", "de"]
+    assert {row.attribute for row in rows} == {LINE_DOUBLE_WIDTH}
+
+
+def test_a_lines_marks_go_back_to_the_rows_and_columns_they_were_on():
+    line = ScrollbackLine.of(_cells("abcdefg"), marks=((1, "A"), (4, "B"), (9, "C")))
+    assert [row.marks for row in line.rows(3)] == [((1, "A"),), ((1, "B"),), ((3, "C"),)]
+
+
+def test_taking_back_the_newest_line_forgets_it_and_its_rows():
+    store = _store("one", "two", "three")
+    view = store.width(4)
+    assert len(view) == 4
+    assert store.pop().text == "three"
+    assert store.end == 2
+    assert _text(view) == ["one", "two"]
+    assert store.cells == 3 + 1 + 3 + 1
+
+
+def test_taking_back_a_line_still_arriving_takes_all_of_it_held():
+    store = _store("done")
+    store.append(_line("abcd"), wrapped=True)
+    store.append(_line("ef"), wrapped=True)
+    assert store.pop().text == "abcdef"
+    assert (store.end, store.open, _text(store.width(4))) == (1, False, ["done"])
+
+
 def test_wrapped_rows_arrive_as_one_line():
     store = MemoryScrollback()
     store.append(_line("abcd"), wrapped=True)
