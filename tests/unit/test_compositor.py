@@ -49,6 +49,15 @@ def test_a_vt340_draws_its_cursor_into_the_row_in_the_partners():
     assert frame.rows[1][2][0].bg == Color("rgb", (117, 117, 117))
 
 
+def test_the_cells_beside_a_drawn_cursor_keep_the_boards_colours():
+    board, compositor = _compositor(VT340)
+    board.feed_host_data(b"\x1b[2;3H")
+    row = compositor.frame(10, 3).rows[1]
+    assert [style.bg for style, _ in row[1:4]] == [Color("rgb", (0, 0, 0)), Color("rgb", (117, 117, 117))] + [
+        Color("rgb", (0, 0, 0))
+    ]
+
+
 def test_a_vt340s_blinking_text_asks_for_a_frame_when_its_phase_changes():
     board, compositor = _compositor(VT340)
     board.feed_host_data(b"\x1b[5mX\x1b[25m\x1b[3;1H")

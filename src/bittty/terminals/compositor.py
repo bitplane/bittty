@@ -177,10 +177,15 @@ class Compositor:
             ]
             drawn[cursor_x] = composite(cells, partnered, self.glyphs)[cursor_x]
         other_phase = partners and self.phase == 1
-        return [
-            (self._ink(style, (other_phase and bool(style.blink)) != (x == cursor_x), partners), char)
-            for x, (style, char) in enumerate(drawn)
-        ]
+        inked: list[Cell] = []
+        last = ink = None  # a run of cells shares its style object: ink it once
+        for x, (style, char) in enumerate(drawn):
+            partnered = (other_phase and bool(style.blink)) != (x == cursor_x)
+            if partnered or style is not last:
+                ink = self._ink(style, partnered, partners)
+                last = None if partnered else style
+            inked.append((ink, char))
+        return inked
 
     def _play(self, bands: Sequence[Band], y: int) -> Sequence[Band]:
         """A row's bands with the animations on it at the frames they are at now, by the clock;
