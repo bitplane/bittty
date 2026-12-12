@@ -571,6 +571,8 @@ class Blitter(Device):
         # alternate screen, like every page elsewhere, is cut at the new width.
         for page in self.videos:
             if not reflow or page is self.alt_page:
+                if page is self.current_page and here[1] >= height:
+                    self._raise_rows(page, here[1] - height + 1)  # the cursor then clamps onto the last row
                 page.resize(width, height)
                 continue
             position, cut = page.reflow(width, height, here if page is self.current_page else (0, 0))
@@ -588,6 +590,13 @@ class Blitter(Device):
         self.reset_left_right_margins()
 
         self.board.cursor.clamp_to_terminal()
+
+    def _raise_rows(self, page: Video, count: int) -> None:
+        """Fewer rows than reach the cursor: as xterm does, the top rows leave (into history from the
+        displayed primary screen) to keep the cursor's row on the screen; the rows below it are cut after."""
+        if self.board.display.keeps_scrollback and not self.in_alt_screen and page is self.main_page:
+            self._to_history([page.line(y) for y in range(count)])
+        page.scroll(0, page.height - 1, count)
 
     def set_page_columns(self, columns: int) -> None:
         """DECSCPP — change page width without clearing or resetting regions."""
