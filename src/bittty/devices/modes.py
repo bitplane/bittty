@@ -2,7 +2,7 @@
 
 A mode is set and reset with SM/RM (ANSI) or DECSET/DECRST (private), and asked about with
 DECRQM. Each one is a ModeSpec below: its number, who defined it, what it means and what
-setting it does. A spec is the mode's identity; a model's repertoire (model.py) is a set of
+setting it does. A spec is the mode's identity; a model's repertoire (bittty.model) is a set of
 them. Mode numbers are not unique across terminal families, so several specs can share a
 number (DECCOLM has four), and a model may hold only one of them.
 
