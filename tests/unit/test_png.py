@@ -6,7 +6,7 @@ import zlib
 
 import pytest
 
-from bittty.png import ADAM7, MAX_SIDE, SIGNATURE, decode_png
+from bittty.graphics.png import ADAM7, MAX_SIDE, SIGNATURE, decode_png
 
 SAMPLES = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
 FORMATS = [(0, 1), (0, 2), (0, 4), (0, 8), (0, 16), (2, 8), (2, 16), (3, 1), (3, 2), (3, 4), (3, 8)]

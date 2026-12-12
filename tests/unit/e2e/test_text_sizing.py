@@ -5,7 +5,7 @@ would; writes, erases, edits and scrolls treat its block as one character, as ki
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.image import SizedText
+from bittty.graphics.image import SizedText
 from bittty.model import BITTTY, KITTY, XTERM
 from bittty.present import RowsScrolledOff
 from bittty.style import Style

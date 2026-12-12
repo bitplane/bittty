@@ -6,7 +6,7 @@ from bittty import Board, MemoryConnection
 from bittty.caps import TerminalCaps
 from bittty.model import VT340, XTERM
 from bittty.present import RowsScrolledOff
-from bittty.sixel import VT340_REGISTERS, eight_bit
+from bittty.graphics.sixel import VT340_REGISTERS, eight_bit
 from tests.unit.helpers import Recorder
 
 ST = "\x1b\\"

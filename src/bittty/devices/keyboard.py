@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .. import constants
-from ..charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
+from ..text.charsets import KEYBOARD_LANGUAGES, KEYBOARD_NATIONAL_SETS, get_charset
 from ..keyboard.buffer import KeyboardBuffer
 from ..keyboard.keymap import (
     DECFNK_KEYS,

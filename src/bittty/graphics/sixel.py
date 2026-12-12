@@ -21,7 +21,7 @@ from array import array
 from collections.abc import Callable, Sequence
 
 from .image import Image
-from .palette import RGB
+from ..colour.palette import RGB
 
 # xterm's power-on colour registers, in percent (graphics.c init_color_registers): the VT340's
 # default colour map as DEC's manual lists it (EK-VT3XX-GP table 2-3).

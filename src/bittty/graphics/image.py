@@ -17,7 +17,7 @@ from collections.abc import Hashable, Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
-from .palette import RGB
+from ..colour.palette import RGB
 
 
 @dataclass(frozen=True, slots=True, eq=False)

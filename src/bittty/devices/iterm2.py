@@ -23,11 +23,11 @@ import math
 from typing import TYPE_CHECKING
 
 from ..base64_stream import Base64Stream
-from ..image import Image, Placement
+from ..graphics.image import Image, Placement
 from ..marks import Mark
 from ..operations import Operation, StringReceiver
 from ..parser.osc import path_uri
-from ..png import decode_png
+from ..graphics.png import decode_png
 from ..present import FileReceived, UserVarChanged
 from .base import Device
 

@@ -4,7 +4,7 @@ import pytest
 
 from bittty import Board, MemoryConnection, TerminalCaps
 from bittty.model import GNOME, KITTY, TMUX, URXVT, VT340, XTERM
-from bittty.palette import ROLES, XTERM_16, format_rgb
+from bittty.colour.palette import ROLES, XTERM_16, format_rgb
 from bittty.parser.osc import DYNAMIC_COLORS
 from bittty.style import Color
 

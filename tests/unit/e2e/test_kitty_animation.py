@@ -8,7 +8,7 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.caps import TerminalCaps
-from bittty.image import Animation, Image
+from bittty.graphics.image import Animation, Image
 from bittty.model import KITTY, XTERM
 from bittty.terminals import StdioTerminal
 

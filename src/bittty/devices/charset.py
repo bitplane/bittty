@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .. import linux_charsets
-from ..charsets import CHARSETS, NATIONAL_SETS, SUPPLEMENTAL_SETS
+from ..text import linux_charsets
+from ..text.charsets import CHARSETS, NATIONAL_SETS, SUPPLEMENTAL_SETS
 from ..operations import Operation
 from ..options import DEC_UPSS
 from ..parser.core import linux_ground_scanner
@@ -175,7 +175,7 @@ class CharsetDevice(Device):
 
 
 class LinuxCharsetDevice(Device):
-    """The linux console's character sets (bittty.linux_charsets): G0 and G1, each a map of 256,
+    """The linux console's character sets (bittty.text.linux_charsets): G0 and G1, each a map of 256,
     the map in use, and how the console reads what comes, as vt.c keeps them.
 
     `g_sets` holds the designators of G0 and G1 ("B" Latin-1, "0" line drawing, "U" the IBM PC's,

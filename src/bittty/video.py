@@ -13,11 +13,11 @@ from operator import itemgetter
 from wcwidth import iter_graphemes
 
 from . import constants
-from .image import Band, Placement, SizedText
+from .graphics.image import Band, Placement, SizedText
 from .marks import Mark
-from .palette import RGB
+from .colour.palette import RGB
 from .style import Style
-from .width import DEFAULT_WIDTH_POLICY, WidthPolicy
+from .text.width import DEFAULT_WIDTH_POLICY, WidthPolicy
 
 # Type alias for a cell: (Style, character). An empty character is the
 # continuation column of a width-2 character stored in the preceding cell.

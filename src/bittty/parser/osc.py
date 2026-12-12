@@ -256,7 +256,7 @@ def _numbered(number: int):
 # further spec in the same control the next colour up; OSC n+100 resets colour n.
 # number -> the palette's role. The text colours are never unset: resetting them restores
 # the model's colour.
-DYNAMIC_COLORS = {  # xterm's dynamic colours: the palette's roles (bittty.palette.ROLES)
+DYNAMIC_COLORS = {  # xterm's dynamic colours: the palette's roles (bittty.colour.palette.ROLES)
     10: "foreground",  # text foreground
     11: "background",  # text background
     12: "cursor",  # text cursor

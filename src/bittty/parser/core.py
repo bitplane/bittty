@@ -152,7 +152,7 @@ def _escaped(chars: str) -> str:
 @lru_cache(maxsize=None)
 def linux_ground_scanner(controls: str, csi: str) -> re.Pattern:
     """The linux console's ground state (vt.c, vc_is_control), whose controls change with what it
-    reads (bittty.linux_charsets). `controls` are the C0 controls and DEL that act; the others are
+    reads (bittty.text.linux_charsets). `controls` are the C0 controls and DEL that act; the others are
     text. `csi` begins a CSI as ESC [ does: U+009B, decoded from UTF-8, or U+DC9B, the byte 0x9B the
     decoder could not decode, when the console reads bytes; then a U+009B is the bytes 0xC2 0x9B, a
     character and a CSI (c2_csi). No other C1 character is a control: each is text."""

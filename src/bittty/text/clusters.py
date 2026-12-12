@@ -33,11 +33,11 @@ from typing import TYPE_CHECKING
 
 from wcwidth import iter_graphemes
 
-from .style import Style
-from .video import CONTINUATION, Cell, Video
+from ..style import Style
+from ..video import CONTINUATION, Cell, Video
 
 if TYPE_CHECKING:
-    from .devices.blitter import Blitter
+    from ..devices.blitter import Blitter
     from .width import WidthPolicy
 
 

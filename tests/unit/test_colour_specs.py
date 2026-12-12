@@ -1,9 +1,9 @@
-"""Colour specs, as each terminal reads them (bittty.colour_specs), and the names in rgb.txt."""
+"""Colour specs, as each terminal reads them (bittty.colour.specs), and the names in rgb.txt."""
 
 import pytest
 
-from bittty.colour_names import X11_COLOURS
-from bittty.colour_specs import (
+from bittty.colour.names import X11_COLOURS
+from bittty.colour.specs import (
     URXVT_PINK,
     kitty_color_spec,
     parse_color_spec,

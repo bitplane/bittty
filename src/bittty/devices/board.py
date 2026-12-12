@@ -24,7 +24,7 @@ from ..options import CONTROLS, LINUX_CHARSETS, URXVT_CONTROLS
 from ..parser import Parser
 from ..present import ChildExited, Fault, PresentEvent, ScreenChanged
 from ..pty import UnixPTY, WindowsPTY
-from ..width import WidthPolicy
+from ..text.width import WidthPolicy
 from .base import Device
 from .blitter import Blitter
 from .charset import POWER_ON_CHARSETS, CharsetDevice, LinuxCharsetDevice

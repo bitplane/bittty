@@ -7,7 +7,7 @@ import pytest
 from bittty import Board, KeyEvent, MemoryConnection
 from bittty.model import BITTTY, VT220, XTERM
 from bittty.present import Bell, TekModeChanged, TitleChanged
-from bittty.tek import Lettering, Vector
+from bittty.graphics.tek import Lettering, Vector
 from tests.unit.helpers import Recorder
 
 E, GS, US, RS, FS = "\x1b", "\x1d", "\x1f", "\x1e", "\x1c"

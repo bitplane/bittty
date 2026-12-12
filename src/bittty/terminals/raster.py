@@ -15,11 +15,11 @@ from dataclasses import dataclass
 from functools import lru_cache
 from operator import mul
 
-from ..image import Band, Placement
-from ..kitty_graphics import PLACEHOLDER
-from ..soft_fonts import ERROR, FIRST, Glyph, is_soft
+from ..graphics.image import Band, Placement
+from ..graphics.kitty import PLACEHOLDER
+from ..graphics.soft_fonts import ERROR, FIRST, Glyph, is_soft
 from ..style import Color, Style
-from ..tek import DASHES, HEIGHT, WIDTH, Lettering, Vector
+from ..graphics.tek import DASHES, HEIGHT, WIDTH, Lettering, Vector
 from ..video import CONTINUATION, Cell, WideHead
 
 # A cell drawn: (ink, background, glyph); no background shows the text's behind it. None leaves the text.

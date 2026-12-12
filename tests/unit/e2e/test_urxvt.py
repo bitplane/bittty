@@ -4,7 +4,7 @@ import pytest
 
 from bittty import Board, KeyEvent, MemoryConnection, MouseButton, MouseEvent, TerminalCaps
 from bittty.model import URXVT, XTERM
-from bittty.palette import format_rgb
+from bittty.colour.palette import format_rgb
 from bittty.present import FontChanged, ScrollbackCleared, TitleChanged, ViewScrollRequest
 from bittty.style import Color, Style
 from bittty.terminals import Terminal

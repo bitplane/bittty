@@ -6,7 +6,7 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.model import BITTTY, VT340, XTERM
-from bittty.sixel import VT340_REGISTERS, eight_bit
+from bittty.graphics.sixel import VT340_REGISTERS, eight_bit
 
 # A real VT340's colour map at power-on, as its DECCTR gives it in RGB, then in HLS.
 REAL_RGB = (

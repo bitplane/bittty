@@ -1,9 +1,9 @@
 """Images drawn in text: the rasterizer, and rows of text with images drawn over them."""
 
-from bittty.image import Band, Image, Placement
+from bittty.graphics.image import Band, Image, Placement
 from bittty.style import Color, Style
 from bittty.terminals import StdioTerminal
-from bittty.tek import SHORT_DASHED, Lettering, Vector
+from bittty.graphics.tek import SHORT_DASHED, Lettering, Vector
 from bittty.terminals.raster import HALF_BLOCKS, SPACES, Tube, composite, rasterize
 from bittty.video import CONTINUATION, Video, WideHead
 

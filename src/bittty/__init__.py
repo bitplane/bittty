@@ -34,7 +34,7 @@ from .operations import Operation, OperationSink
 from .options import Option, PrinterCapabilities
 from .parser import Parser
 from .video import Video
-from .width import WidthPolicy
+from .text.width import WidthPolicy
 
 __version__ = constants.VERSION
 

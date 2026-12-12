@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .charsets import CHARSETS, NATIONAL_SETS, RXVT_SPECIAL_GRAPHICS
+from .text.charsets import CHARSETS, NATIONAL_SETS, RXVT_SPECIAL_GRAPHICS
 from .connections.buffers import VT420_TRANSMIT_BUFFER, TransmitBufferSpec
 from .connections.serial_line import FlowControl, SerialLine
 from .constants import VERSION
@@ -314,9 +314,9 @@ from .options import (
     Option,
     PrinterCapabilities,
 )
-from .palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults, vt340_palette
-from .speaker import VT510_BELL_VOLUMES, XTERM_BELL_VOLUMES, BellVolumes
-from .sixel import VT340_REGISTERS, XTERM_REGISTERS, eight_bit
+from .colour.palette import VGA_PALETTE, XTERM_PALETTE, PaletteDefaults, vt340_palette
+from .console.speaker import VT510_BELL_VOLUMES, XTERM_BELL_VOLUMES, BellVolumes
+from .graphics.sixel import VT340_REGISTERS, XTERM_REGISTERS, eight_bit
 
 # xterm resources the chrome carries out.
 XTERM_CHROME_RESOURCES = frozenset({
@@ -448,7 +448,7 @@ VTE_FIXED_MODES = _fixed(
 
 @dataclass(frozen=True)
 class SixelGraphics:
-    """A model that draws sixel images (see `bittty.sixel`): whose rules it draws them by, its
+    """A model that draws sixel images (see `bittty.graphics.sixel`): whose rules it draws them by, its
     colour registers, how many and how they power on, and the largest image it draws.
 
     The defaults are xterm 407's as a VT340. xterm lays images out on its font's cells; a VT340's
@@ -479,7 +479,7 @@ class Iterm2Images:
 
 @dataclass(frozen=True)
 class SoftFonts:
-    """A model's soft character sets (DECDLD, see `bittty.soft_fonts`).
+    """A model's soft character sets (DECDLD, see `bittty.graphics.soft_fonts`).
 
     `cells` is its text cell in pixels for each font set size (DECDLD's Pss) it takes: 1 is 80
     columns of 24 lines (0 is the same), 2 is 132 columns, and on the VT420 and VT510 11 and 12
@@ -514,7 +514,7 @@ VT510_FONTS = SoftFonts(cells=_VT500_CELLS, buffers=2, stretches_vt200=True)
 @dataclass(frozen=True)
 class VgaAttributes:
     """A model whose cells are VGA text: a character and an attribute byte, as the linux
-    console builds it (see `bittty.linux_attributes`). VGA text has no italic, underline or
+    console builds it (see `bittty.text.linux_attributes`). VGA text has no italic, underline or
     half-bright, so the console shows them as these colours, the first that applies in this
     order. setterm 1 and 2 change the underline and half-bright ones; the italic one is a
     boot parameter (vt.italic)."""
@@ -1038,7 +1038,7 @@ VT320 = Model(
 )
 
 # The VT340 from its text programming manual (EK-VT3XX-TP-002, ch. 12), less what bittty
-# lacks: ReGIS (3), local editing (13), windows and the second session (18, 19). Its sixel images follow the VT340 itself, not xterm (see bittty.sixel),
+# lacks: ReGIS (3), local editing (13), windows and the second session (18, 19). Its sixel images follow the VT340 itself, not xterm (see bittty.graphics.sixel),
 # and its text is drawn in entries of the colour map they share.
 VT340 = Model(
     name="vt340",

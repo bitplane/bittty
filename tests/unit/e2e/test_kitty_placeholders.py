@@ -8,7 +8,7 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.caps import TerminalCaps
-from bittty.kitty_graphics import DIACRITICS, PLACEHOLDER, Run, placeholder_runs
+from bittty.graphics.kitty import DIACRITICS, PLACEHOLDER, Run, placeholder_runs
 from bittty.model import BITTTY, KITTY
 from bittty.present import RowsScrolledOff
 from bittty.style import Color, Style

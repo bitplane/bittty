@@ -7,10 +7,10 @@ import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from ..colour_specs import READERS
+from ..colour.specs import READERS
 from ..operations import Operation, atoi
 from ..options import KITTY_COLOURS, URXVT_CONTROLS, VTE_TERMPROPS, XTERM_SPECIAL_COLOURS
-from ..palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb
+from ..colour.palette import INDEXED_ROLES, RGB, ROLES, SPECIAL_ROLES, Role, build_256, format_rgb
 from ..parser.osc import DYNAMIC_COLORS
 from .modes import CONTOUR_PALETTE_UPDATES
 from .base import Device

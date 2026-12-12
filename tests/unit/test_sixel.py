@@ -2,7 +2,7 @@
 
 import pytest
 
-from bittty.sixel import XTERM_REGISTERS, XtermSixelDecoder, hls_to_rgb
+from bittty.graphics.sixel import XTERM_REGISTERS, XtermSixelDecoder, hls_to_rgb
 
 HOLE = (0, 0, 0, 0)
 

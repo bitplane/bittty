@@ -11,20 +11,20 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from ..linux_attributes import CUR_SW, complemented, soft_cursor
+from ..text.linux_attributes import CUR_SW, complemented, soft_cursor
 
 if TYPE_CHECKING:
     from ..caps import TerminalCaps
     from ..devices.board import Board
     from ..devices.palette import PaletteDevice
-    from ..image import Band
+    from ..graphics.image import Band
     from ..keyboard.keys import KeyEvent
     from ..marks import Mark
     from ..mouse import MouseEvent
     from ..present import Notification, PresentEvent
-    from ..soft_fonts import Glyph
+    from ..graphics.soft_fonts import Glyph
     from ..style import Style
-    from ..tek import Lettering, Vector
+    from ..graphics.tek import Lettering, Vector
     from ..video import Line, Video
 
 
@@ -69,7 +69,7 @@ class Screen(Protocol):
         """The colours the page is drawn in: read it, never write it."""
 
     def glyph(self, char: str) -> Glyph | None:
-        """A soft character's pixels (see `bittty.soft_fonts`), or None for one undefined or not
+        """A soft character's pixels (see `bittty.graphics.soft_fonts`), or None for one undefined or not
         soft: draw an undefined one (`soft_fonts.is_soft`) as `soft_fonts.ERROR`."""
 
     def bands(self, lines: Sequence[Line]) -> list[tuple[Band, ...]]:

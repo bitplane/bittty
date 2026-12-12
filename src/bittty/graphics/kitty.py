@@ -23,9 +23,9 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 from .image import Image
-from .palette import RGB
+from ..colour.palette import RGB
 from .png import MAX_SIDE, decode_png
-from .style import Color, Style
+from ..style import Color, Style
 
 CHARACTER_KEYS = frozenset("atode")  # the keys whose values are one character, not a number
 SIGNED_KEYS = frozenset("zHV")  # the keys whose numbers may be negative

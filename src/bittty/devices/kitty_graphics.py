@@ -25,8 +25,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from ..image import Animation, Band, Image, Placement
-from ..kitty_graphics import (
+from ..graphics.image import Animation, Band, Image, Placement
+from ..graphics.kitty import (
     PLACEHOLDER,
     GraphicsError,
     KittyRef,
@@ -41,7 +41,7 @@ from ..kitty_graphics import (
     supported,
 )
 from ..operations import Operation
-from ..palette import RGB
+from ..colour.palette import RGB
 from .base import Device
 
 if TYPE_CHECKING:

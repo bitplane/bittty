@@ -1,7 +1,7 @@
 """Images on the page: placements whose bands ride the rows they cover."""
 
 from bittty import Board, MemoryConnection
-from bittty.image import Band, Image, Placement
+from bittty.graphics.image import Band, Image, Placement
 from bittty.style import parse_sgr_sequence
 from bittty.terminals import Terminal
 from bittty.terminals.scrollback import MemoryScrollback, ScrollbackLine

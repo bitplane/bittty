@@ -3,7 +3,7 @@ j4james's tests on a real VT340 as Windows Terminal's SixelParser.cpp keeps them
 
 import pytest
 
-from bittty.sixel import VT340_REGISTERS, Vt340SixelDecoder
+from bittty.graphics.sixel import VT340_REGISTERS, Vt340SixelDecoder
 
 HOLE = (0, 0, 0, 0)
 BLACK = (0, 0, 0, 255)

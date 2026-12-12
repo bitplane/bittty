@@ -7,9 +7,9 @@ from typing import Literal
 
 from wcwidth import wcswidth, wcwidth
 
-from .soft_fonts import FIRST
+from ..graphics.soft_fonts import FIRST
 
-# Soft characters (see `bittty.soft_fonts`) are a cell each, though the private use area is ambiguous.
+# Soft characters (see `bittty.graphics.soft_fonts`) are a cell each, though the private use area is ambiguous.
 _SOFT = chr(FIRST)
 
 

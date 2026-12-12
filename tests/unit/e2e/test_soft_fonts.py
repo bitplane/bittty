@@ -7,12 +7,12 @@ drew, copied back off its screen in apl/aplfontb9/chars-orig), and the VT220 and
 import pytest
 
 from bittty import Board, MemoryConnection
-from bittty.kitty_graphics import PLACEHOLDER
+from bittty.graphics.kitty import PLACEHOLDER
 from bittty.model import VT220, VT340, VT510, XTERM
-from bittty.soft_fonts import ERROR, is_soft
+from bittty.graphics.soft_fonts import ERROR, is_soft
 from bittty.style import Style
 from bittty.terminals.raster import HALF_BLOCKS, soften
-from bittty.width import WidthPolicy
+from bittty.text.width import WidthPolicy
 
 ST = "\x1b\\"
 

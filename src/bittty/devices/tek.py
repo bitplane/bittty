@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from ..parser.osc import parse_osc_operation
 from ..present import TekModeChanged
-from ..tek import HEIGHT, SIZES, SOLID, WIDTH, Lettering, Vector
+from ..graphics.tek import HEIGHT, SIZES, SOLID, WIDTH, Lettering, Vector
 from .base import Device
 
 if TYPE_CHECKING:

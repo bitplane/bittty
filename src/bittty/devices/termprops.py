@@ -33,7 +33,7 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from ..colour_specs import vte_parse_any
+from ..colour.specs import vte_parse_any
 from ..constants import BEL
 from ..marks import Mark
 from ..options import VTE_TERMPROPS

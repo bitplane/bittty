@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from ..palette import RGB, XTERM_16, build_256
+from ..colour.palette import RGB, XTERM_16, build_256
 from ..style import Color, Style
 from ..video import Cell
 

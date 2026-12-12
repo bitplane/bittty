@@ -1,4 +1,4 @@
-"""The font memory: the soft character sets the host downloads (DECDLD, see `bittty.soft_fonts`)."""
+"""The font memory: the soft character sets the host downloads (DECDLD, see `bittty.graphics.soft_fonts`)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import re
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
-from ..soft_fonts import FIRST, SLOTS, Glyph, draw
+from ..graphics.soft_fonts import FIRST, SLOTS, Glyph, draw
 from .base import Device
 
 if TYPE_CHECKING:

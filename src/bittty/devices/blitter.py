@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 from wcwidth import iter_graphemes
 
 from .. import constants
-from ..clusters import ClusterWriter
-from ..image import SizedText
+from ..text.clusters import ClusterWriter
+from ..graphics.image import SizedText
 from ..operations import Operation, param
 from ..marks import Mark
 from ..options import (
@@ -31,7 +31,7 @@ from ..options import (
 from ..present import MarkPlaced, RowsScrolledOff, ScrollbackCleared, StatusLineChanged
 from ..style import Style, parse_sgr_sequence
 from ..video import PLAIN, Line, Video
-from ..width import DEFAULT_WIDTH_POLICY, WidthPolicy
+from ..text.width import DEFAULT_WIDTH_POLICY, WidthPolicy
 from .base import Device
 from .modes import tell_mouse_capture
 

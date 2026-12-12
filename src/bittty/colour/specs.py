@@ -18,7 +18,7 @@ import re
 from collections.abc import Callable
 from string import hexdigits
 
-from .colour_names import X11_COLOURS
+from .names import X11_COLOURS
 from .palette import RGB
 from .xcms import parse_xcms
 

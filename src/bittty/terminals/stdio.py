@@ -23,7 +23,7 @@ from dataclasses import replace
 from functools import lru_cache
 
 from ..devices.board import Board
-from ..image import Band, Placement
+from ..graphics.image import Band, Placement
 from ..keyboard.keys import KeyEvent, KeyModifiers
 from ..keyboard.kitty import ALL_FLAGS, KittyFlags, decode_key
 from ..mouse import MouseButton, MouseEvent, button_from_xterm

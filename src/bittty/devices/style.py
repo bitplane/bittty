@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from ..operations import Operation
-from .. import linux_attributes
+from ..text import linux_attributes
 from ..options import URXVT_CONTROLS
 from ..style import Color, Style, parse_sgr_with_reset
 from ..video import PLAIN

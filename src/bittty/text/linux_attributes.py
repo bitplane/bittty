@@ -17,10 +17,10 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from .linux_charsets import FONT, PLACES
-from .style import Color, Style
+from ..style import Color, Style
 
 if TYPE_CHECKING:
-    from .model import VgaAttributes
+    from ..model import VgaAttributes
 
 _NPAR = 16  # vt.c's parameter buffer: a seventeenth parameter sends the control to csi-ignore
 _SUBPARAMETER_HEADS = (38, 48, 58)  # after one of these, ':' separates (ESgetsubpars)

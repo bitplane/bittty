@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING
 
-from ..answerback import Answerback
+from ..console.answerback import Answerback
 from ..connections.serial_line import FlowControl
 from ..options import (
     URXVT_CONTROLS,
@@ -42,7 +42,7 @@ from ..present import (
     ViewScrollRequest,
     XPropertyChanged,
 )
-from ..speaker import TONE_HZ, TONE_MS, Speaker
+from ..console.speaker import TONE_HZ, TONE_MS, Speaker
 from .base import Device
 from .modes import tell_crt, tell_keyboard_indicators, tell_smooth_scroll
 

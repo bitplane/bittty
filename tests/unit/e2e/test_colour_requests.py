@@ -8,7 +8,7 @@ import pytest
 
 from bittty import Board, MemoryConnection
 from bittty.model import BITTTY, KITTY, XTERM
-from bittty.palette import format_rgb
+from bittty.colour.palette import format_rgb
 
 OSC, BEL = "\x1b]", "\x07"
 

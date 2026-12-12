@@ -1,9 +1,9 @@
-"""Xcms's colour specs (bittty.xcms), as xterm 407 read them through XParseColor."""
+"""Xcms's colour specs (bittty.colour.xcms), as xterm 407 read them through XParseColor."""
 
 import pytest
 
-from bittty.colour_specs import parse_color_spec
-from bittty.xcms import parse_xcms
+from bittty.colour.specs import parse_color_spec
+from bittty.colour.xcms import parse_xcms
 
 # What xterm 407 answered to OSC 4 ; 1 ; spec then OSC 4 ; 1 ; ?, under Xvfb, which publishes no
 # colour profile, so Xlib's default Tektronix screen: None where the spec left the colour as it was.

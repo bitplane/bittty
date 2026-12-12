@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..image import Image, Placement
+from ..graphics.image import Image, Placement
 from ..operations import Operation, StringReceiver, param
 from ..options import XTERM_EXTRAS
-from ..sixel import Vt340SixelDecoder, XtermSixelDecoder, eight_bit, hls_to_rgb, rgb_to_hls
+from ..graphics.sixel import Vt340SixelDecoder, XtermSixelDecoder, eight_bit, hls_to_rgb, rgb_to_hls
 from .base import Device
 
 if TYPE_CHECKING:

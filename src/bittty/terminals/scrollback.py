@@ -28,7 +28,7 @@ from operator import itemgetter
 from typing import Protocol
 
 from ..constants import LINE_SINGLE
-from ..image import Band
+from ..graphics.image import Band
 from ..marks import Mark
 from ..style import Style
 from ..video import CONTINUATION, Cell, WideHead
