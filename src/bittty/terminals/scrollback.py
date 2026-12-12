@@ -76,7 +76,7 @@ class ScrollbackLine:
         chars = tuple(map(_CHAR, cells))
         text = "".join(chars)
         if trim:
-            cut = _content_end(cells, text)
+            cut = content_end(cells, text)
             text = text[: len(text) - len(cells) + cut]
             cells, chars = cells[:cut], chars[:cut]
         regular = len(text) == len(chars) and CONTINUATION not in chars
@@ -131,7 +131,7 @@ class ScrollbackLine:
         return cells
 
 
-def _content_end(cells: Sequence[Cell], text: str) -> int:
+def content_end(cells: Sequence[Cell], text: str) -> int:
     """Where a row's trailing blanks in the default style begin."""
     cut = len(cells)
     floor = cut - len(text) + len(text.rstrip(" "))  # where the trailing spaces start
@@ -175,6 +175,11 @@ class Scrollback(Protocol):
         """One past the newest line held, counting one still arriving."""
         ...
 
+    @property
+    def open(self) -> bool:
+        """True while the newest line is still arriving: its tail is on the screen."""
+        ...
+
     def append(self, row: ScrollbackLine, wrapped: bool = False) -> None:
         """Take the next row; `wrapped` says its line goes on in the row after."""
         ...
@@ -214,6 +219,10 @@ class MemoryScrollback:
     @property
     def end(self) -> int:
         return self.first + len(self._lines) + bool(self._open)
+
+    @property
+    def open(self) -> bool:
+        return bool(self._open)
 
     def append(self, row: ScrollbackLine, wrapped: bool = False) -> None:
         self._open.append(row)

@@ -5,7 +5,8 @@ given or builds. It plugs itself into the board's display port and talks to the
 board only through it (`self.port`): present events arrive at typed hooks, input
 and TerminalCaps go up, and the screen is read from it, with `damaged_rows()`
 saying what to repaint. Given a scrollback store, it keeps the rows that scroll
-off the board there and can show history above the screen. Every hook defaults to a no-op, so
+off the board there and can show history above the screen. It keeps the selection a human
+makes over history and the screen (`selection`), and moves it as history is forgotten. Every hook defaults to a no-op, so
 adding a new event type can never break an existing terminal — it just grows
 the surface with another optional override.
 
@@ -65,6 +66,7 @@ from ..present import (
 )
 from ..video import Cell
 from .scrollback import Scrollback, ScrollbackLine
+from .selection import CELL, WORD_CHARACTERS, Document, Point, Selection
 
 if TYPE_CHECKING:
     from ..connections import DisplayPort
@@ -78,6 +80,7 @@ class Terminal:
 
     # True to be sent RowsScrolledOff and ScrollbackCleared: set when given a store.
     keeps_scrollback = False
+    word_characters = WORD_CHARACTERS  # the punctuation a double click takes in as part of a word
 
     def __init__(self, board: Board, scrollback: Scrollback | None = None) -> None:
         self.board = board
@@ -90,6 +93,7 @@ class Terminal:
         self._seen_page: Video | None = None  # the page painted last
         self._seen_gen = -1  # its generation when painted
         self._seen_scrolled = 0  # and how far it had scrolled
+        self._selection: Selection | None = None
 
     @property
     def port(self) -> DisplayPort:
@@ -153,6 +157,32 @@ class Terminal:
         above = [history[row] for row in range(top, top + shown)]
         return above + [port.page.line(y).cells for y in range(port.height - shown)]
 
+    # --- the selection: what a human marks to copy --- #
+
+    def document(self) -> Document:
+        """The rows a selection is made over, numbered as a venue showing history numbers its rows."""
+        port = self.port
+        return Document(self.scrollback, port.page, port.width, self.word_characters)
+
+    @property
+    def selection(self) -> Selection | None:
+        """The selection; gone once the width changes, as history re-wraps under it."""
+        if self._selection is not None and self._selection.columns != self.port.width:
+            self._selection = None
+        return self._selection
+
+    def select(self, anchor: Point, head: Point | None = None, unit: str = CELL, block: bool = False) -> None:
+        """Select from anchor to head (anchor alone: a click), snapping to `unit` (selection.CELL, WORD or LINE)."""
+        self._selection = Selection.of(self.document(), anchor, anchor if head is None else head, unit, block)
+
+    def clear_selection(self) -> None:
+        self._selection = None
+
+    def selected_text(self) -> str:
+        """The text selected, as xterm copies it; empty with nothing selected."""
+        selection = self.selection
+        return "" if selection is None else selection.text(self.document())
+
     # --- wiring --- #
 
     def attach(self) -> None:
@@ -181,14 +211,21 @@ class Terminal:
     def on_screen_changed(self) -> None: ...
 
     def on_rows_scrolled_off(self, lines: tuple[Line, ...]) -> None:
-        """Keep the rows in the scrollback, a line's end without its trailing blanks."""
+        """Keep the rows in the scrollback, a line's end without its trailing blanks, and keep the selection
+        on its text as the oldest history is forgotten."""
+        selection = self.selection
+        held = len(self.scrollback.width(self.port.width)) if selection is not None else 0
         for line in lines:
             row = ScrollbackLine.of(line.cells, not line.wrapped, line.attribute, line.bands, line.marks)
             self.scrollback.append(row, line.wrapped)
+        if selection is not None:
+            forgotten = held + len(lines) - len(self.scrollback.width(self.port.width))
+            self._selection = selection.moved(-forgotten)
 
     def on_scrollback_cleared(self) -> None:
         self.scrollback.clear()
         self.view_top, self._seen_page = None, None
+        self._selection = None
 
     def on_view_scroll(self, rows: int) -> None:
         """The child moves the view: this terminal's own, over its scrollback."""
