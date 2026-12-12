@@ -46,7 +46,7 @@ DECPFF because you unplugged the printer.
 ## Tier 1: installed options
 
 A mode is a `ModeSpec` (`devices/modes.py`), and a model's repertoire is a set of them,
-composed by set union (`VT220_MODES = VT102_MODES | {...}` in `model.py`). `options.py`
+composed by set union (`VT220_MODES = VT102_MODES | {...}` in `model/dec.py`). `options.py`
 extends that composition to hardware:
 
 ```python

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .. import constants
@@ -41,17 +40,16 @@ from ..keyboard.keystations import (
 )
 from ..keyboard.kitty import ALIASES, KEYPAD_LEGACY, KittyFlags, KittyStack, encode_key
 from ..keyboard.leds import KeyboardLeds
-from ..keyboard.locks import apply_lock
+from ..keyboard.locks import LockKeys, apply_lock, with_locks
 from ..keyboard.position import KeyPositionReports
 from ..keyboard.styles import STYLE_KEYMAPS, KeyboardStyle
 from ..keyboard.udk import (
     LOCAL,
-    LOCAL_FUNCTIONS,
     SEQUENCE,
-    UDK_KEYS,
     Definition,
     GraphicDefinition,
     UserKeys,
+    udk_definitions,
 )
 from ..keyboard.xterm import (
     CTRL_FKEYS,
@@ -63,6 +61,8 @@ from ..keyboard.xterm import (
     MODIFY_OTHER_KEYS,
     KeyResources,
     extended_key,
+    modify_other_keys,
+    x_control,
 )
 from ..operations import param
 from ..options import (
@@ -91,20 +91,6 @@ M = KeyModifiers
 # Raw input: DECCKM rewrites CSI A-D to SS3 A-D.
 _NORMAL_CURSOR_KEY = re.compile(r"\x1b\[([ABCD])")
 
-# Xlib's Control translation (XLookupString) beyond '@'-'~': the digit and punctuation aliases.
-_X_CONTROL_ALIASES = {
-    " ": "\0",
-    "2": "\0",
-    "3": "\x1b",
-    "4": "\x1c",
-    "5": "\x1d",
-    "6": "\x1e",
-    "7": "\x1f",
-    "8": "\x7f",
-    "/": "\x1f",
-}
-
-
 # The keypad keys the legacy encodings know, by the keymaps' names; X11's KP_Tab and KP_Space too.
 _KEYPAD_KEYS = KEYPAD_LEGACY | {"kp_tab": "Tab", "kp_space": "Space"}
 
@@ -117,32 +103,10 @@ def _unsigned(number: int | None) -> int:
     return 0xFFFF if number is None else number & 0xFFFF
 
 
-def _x_control(char: str) -> str:
-    """What Ctrl makes of a character in X: '@'-'~' become C0, a few aliases too, the rest are unchanged."""
-    code = ord(char)
-    return chr(code & 0x1F) if 0x40 <= code <= 0x7E else _X_CONTROL_ALIASES.get(char, char)
-
-
 def _beyond_ascii(parts: tuple[str | bytes, ...]) -> bool:
     return any(isinstance(part, str) and not part.isascii() for part in parts)
 
 
-def _definition(function: str, sequence: str | None, direction: str | None) -> Definition | None:
-    """DECPFK's and DECPAK's Function/UDS/Direction, or None if they are not one of Table 8-5's
-    local functions, or a sequence of 255 bytes at most with a direction from 0 to 2."""
-    function, direction = int(function), int(direction or 0)
-    sequence = bytes.fromhex(sequence or "")
-    if function not in LOCAL_FUNCTIONS or direction > 2 or len(sequence) > 255:
-        return None
-    return Definition(function, sequence if function == SEQUENCE else b"", direction)
-
-
-def _is_control(char: str) -> bool:
-    code = ord(char)
-    return code < 0x20 or 0x7F <= code <= 0x9F
-
-
-_LOCKS = KeyModifiers.CAPS_LOCK | KeyModifiers.NUM_LOCK
 # PC style's keypad arrows (table 8-4), which are the arrows of whichever mode the terminal is in.
 _PC_ARROWS = {"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left"}
 
@@ -179,9 +143,7 @@ class KeyboardDevice(Device):
         # Set-Up's style for an enhanced PC keyboard with styles (VT510 RM 8.2): PC style, the factory
         # default, or VT style.
         self.pc_style = board.model.keymap.pc_local_keys is not None
-        # Its Caps Lock key, when the chrome reports it pressed and released: whether it is held, whether
-        # a key extended it while held, and whether the chrome has reported it at all; and its Num Lock key's.
-        self._caps_held = self._extended = self._caps_key = self._num_key = False
+        self.lock_keys = LockKeys()  # the chrome's locks, and the PC keyboard's lock keys
         self._national_keys: dict[int, str] = {}  # what national mode sends for a character
         self.handlers = {
             "XTMODKEYS": lambda op: self.modify_keys.set(op.args[0]),
@@ -209,7 +171,6 @@ class KeyboardDevice(Device):
             self.handlers["DECLFKC"] = self.control_local_function_keys
         self.local_function_keys = dict(board.model.keymap.declfkc)  # DECLFKC's, for F1-F4
         self.lock_style: int | None = None  # DECSLCK's: 1 Caps Lock, 2 Shift Lock, 3 Reverse Lock
-        self._chrome_locks = M.NONE  # the chrome's Caps Lock and Num Lock, as its last key said
         if DEC_LOCK_KEY_STYLE in board.model.provides:
             self.handlers["DECSLCK"] = self.set_lock_style
             self.lock_style = 1
@@ -217,9 +178,9 @@ class KeyboardDevice(Device):
             self.handlers["DECSMKR"] = self.select_modifier_keys
         self.positions = KeyPositionReports()  # DECKPM's reports, and DECSMKR
         if DEC_KEY_PROGRAMMING in board.model.provides:
-            self.handlers["DECPFK"] = self.program_function_keys
-            self.handlers["DECPAK"] = self.program_alphanumeric_keys
-            self.handlers["DECCKD"] = self.copy_key_defaults
+            self.handlers["DECPFK"] = lambda op: self.user_keys.program_function_keys(op.args[0], self.stations)
+            self.handlers["DECPAK"] = lambda op: self.user_keys.program_alphanumeric_keys(op.args[0], self.stations)
+            self.handlers["DECCKD"] = lambda op: self.user_keys.copy_key_defaults(op.args[0], self.stations)
             self.handlers["DECRQKD"] = self.report_key_definition
             self.handlers["DECRQKT"] = self.report_key_type
         if KITTY_KEYBOARD in board.model.provides:
@@ -257,69 +218,12 @@ class KeyboardDevice(Device):
         return PC_STATIONS if self.pc_layout else VT_STATIONS
 
     def load_user_keys(self, operation: Operation) -> None:
-        """DECUDK. The VT220's defines shifted F6-F20. The VT510's defines F1-F20, unshifted (Ps3 1)
-        or shifted (0, 2 or none), and with Alt (3, 4) on the PC layout only, each with a direction."""
+        """DECUDK: the VT220's shifted F6-F20, or the VT510's F1-F20 with a modifier and direction."""
         clear, lock, entries, modifier = operation.args
         vt510 = DEC_KEY_PROGRAMMING in self.board.model.provides
-        if vt510:
-            modifier = {None: 2, 0: 2, 1: 1, 2: 2, 3: 3, 4: 4}.get(modifier)
-            if modifier is None or (modifier > 2 and not self.pc_layout):
-                return
-        elif modifier is not None:
-            return
-        definitions = []
-        for code, sequence, direction in entries:
-            key = UDK_KEYS.get(code)
-            if key is None or direction not in (None, 0, 1, 2):
-                continue
-            if not vt510 and (direction is not None or int(key[1:]) < 6):
-                continue
-            definitions.append((key, modifier or 2, Definition(SEQUENCE, sequence, direction or 0)))
-        self.user_keys.load(clear, lock, definitions)
-
-    def program_function_keys(self, operation: Operation) -> None:
-        """DECPFK — Key/Modifier/Function/UDS/Direction;... A malformed entry is left out."""
-        if self.user_keys.locked:
-            return
-        for entry in operation.args[0].split(";"):
-            match = re.fullmatch(r"([0-9]+)/([0-9]*)/([0-9]+)(?:/((?:[0-9A-Fa-f]{2})*)(?:/([0-9]*))?)?", entry)
-            if match is None:
-                continue
-            station, modifier, *action = match.groups()
-            key = self.stations.get(int(station))
-            definition = _definition(*action)
-            modifier = int(modifier or 0) or 1
-            if key is not None and not is_graphic(key) and definition is not None and modifier <= 8:
-                self.user_keys.define(key, modifier, definition)
-
-    def program_alphanumeric_keys(self, operation: Operation) -> None:
-        """DECPAK — Key/the seven states' codes/Alt's Function/UDS/Direction;..."""
-        if self.user_keys.locked:
-            return
-        for entry in operation.args[0].split(";"):
-            match = re.fullmatch(
-                r"([0-9]+)/((?:-?[0-9A-Fa-f]{2}|\.)*)(?:/([0-9]*)(?:/((?:[0-9A-Fa-f]{2})*)(?:/([0-9]*))?)?)?", entry
-            )
-            if match is None:
-                continue
-            station, codes, function, sequence, direction = match.groups()
-            key = self.stations.get(int(station))
-            codes = [code.upper() for code in re.findall(r"-?[0-9A-Fa-f]{2}|\.", codes)]
-            alt = _definition(function, sequence, direction) if function else None
-            if key is None or not is_graphic(key) or len(codes) > 7 or (function and alt is None):
-                continue
-            self.user_keys.define_graphic(key, GraphicDefinition((*codes, *"." * (7 - len(codes))), alt))
-
-    def copy_key_defaults(self, operation: Operation) -> None:
-        """DECCKD — Source/Destination;... : the destination does what the source does by default."""
-        if self.user_keys.locked:
-            return
-        for entry in operation.args[0].split(";"):
-            match = re.fullmatch(r"([0-9]+)/([0-9]+)", entry)
-            if match is not None:
-                source, destination = (self.stations.get(int(station)) for station in match.groups())
-                if source is not None and destination is not None:
-                    self.user_keys.copy_default(source, destination)
+        definitions = udk_definitions(entries, modifier, vt510=vt510, pc_layout=self.pc_layout)
+        if definitions is not None:
+            self.user_keys.load(clear, lock, definitions)
 
     def report_key_type(self, operation: Operation) -> None:
         """DECRQKT — DECRPKT: the key's keystation number, and 0 if it is alphanumeric, 1 a function key."""
@@ -410,7 +314,7 @@ class KeyboardDevice(Device):
             return False
         if not code.startswith("-"):
             char = chr(int(code, 16))
-            char = _x_control(char) if control else char
+            char = x_control(char) if control else char
             self.transmit(char, local_text=char, margin_key=char.isprintable())
         return True
 
@@ -518,9 +422,9 @@ class KeyboardDevice(Device):
         by Caps Lock held, Shift-Tab as CBT, the keypad as tables 8-3 and 8-4 have it, and PC style's
         unmodified Home and Delete as table 8-2. In VT style Print Screen, Scroll Lock and Pause are
         F13-F15. False: the key is the VT keyboard's."""
-        if self._caps_held and self._extension(key, mods):
+        if self.lock_keys.caps_held and self._extension(key, mods):
             if self._kept is None:
-                self._extended = True
+                self.lock_keys.extended = True
             return True
         if key == "tab" and mods & M.SHIFT:
             self.transmit(self.board.c1("\x1b[Z"))
@@ -548,20 +452,6 @@ class KeyboardDevice(Device):
                 self._named_key(arrow, M.NONE)
         elif sequence:
             self.transmit(self.board.c1(sequence))
-
-    def _caps_lock_key(self, event: KeyEvent) -> None:
-        """The PC keyboard's Caps Lock key. Held, it extends the keyboard; pressed and released with no
-        extension keystroke between, it toggles the terminal's lock (VT510 RM 8.4.2). The terminal goes
-        by the key, then, and not by the chrome's lock."""
-        if self._kept is not None or event.event_type == "repeat":
-            return
-        if event.event_type == "press":
-            self._caps_held, self._extended = True, False
-            return
-        if self._caps_held and not self._extended:
-            modes = self.board.modes
-            modes.set_mode(109, not modes.caps_lock_mode, private=True)
-        self._caps_held = False
 
     def _extension(self, key: str, mods: KeyModifiers) -> bool:
         """A key with Caps Lock held: F1-F10 are F11-F20 (8.3), + is the VT layout's minus but in PC
@@ -704,76 +594,20 @@ class KeyboardDevice(Device):
         return self.leds.lit
 
     def _modify_other_keys(self, char: str, mods: KeyModifiers) -> str | None:
-        """xterm modifyOtherKeys for a character key: CSI 27 ; mod ; code ~, else None.
-
-        Ported from xterm input.c (ModifyOtherKeys, allowedCharModifiers). Level 1
-        leaves keys whose modified form already means something alone (Ctrl-letter,
-        Shift-printable, Ctrl-2 as NUL, Escape, Backspace); level 2 reports those
-        too, except Shift on characters below '@'. The code is the shifted
-        character: what the key types without Ctrl. Kitty flags take precedence.
-        """
+        """xterm modifyOtherKeys for a character key: CSI 27 ; mod ; code ~, else None. Kitty flags take precedence."""
         level = self.modify_other_keys
         if not level or not mods or self.kitty_flags:
             return None
-        if char == constants.BS:
-            # xterm's backarrow toggle: a Backspace that sends DEL is reported as DEL, without Ctrl.
-            if self.board.modes.backarrow_key_sends_bs == bool(mods & M.CTRL):
-                char, mods = constants.DEL, mods & ~M.CTRL
-                encode = level >= 2 and bool(mods)
-            else:
-                encode = level >= 2 and bool(mods & ~M.CTRL)
-        elif level >= 2:
-            if char == "\t" and mods & M.SHIFT:  # backtab (ISO_Left_Tab)
-                encode = bool(mods & ~M.SHIFT)
-            elif char in "\t\r\x1b\x7f":
-                encode = True
-            else:
-                char = char.upper() if mods & M.SHIFT and len(char.upper()) == 1 else char
-                encode = 0x40 <= ord(char) <= 0x7F or (mods == M.SHIFT and char == " ") or bool(mods & ~M.SHIFT)
-        else:
-            if not (char == "\t" and mods & M.SHIFT):
-                char = char.upper() if mods & M.SHIFT and len(char.upper()) == 1 else char
-            mods = self._filter_alt_meta(mods, char)
-            if char in "\t\r" and not (char == "\t" and mods & M.SHIFT):
-                encode = bool(mods)
-            elif char in "\t\x1b":  # backtab and Escape are control aliases already
-                encode = bool(mods & ~(M.CTRL | M.SHIFT))
-            elif char == "\x7f":
-                encode = False
-            else:
-                control_input = 0x40 <= ord(char) <= 0x7F
-                alias = _is_control(_x_control(char) if mods & M.CTRL else char)
-                if control_input and not mods & ~M.CTRL:
-                    pass
-                elif alias:
-                    mods = mods if mods & ~(M.CTRL | M.SHIFT) else M.NONE
-                elif not mods & M.CTRL:
-                    mods &= ~M.SHIFT
-                if control_input:
-                    encode = mods not in (M.NONE, M.CTRL, M.SHIFT)
-                elif alias:
-                    encode = bool(mods & ~M.CTRL) and mods != M.SHIFT
-                else:
-                    encode = bool(mods)
-        if not encode:
-            return None
-        return self._extended_key(ord(char), mods, 4)
-
-    def _filter_alt_meta(self, mods: KeyModifiers, char: str) -> KeyModifiers:
-        """Leave Alt/Meta to the legacy encodings at level 1 (xterm filterAltMeta).
-
-        Escape-prefix modes claim them, a bare Alt/Meta stays legacy, and
-        Ctrl-Alt on a control character keeps its emacs meaning.
-        """
         modes = self.board.modes
-        control = char not in "\t\r\x1b\x7f" and (0x40 <= ord(char) <= 0x7F or _is_control(char))
-        for mask, escapes in ((M.META, modes.meta_sends_escape), (M.ALT, modes.alt_sends_escape)):
-            if mods & mask:
-                if escapes or not mods & ~mask:
-                    mods &= ~mask
-                if control and mods & M.CTRL:
-                    mods &= ~(mask | M.CTRL)
-        return mods
+        other = modify_other_keys(
+            char,
+            mods,
+            level,
+            backarrow_sends_bs=modes.backarrow_key_sends_bs,
+            meta_escapes=modes.meta_sends_escape,
+            alt_escapes=modes.alt_sends_escape,
+        )
+        return None if other is None else self._extended_key(*other, MODIFY_OTHER_KEYS)
 
     def transmit(
         self, *parts: str | bytes, local_text: str | None = None, margin_key: bool = False, typed: bool = True
@@ -997,7 +831,7 @@ class KeyboardDevice(Device):
         # Apply the legacy control and Alt transformations only after the
         # negotiated modern encodings above have had first refusal.
         if mods & M.CTRL:
-            char = local_text = "\x7f" if char == "?" else _x_control(char)  # xterm: Ctrl-? is DEL
+            char = local_text = "\x7f" if char == "?" else x_control(char)  # xterm: Ctrl-? is DEL
 
         modes = self.board.modes
         if char == "\r" and (modes.linefeed_newline_mode or modes.return_newline):
@@ -1045,18 +879,18 @@ class KeyboardDevice(Device):
         chrome_caps = event.modifiers & M.CAPS_LOCK
         caps_key = event.key == "caps_lock" and self.pc_keyboard
         num_key = event.key == "num_lock" and self.pc_keyboard
-        if self._kept is None:
-            self._caps_key |= caps_key
-            self._num_key |= num_key
+        if self._kept is None and self.pc_keyboard:
+            self.lock_keys.saw(event)
         if self.board.modes.recognizes(True, 109):  # DECCAPSLK: the locks are the terminal's
             event = self._board_locks(event)
         if self.board.modes.key_position and self._kept is None:  # what a key sends is its codes
             self._report_position(event)
             return
-        if caps_key:
-            self._caps_lock_key(event)
+        if caps_key:  # the terminal goes by the key, then, and not by the chrome's lock
+            if self._kept is None and self.lock_keys.caps_lock_key(event):
+                self.board.modes.set_mode(109, not self.board.modes.caps_lock_mode, private=True)
             return
-        if num_key and event.event_type == "press" and not self._caps_held and self._kept is None:
+        if num_key and event.event_type == "press" and not self.lock_keys.caps_held and self._kept is None:
             self.board.modes.set_mode(108, not self.board.modes.num_lock_mode, private=True)  # table 8-5's 52
         if self.lock_style and (chrome_caps or event.modifiers & M.CAPS_LOCK):
             event = apply_lock(event, self.lock_style)
@@ -1069,20 +903,15 @@ class KeyboardDevice(Device):
     def _board_locks(self, event: KeyEvent) -> KeyEvent:
         """The VT510 keeps its own Caps Lock and Num Lock, DECCAPSLK's and DECNUMLK's: the chrome's
         lock changing sets the terminal's, as the host's control does, and the key goes by the
-        terminal's. Once the chrome reports a PC keyboard's lock key, that key sets the lock instead.
-        Asking what a key sends changes neither."""
+        terminal's. Asking what a key sends changes neither."""
         modes = self.board.modes
-        reported = event.modifiers & _LOCKS
-        keys = (M.CAPS_LOCK if self._caps_key else M.NONE) | (M.NUM_LOCK if self._num_key else M.NONE)
-        follows = M(int(_LOCKS) & ~int(keys)) if self.pc_keyboard else _LOCKS  # not a lock whose key it has
         if self._kept is None:
+            changed = self.lock_keys.follow(event, self.pc_keyboard)
             for flag, number in ((M.CAPS_LOCK, 109), (M.NUM_LOCK, 108)):
-                if (reported ^ self._chrome_locks) & flag & follows:
-                    modes.set_mode(number, bool(reported & flag), private=True)
-            self._chrome_locks = reported
+                if changed & flag:
+                    modes.set_mode(number, bool(event.modifiers & flag), private=True)
         locks = (M.CAPS_LOCK if modes.caps_lock_mode else M.NONE) | (M.NUM_LOCK if modes.num_lock_mode else M.NONE)
-        mods = M(int(event.modifiers) & ~int(_LOCKS)) | locks
-        return event if mods == event.modifiers else replace(event, modifiers=mods)
+        return with_locks(event, locks)
 
     def set_lock_style(self, operation: Operation) -> None:
         """DECSLCK — the Lock key's style: Caps Lock (0, 1 or none), Shift Lock (2) or Reverse Lock (3)."""
