@@ -248,7 +248,8 @@ class Model:
     transmit_buffer: TransmitBufferSpec = TransmitBufferSpec()
     # Whether RIS sends XOFF as it begins and XON when it is done (the VT420 RM and the VT510 RM).
     ris_flow_control: bool = False
-    # Whether resizing re-wraps soft-wrapped lines (VTE and kitty always do).
+    # Whether resizing always re-wraps soft-wrapped lines, the cursor following its character (VTE and
+    # kitty). Contour's text reflow mode re-wraps them on any model, the cursor keeping its row.
     reflows: bool = False
     # Page memory as (lines per page, pages) pairs; a page size not listed has one page (DECSLPP).
     page_memory: tuple[tuple[int, int], ...] = ()

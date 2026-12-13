@@ -817,13 +817,18 @@ class Video:
         self.row_gen = [0] * height
         self._touch_page()
 
-    def reflow(self, width: int, height: int, cursor: tuple[int, int]) -> tuple[tuple[int, int], list[Line]]:
+    def reflow(
+        self, width: int, height: int, cursor: tuple[int, int], keep_row: bool = False
+    ) -> tuple[tuple[int, int], list[Line]]:
         """Re-wrap the page's soft-wrapped lines to a new width; return where the cursor goes,
         and the rows cut from the top to make it fit, oldest first.
 
         A logical line is a run of rows joined by their wrap flags. Each is cut into rows of the
-        new width, never splitting a wide character, and every row but its last wraps. Trailing
-        blanks are dropped, except up to the cursor. Rows past the new height go: blank rows below
+        new width, never splitting a wide character, and every row but its last wraps. The cursor
+        follows its character (VTE, kitty), keeping the blanks up to it; or, keep_row, it stays on
+        the row of its line it was on, at its column, as urxvt keeps it: a shell redrawing its
+        prompt after a resize moves up as many rows as the prompt took before it.
+        Other trailing blanks are dropped. Rows past the new height go: blank rows below
         the cursor first, then rows at the top (no further than the cursor's), then at the bottom.
         A line with an image on any of its rows keeps its rows as they are, cut at the new width.
         A mark stays on its cell, or as far past the line's end as it was.
@@ -836,15 +841,17 @@ class Video:
         cells: list[Cell] = []
         first = 0  # the logical line's first row
         cursor_at: tuple[int, int] | None = None  # (logical line, cell offset)
+        cursor_row = 0  # the cursor's row within its logical line
         marked: dict[tuple[int, int], list[Mark]] = {}  # (logical line, cell offset) -> its marks
         for y in range(self.height):
             if y == cursor_y:
                 cursor_at = (len(lines), len(cells) + cursor_x)
+                cursor_row = y - first
             for x, mark in self.marks[y]:
                 marked.setdefault((len(lines), len(cells) + x), []).append(mark)
             cells.extend(self.grid[y])
             if not self.wrapped_lines[y] or y == self.height - 1:
-                keep = cursor_at[1] + 1 if cursor_at and cursor_at[0] == len(lines) else 0
+                keep = cursor_at[1] + 1 if cursor_at and cursor_at[0] == len(lines) and not keep_row else 0
                 while len(cells) > keep and cells[-1] == blank:
                     cells.pop()
                 lines.append(cells)
@@ -893,6 +900,8 @@ class Video:
             marks.append(row_marks)
             wrapped += [True] * (len(rows) - start - 1) + [False]
             bands += [()] * (len(rows) - start)
+            if keep_row and cursor_at and cursor_at[0] == index:
+                new_cursor = (start + cursor_row, cursor_x)
 
         # Too many rows: blank ones below the cursor go first, then rows at the top.
         while (

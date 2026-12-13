@@ -576,7 +576,8 @@ class Blitter(Device):
                     self._raise_rows(page, here[1] - height + 1)  # the cursor then clamps onto the last row
                 page.resize(width, height)
                 continue
-            position, cut = page.reflow(width, height, here if page is self.current_page else (0, 0))
+            at = here if page is self.current_page else (0, 0)
+            position, cut = page.reflow(width, height, at, keep_row=not board.model.reflows)
             if page is self.current_page:
                 cursor.set_position(*position)
             if page is self.main_page:
